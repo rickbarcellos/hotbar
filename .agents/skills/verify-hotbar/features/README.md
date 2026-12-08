@@ -1,6 +1,6 @@
 # Hotbar verification map
 
-This directory is the maintained source for verifying what a Hotbar user sees and feels: the shelf opening, closing, taking or leaving focus, and where it lands across the Dock, Spaces, Stage Manager and displays. Each case id matches the S2 checklist (`hotbar_studio/03_build/spikes/s2_focus_spaces/CHECKLIST.md`), and `.agents/skills/verify-hotbar/scripts/hd run <ID>` drives it.
+This directory is the maintained source for verifying what a Hotbar user sees and feels: the shelf opening, closing, taking or leaving focus, and where it lands across the Dock, Spaces, Stage Manager and displays, plus the page it shows and launching from it. Case ids A to G match the S2 checklist (`hotbar_studio/03_build/spikes/s2_focus_spaces/CHECKLIST.md`), H covers the page M2 added, and `.agents/skills/verify-hotbar/scripts/hd run <ID>` drives it.
 
 ## Baseline preconditions
 
@@ -31,8 +31,9 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 
 - [Shortcut](./shortcut.md): ⌃⌥⌘H opens without stealing focus, keys go to the shelf, Esc and the same shortcut close (A1–A4).
 - [Dock click](./dock-click.md): open above the clicked icon, close and hand focus back, reopen swallow, magnification, auto-hide, left and right Dock (A5–A7, B1–B6).
-- [Outside click and launch](./outside-click-and-launch.md): a click elsewhere closes and leaves focus there, and an icon launches on mouse-up (A8, A9).
+- [Outside click and launch](./outside-click-and-launch.md): a click elsewhere closes and leaves focus there, and an icon darkens on mouse-down and launches on mouse-up (A8, A9).
 - [Reopen from elsewhere](./reopen.md): Finder, Spotlight, Apps and `open -a` anchor like the shortcut (C1–C4).
 - [Full screen and Spaces](./spaces.md): no Space switch over full screen or on another desktop (D1–D4, E1–E2).
 - [Stage Manager](./stage-manager.md): the stage stays and focus returns (F1–F3).
 - [Two displays](./displays.md): right screen and per-display anchors (G1–G5).
+- [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).

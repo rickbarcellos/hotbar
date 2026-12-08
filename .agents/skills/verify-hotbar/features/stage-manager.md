@@ -20,7 +20,7 @@ Preconditions:
 
 - **Shortcut.** Run `run F1`. TextEdit stays in front, its window frame from CGWindowList is unchanged, and no Space changes.
 - **Dock.** Run `run F2`. TextEdit's frame is unchanged while the shelf is open. Esc logs `hide` with `esc`, and TextEdit is back in front.
-- **Launch.** Run `run F3`. It expects `hide` with `launch` and Calculator in front. The case notes TextEdit's and Calculator's window frames, and the runner terminates the Calculator it caused. On the real app F3 reports blocked until M2, because the M1 shelf shows placeholder tiles with nothing to launch.
+- **Launch.** Run `run F3`. It expects `hide` with `launch` and Calculator in front. The case notes TextEdit's and Calculator's window frames, and the runner terminates the Calculator it caused.
 
 ## Gotchas
 
