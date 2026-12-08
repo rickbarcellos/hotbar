@@ -19,7 +19,7 @@ The shelf opens on the display under the pointer. A Dock click on the external o
 
 Preconditions:
 
-- Two displays connected (`doctor` lists them). Each case is blocked with that reason otherwise.
+- Two displays connected (`doctor` lists them). Each case is blocked with that reason otherwise. The CI runner has one 1024 × 768 Apple Virtual display, so G1 to G5 run only on Rick's Mac.
 
 - **Right screen.** Run `run G1`. The pointer glides to the external's centre. `show` logs `screen` equal to the external's display id, and the shelf window lies inside the external's bounds.
 - **Dock on the external.** Run `run G2`. The runner pushes against the external's bottom edge until the Dock's AX list is hosted there, then clicks the icon. `show` logs the external's id and sits above the clicked icon. The case moves the Dock back afterwards.

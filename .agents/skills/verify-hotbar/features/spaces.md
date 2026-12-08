@@ -21,7 +21,7 @@ The shelf opens on whatever Space the user is on, over a full-screen app or on a
 Preconditions:
 
 - D cases: the runner sets TextEdit's window `AXFullScreen` to true and waits for the full-screen Space. Non-D cases set it back to false.
-- E cases need a neighbouring desktop on the built-in display (from SkyLight's Space list).
+- E cases need a neighbouring desktop on the built-in display, or on the only display (from SkyLight's Space list). When there is none, the runner opens Mission Control with its app, presses **add desktop** in the Spaces bar through AX, and records the new Space in the session. Cleanup removes that desktop with its Spaces bar button's `AXRemoveDesktop` action and reports it as `desktop_removed` in `cleanup.json`.
 
 - **Full screen, shortcut.** Run `run D1`. No `space_changed` follows, SkyLight's current Space per display is unchanged, and TextEdit stays in front.
 - **Full screen, Esc.** Run `run D2`. `ghi` lands in the full-screen TextEdit.
@@ -34,3 +34,5 @@ Preconditions:
 - On another desktop the front app belongs to whatever is there. Cases there never type, and Esc goes only to a key shelf.
 - `on_active_space` (NSWindow.isOnActiveSpace) reads false for the `.canJoinAllSpaces` panel right after a switch to another desktop, while the window server lists the shelf on screen there. Both apps do this. The cases record it as a note and prove "appears there" with the on-screen window at the logged frame.
 - If a case aborts on another desktop, the run doesn't post the switch back. `cleanup.json` reports `spaces_match_start: false`.
+- D3 and D4 fail on a single display, a product bug. The Dock click activates Hotbar, and about 0.4 s later macOS leaves the full-screen Space for Desktop 1: the state log has `app_activated`, `show`, then `space_changed`, and the screenshot shows Desktop 1 with Hotbar in the menu bar. D1 and D2 pass because the shortcut doesn't activate the app. On Rick's Mac, where the second display showed a desktop, D3 and D4 passed. E2 passes: from a desktop, the same activation switches nothing.
+- On macOS 27 the Dock's `mc` AX group lists no children, even while Mission Control is open. The runner hit-tests the top of the display to reach the Spaces bar (`mc.spaces`) and its **add desktop** button (`mc.spaces.add`).

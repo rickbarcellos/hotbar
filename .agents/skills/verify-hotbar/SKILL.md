@@ -23,7 +23,10 @@ The job summary gets a pass/fail table. Any `fail`, `aborted` or `not run` case 
 On the hosted runner:
 
 - The image's TCC database grants Accessibility, PostEvent and ScreenCapture to the job's processes (`actions/runner-images`, `configure-tccdb-macos.sh`). It does not grant Input Monitoring. With `GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted`, the guard runs without its event tap when the tap can't be created, and `doctor` doesn't count `listen_events` as a problem. Self-hosted runners keep the guard.
-- Expect one virtual display, in which case G1–G4 report blocked. F1–F3 and C2–C3 depend on the image's Stage Manager toggle and Spotlight index; read their reasons in the artifact.
+- The runner has one 1024 × 768 Apple Virtual display at 60 Hz. G1 to G5 report blocked there and run only on Rick's Mac.
+- E1 and E2 add Desktop 2 through Mission Control's Spaces bar, and cleanup removes it. F1 and F2 turn Stage Manager on through Control Center and confirm its first-run onboarding. See the spaces and stage-manager feature files.
+- A9 and F3 report blocked until M2: the M1 shelf shows placeholder tiles with nothing to launch. C2 and C3 report blocked because the Debug build is not in the Spotlight index, and neither case drives Spotlight yet.
+- Each posted event takes about 50 ms on the runner, against 10 ms on Rick's Mac, so glides run about five times slower. Each `click` step records `glide_ms`.
 
 **Rick's Mac only for what a VM can't do**: two displays (G1–G4), 120/180 Hz latency (S1's `run_s1_hotkey_e2e.sh`), a physical display change (G5). A local run needs Rick's explicit OK in the current task, for the cases he names. Without it, post no input and launch nothing on screen there.
 
@@ -47,7 +50,7 @@ On the hosted runner:
 3. Launch the app and the TextEdit fixture:
    `.agents/skills/verify-hotbar/scripts/hd launch --app build/DerivedData/Build/Products/Debug/Hotbar.app --out <evidence dir>`
 
-Ready means launch exited 0 and printed both pids. Before returning it waited for the app to create `<evidence dir>/state.jsonl`, for the app's Dock item, and for TextEdit's text area. Launch snapshots the Dock orientation, auto-hide, magnification and Stage Manager settings before it starts anything. It opens TextEdit on a fresh untitled document (`-NSShowAppCentricOpenPanelInsteadOfUntitledFile NO`, `-ApplePersistenceIgnoreState YES`, nothing persisted), puts its window at (80, 140) at 720 × 460 on the main display, and starts the target with `HOTBAR_STATE_LOG=<evidence dir>/state.jsonl`. Neither app is activated. The session (pids and snapshot) lives in `~/Library/Caches/hotbar-drive/session.json` and in `<evidence dir>/session.json`.
+Ready means launch exited 0 and printed both pids. Before returning it waited for the app to create `<evidence dir>/state.jsonl`, for the app's Dock item, and for TextEdit's text area. Launch snapshots the Dock orientation, auto-hide, magnification, Stage Manager and **Click wallpaper to reveal desktop** settings before it starts anything. It opens TextEdit on a fresh untitled document (`-NSShowAppCentricOpenPanelInsteadOfUntitledFile NO`, `-ApplePersistenceIgnoreState YES`, nothing persisted), puts its window at (80, 140) at 720 × 460 on the main display, and starts the target with `HOTBAR_STATE_LOG=<evidence dir>/state.jsonl`. Neither app is activated. The session (pids and snapshot) lives in `~/Library/Caches/hotbar-drive/session.json` and in `<evidence dir>/session.json`.
 
 `hd run` without an open session launches by itself (pass `--app` and `--out`) and cleans up at the end.
 
@@ -95,7 +98,7 @@ The evidence directory (`--out`, default `~/Library/Logs/hotbar-drive/<time>`) s
 - `steps.jsonl`: every action, outside observation and check, timestamped on the same clock as the state log (mach continuous ns).
 - `cases/<ID>.json`: status, reason, each check with its detail, notes, and the state-log line range the case produced.
 - `summary.json`: case statuses, guard stats, and the settings after the run against the snapshot.
-- `cleanup.json`: what was closed and terminated, settings restored, and whether the Spaces and Dock display match the start.
+- `cleanup.json`: what was closed and terminated, settings restored, the desktop removed if E1 or E2 added one (`desktop_removed`), and whether the Spaces and Dock display match the start.
 - `textedit_final.txt`: TextEdit's text just before its document was discarded.
 - `screens/` (with `--screenshots`, when capture is granted): `<case>_<n>_<observation>_d<display>.png`. Each capture runs alongside the case, so it can trail its observation by a fraction of a second.
 - In CI also `doctor.json`. The job summary repeats the case table and the guard stats.
@@ -116,7 +119,7 @@ Readers ignore unknown fields. Never remove a field.
 
 `.agents/skills/verify-hotbar/scripts/hd cleanup`
 
-Cleanup saves TextEdit's text to the evidence directory, then closes its documents through AX and answers "keep this new document?" with Delete, so nothing is saved. It sends SIGTERM (then SIGKILL after 3 s) only to the pids the session recorded, plus any app a case launched (Calculator) that wasn't running before. It restores the settings snapshot through the Dock's own CoreDock calls, with no Dock restart, writes `cleanup.json` and deletes the session. It never deletes evidence and is safe to run twice.
+Cleanup saves TextEdit's text to the evidence directory, then closes its documents through AX and answers "keep this new document?" with Delete, so nothing is saved. It sends SIGTERM (then SIGKILL after 3 s) only to the pids the session recorded, plus any app a case launched (Calculator) that wasn't running before. It removes the desktop a case added in Mission Control. It restores the settings snapshot: the Dock through its own CoreDock calls, with no Dock restart, and Stage Manager through its Control Center toggle. Then it writes `cleanup.json` and deletes the session. It never deletes evidence and is safe to run twice.
 
 `hd restore` replays the snapshot only. Ctrl-C, SIGTERM and SIGHUP run the full cleanup. A crash (SIGSEGV, SIGABRT, SIGTRAP and the like) restores settings and terminates the pids from the signal handler and leaves the session file. `doctor` then reports it, and `hd cleanup` or the next `launch` finishes the job. Cases that switch desktops or move the Dock to another display put them back themselves. `cleanup.json` says whether they ended where they started.
 
@@ -134,8 +137,14 @@ Observed on Rick's Mac on 8 December 2026 (`hotbar_studio/03_build/spikes/s2_foc
 4. **Launch warm-up.** Both make the off-screen panel key at launch and log `became_key` and `resigned_key` with `app_active: true`. The real app's lasts 0.4 s at (-30000, -30000), the stand-in's 0.3 s.
 5. **Dock click while open.** The real app closes on the mouse-down (`hide` `outside_click`) and logs the Dock's reopen as `trigger` `swallowed`. The stand-in logs `hide` `same_trigger`. A6 and B1 accept both.
 6. **The `screen` field while hidden.** The real app logs the panel's last screen (0 before the first show). The stand-in logs the screen under the pointer.
-7. **Launch cases.** A9 and F3 click Calculator by the stand-in's fixed grid (24 system apps, Safari first, 6 × 4 cells of 96 pt from (24, 52)). They report blocked on the real app until it has an icon recipe.
+7. **Launch cases.** A9 and F3 click Calculator by the stand-in's fixed grid (24 system apps, Safari first, 6 × 4 cells of 96 pt from (24, 52)). They report blocked on the real app until M2, because the M1 shelf shows placeholder tiles with nothing to launch.
 8. **A2's proof.** Only the stand-in has the TSV `typed` line. On the real app, A2 rests on `panel_key` and TextEdit's unchanged text.
 9. **Shared AppKit readings, not differences.** In both apps `app_active` is true while the panel is key, and `on_active_space` reads false right after a switch to another desktop. Both are notes, not pass conditions.
 10. **Missing UI.** The stand-in has no pages, settings window or menu. A real settings window changes whether closing hands focus back with `NSApp.hide`.
 11. **Shortcut clash.** Both register ⌃⌥⌘H through Carbon, so never run both. `doctor` flags it.
+
+## Maintenance
+
+Every milestone from M2 to M6 closes with a `/maintain-verification-skill` pass. That skill is part of pstack, vendored in `rickbarcellos/hotbar-studio` under `.claude/skills/maintain-verification-skill/`. Drive its live session on the GitHub runner through `e2e.yml`, not on Rick's Mac.
+
+Between passes, `.github/workflows/verify-map.yml` fails a pull request that changes `Hotbar/` or `HotbarCore/Sources/` without touching this skill. A pull request whose change users can't observe passes once it has the label `map unaffected`.

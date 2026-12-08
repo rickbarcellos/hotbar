@@ -27,7 +27,7 @@ Preconditions:
 - **Close from the Dock.** Click again (`run A6`). The log gains `hide` and no `show` follows within 1 s, and TextEdit is in front again.
 - **Esc after a Dock click.** Run `run A7`. The log gains `hide` with reason `esc`, TextEdit is in front, and `def` lands in TextEdit.
 - **Swallow.** Open with the shortcut, then click the Dock icon (`run B1`). The log gains `hide` and either a `trigger` with reason `swallowed` or a close as `same_trigger`, with no `show` within 1 s.
-- **No swallow away from the band.** With auto-hide off, open with the shortcut, click bare desktop, and click the Dock icon at once (`run B2`). `hide` with `outside_click` is followed by `trigger` and `show` with `dock`, less than 500 ms apart by `t_ns`.
+- **No swallow away from the band.** With auto-hide and **Click wallpaper to reveal desktop** off, open with the shortcut, click bare desktop, and click the Dock icon at once (`run B2`). The runner finds the Dock icon before the desktop click and reaches it with one pointer move, so the two mouse-ups land about 200 ms apart (a `harness:` note in the case). `hide` with `outside_click` is followed by `trigger` and `show` with `dock`, less than 500 ms apart by `t_ns`.
 - **Magnification.** With magnification on, open from the Dock and sweep the pointer along it (`run B3`). At each of 15 points, CGWindowList orders the shelf in front of every Dock window it overlaps.
 - **Auto-hide.** Run `run B4`. The Dock-click frame sits above the revealed Dock. After the pointer leaves, the AX list frame goes off screen, and a shortcut press logs the same frame.
 - **Side Docks.** Run `run B5` (left) and `run B6` (right). The runner sets the orientation through CoreDock. The shelf sits beside the Dock list, centred on the click y, and the shortcut logs the same frame. The next case's baseline, or cleanup, puts the Dock back.
@@ -36,7 +36,9 @@ Preconditions:
 
 - With magnification on, icons move under the pointer. `click-dock` re-reads the item frame until it stops moving before it clicks.
 - B2 turns auto-hide off for the case, because revealing a hidden Dock takes longer than the 500 ms window. On a Mac with no bare desktop on any display, B2 is blocked.
+- B2 also turns off **Click wallpaper to reveal desktop** (WindowManager's `EnableStandardClickToShowDesktop`, restored from the snapshot). With it on, the desktop click starts the reveal, and on the CI runner the Dock dropped a click made during the reveal in 3 of 6 tries: no `trigger` line at all. With it off, 3 of 3 tries reopened. A dropped click there is macOS, not Hotbar's swallow.
+- On the CI runner each posted event takes about 50 ms, so a 150 ms glide takes about 740 ms (`glide_ms` on each `click` step). Cases that time two clicks against each other post as few events as possible between them.
 - Clicking bare desktop with "Click wallpaper to reveal desktop" on can move windows aside. The next baseline brings TextEdit back to the front.
 - B3 proves stacking, not pixels, on Rick's Mac, where screen capture isn't granted. On the CI runner `--screenshots` adds pixels.
-- On macOS 27 the revealed floating Dock is taller than the auto-hide band `max(tileSize, 48) + 16`. With tile size 66 it measured 93 pt on the built-in display and 96 pt on the external. A5, B4 and G2 fail by 3 to 6 pt in both apps until `Placement` accounts for it (`RESULTS_E2E.md` in the S2 spike).
+- On macOS 27 the revealed floating Dock is taller than the old auto-hide band `max(tileSize, 48) + 16`. With tile size 66 it measured 93 pt on the built-in display and 96 pt on the external, so A5, B4 and G2 failed by 3 to 6 pt (`RESULTS_E2E.md` in the S2 spike). Since 5cad6d2, `Placement` estimates the band as tile size + 30 pt. B4 passes on the CI runner (run 48134238297). G2 needs two displays.
 - With two displays, a left or right Dock lives on the outer display, so B5 and B6 may run on the external one.

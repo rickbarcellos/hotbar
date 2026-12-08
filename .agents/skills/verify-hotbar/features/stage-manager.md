@@ -16,13 +16,14 @@ With Stage Manager on, opening the shelf leaves the current stage and its app's 
 
 Preconditions:
 
-- The runner turns Stage Manager on by writing `com.apple.WindowManager GloballyEnabled` (restored from the snapshot afterwards). The case is blocked unless WindowManager windows then appear in CGWindowList.
+- The runner turns Stage Manager on with its Control Center toggle, as a user does: an AX press on the Control Center menu bar item, then on the **Stage Manager** checkbox. The first time on a Mac, macOS shows a Stage Manager onboarding window and leaves Stage Manager off until it is confirmed, so the runner presses **Turn On Stage Manager** there. WindowManager's `GloballyEnabled` preference is the readout. The next case's baseline, or cleanup, turns Stage Manager off the same way. The `stage-manager` step in `steps.jsonl` records the toggle's values and the onboarding.
 
 - **Shortcut.** Run `run F1`. TextEdit stays in front, its window frame from CGWindowList is unchanged, and no Space changes.
 - **Dock.** Run `run F2`. TextEdit's frame is unchanged while the shelf is open. Esc logs `hide` with `esc`, and TextEdit is back in front.
-- **Launch.** Run `run F3`. It expects `hide` with `launch` and Calculator in front. The case notes TextEdit's and Calculator's window frames, and the runner terminates the Calculator it caused.
+- **Launch.** Run `run F3`. It expects `hide` with `launch` and Calculator in front. The case notes TextEdit's and Calculator's window frames, and the runner terminates the Calculator it caused. On the real app F3 reports blocked until M2, because the M1 shelf shows placeholder tiles with nothing to launch.
 
 ## Gotchas
 
-- Whether WindowManager applies the preference without UI is checked live on each run, never assumed.
-- "The stage doesn't change" is proven by the staged window's frame and the Space map, not by pixels.
+- Writing `GloballyEnabled` directly changes nothing live. Only the Control Center toggle turns Stage Manager on or off.
+- "The stage doesn't change" is proven by the staged window's frame and the Space map. On the CI runner the screenshots show it too.
+- F2 fails, a product bug. The Dock click activates Hotbar, and Stage Manager starts a new stage: TextEdit's window moves into the strip (720 × 460 at (80, 140) becomes 80 × 97 at (16, 350)). Esc hands focus back to TextEdit. F1 passes because the shortcut doesn't activate the app.

@@ -21,7 +21,7 @@ Preconditions:
 
 - **Finder.** Run `run C1`. It runs `open -R <app>`, finds the app's item in Finder's focused window through AX, and double-clicks it with real events. The log gains `trigger` and `show` with `reopen_other`, the shelf's midX is not the pointer x, and after Esc a shortcut press at the same pointer logs the same frame. The Finder window it opened is closed through AX.
 - **Terminal.** Run `run C4` (`/usr/bin/open -a <app>`). It expects the same as C1.
-- **Spotlight and Apps.** C2 and C3 report blocked here with the reason. Spotlight's ⌘Space is disabled on this Mac (symbolic hotkey 64), and the stand-in is not in the Spotlight index (`mdfind -name` finds nothing), so neither can surface it.
+- **Spotlight and Apps.** C2 and C3 report blocked with the reason. On Rick's Mac, Spotlight's ⌘Space is disabled (symbolic hotkey 64), and the stand-in is not in the Spotlight index (`mdfind -name` finds nothing), so neither can surface it. On the CI runner the Debug build is not in the index either. Neither case drives Spotlight yet: with the app indexed they report `not automated yet`.
 
 ## Gotchas
 
