@@ -81,6 +81,35 @@ struct GridPointerTests {
         #expect(pointer.named == 9)
     }
 
+    @Test func pressingBeforeTheDelayKeepsTheNameHidden() {
+        var pointer = GridPointer()
+        pointer.move(to: 2)
+        pointer.down(on: 2)
+        pointer.labelDelayPassed(on: 2)
+        #expect(pointer.named == nil)
+    }
+
+    @Test func aShowingNameFollowsADragAndClearsOffTheGrid() {
+        var pointer = GridPointer()
+        pointer.move(to: 2)
+        pointer.labelDelayPassed(on: 2)
+        pointer.down(on: 2)
+        #expect(pointer.named == 2)
+        pointer.drag(to: 3)
+        #expect(pointer.named == 3)
+        #expect(pointer.up(on: nil) == nil)
+        #expect(pointer.named == nil)
+        #expect(pointer.label == .warm(nil))
+    }
+
+    @Test func releasingOffTheGridAfterAColdPressShowsNoName() {
+        var pointer = GridPointer()
+        pointer.down(on: 2)
+        pointer.drag(to: nil)
+        #expect(pointer.up(on: nil) == nil)
+        #expect(pointer.label == .cold)
+    }
+
     @Test func leavingTheGridMakesTheNextNameWait() {
         var pointer = GridPointer()
         pointer.move(to: 2)

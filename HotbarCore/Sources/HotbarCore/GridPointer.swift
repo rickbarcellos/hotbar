@@ -51,19 +51,24 @@ public struct GridPointer: Hashable, Sendable {
         label = .cold
     }
 
+    /// A press before the name shows keeps it from showing on the held icon.
     public mutating func down(on icon: Int?) {
         over = icon
         pressed = icon
+        if case .due = label { label = .cold }
     }
 
+    /// While the button is held, a name already showing follows the pointer, and none starts to wait.
     public mutating func drag(to icon: Int?) {
         over = icon
+        label = if case .warm = label { .warm(icon) } else { .cold }
     }
 
     /// Releases the button and returns the icon to launch: the pressed one, when the button comes up on it.
     public mutating func up(on icon: Int?) -> Int? {
-        over = icon
-        defer { pressed = nil }
-        return darkened
+        let launch = pressed == icon ? pressed : nil
+        pressed = nil
+        move(to: icon)
+        return launch
     }
 }
