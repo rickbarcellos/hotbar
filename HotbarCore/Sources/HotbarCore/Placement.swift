@@ -14,10 +14,14 @@ public struct DockPreferences: Hashable, Sendable {
     public var edge: DockEdge
     public var tileSize: CGFloat
 
-    public init(edge: DockEdge = .bottom, tileSize: CGFloat = 48) {
+    public init(edge: DockEdge = .bottom, tileSize: CGFloat = 64) {
         self.edge = edge
         self.tileSize = tileSize
     }
+
+    /// macOS 27's revealed Dock: the tiles plus 10 pt of padding on each side, floating 10 pt off the screen edge.
+    /// A Dock too long for its screen shrinks its tiles, so this can run thick, never thin.
+    var estimatedThickness: CGFloat { tileSize + 30 }
 }
 
 /// The strip along one screen edge that the Dock occupies, in AppKit screen coordinates.
@@ -29,6 +33,8 @@ public struct DockBand: Sendable {
     public let screen: CGRect
     public let visible: CGRect
 
+    /// The thickness is the space a Dock that doesn't auto-hide reserves in `visible`. An auto-hiding Dock reserves none,
+    /// and no API reports its shown size without Accessibility access, so it comes from the Dock's preferences.
     public init(screen: CGRect, visible: CGRect, dock: DockPreferences) {
         self.screen = screen
         self.visible = visible
@@ -42,7 +48,7 @@ public struct DockBand: Sendable {
         } else if right > 1 {
             (edge, thickness) = (.right, right)
         } else {
-            (edge, thickness) = (dock.edge, max(dock.tileSize, 48) + 16)
+            (edge, thickness) = (dock.edge, dock.estimatedThickness)
         }
     }
 

@@ -183,10 +183,13 @@ extension NSScreen {
 }
 
 extension DockPreferences {
+    /// Keeps the defaults for a key the Dock never wrote: a bottom Dock, and 64 pt tiles, the larger of the
+    /// two factory sizes reported, because a guess that's too large only lifts the shelf.
     static func read() -> DockPreferences {
         let defaults = UserDefaults(suiteName: "com.apple.dock")
-        let edge = defaults?.string(forKey: "orientation").flatMap(DockEdge.init(rawValue:)) ?? .bottom
-        let tileSize = defaults?.double(forKey: "tilesize") ?? 0
-        return DockPreferences(edge: edge, tileSize: tileSize)
+        var preferences = DockPreferences()
+        if let edge = defaults?.string(forKey: "orientation").flatMap(DockEdge.init(rawValue:)) { preferences.edge = edge }
+        if let tileSize = defaults?.object(forKey: "tilesize") as? Double, tileSize > 0 { preferences.tileSize = tileSize }
+        return preferences
     }
 }
