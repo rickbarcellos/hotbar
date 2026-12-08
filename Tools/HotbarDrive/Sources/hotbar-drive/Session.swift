@@ -1,0 +1,226 @@
+import AppKit
+
+struct Started: Codable {
+    var pid: Int32
+    var bundleID: String
+    var role: String
+}
+
+/// What one verification session launched and the settings it must put back. Saved before anything launches.
+struct Session: Codable {
+    var out: String
+    var app: String
+    var bundleID: String
+    var stateLog: String
+    var snapshot: Snapshot
+    var dockHost: String?
+    var spaces: [String: Int]
+    var started: [Started] = []
+
+    func pid(_ role: String) -> Int32 { started.first { $0.role == role }?.pid ?? 0 }
+    var appURL: URL { URL(fileURLWithPath: app) }
+}
+
+nonisolated final class Box<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T?
+    func set(_ v: T) { lock.withLock { stored = v } }
+    var value: T? { lock.withLock { stored } }
+}
+
+/// Settings and pids a crash handler restores and terminates, readable from a signal handler.
+nonisolated(unsafe) var crashState: (snapshot: Snapshot, pids: [Int32])?
+
+nonisolated private func crashHandler(_ sig: Int32) {
+    if let s = crashState {
+        Settings.apply(s.snapshot)
+        for pid in s.pids { kill(pid, SIGTERM) }
+    }
+    signal(sig, SIG_DFL)
+    raise(sig)
+}
+
+/// Sleeps without the guard check, for teardown that must finish after an abort.
+func idle(_ seconds: Double) {
+    let end = Date(timeIntervalSinceNow: seconds)
+    while Date() < end { RunLoop.current.run(until: min(end, Date(timeIntervalSinceNow: 0.02))) }
+}
+
+enum Store {
+    static let dir = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches/hotbar-drive")
+    static var url: URL { dir.appending(path: "session.json") }
+    private static var lockFD: Int32 = -1
+    private static var signalSources: [DispatchSourceSignal] = []
+
+    static func load() -> Session? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Session.self, from: $0) } }
+
+    static func save(_ s: Session) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? enc.encode(s).write(to: url, options: .atomic)
+        try? enc.encode(s).write(to: URL(fileURLWithPath: s.out).appending(path: "session.json"), options: .atomic)
+        crashState = (s.snapshot, s.started.map(\.pid))
+    }
+
+    static func clear() {
+        try? FileManager.default.removeItem(at: url)
+        crashState = nil
+    }
+
+    /// One driver at a time. flock dies with the process, so a crash never leaves a stale lock.
+    static func lock() throws {
+        guard lockFD < 0 else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        lockFD = open(dir.appending(path: "lock").path, O_CREAT | O_RDWR, 0o644)
+        guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
+            throw DriveError.refused("another hotbar-drive is driving this Mac")
+        }
+    }
+
+    /// Ctrl-C, kill and hangup run onExit on the main queue; crashes restore settings from the handler.
+    static func installExitHandlers(_ onExit: @escaping () -> Void) {
+        for sig in [SIGINT, SIGTERM, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler {
+                MainActor.assumeIsolated { onExit() }
+                exit(128 + sig)
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+        for sig in [SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGABRT] { signal(sig, crashHandler) }
+    }
+}
+
+enum Lifecycle {
+    static let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+
+    /// Starts TextEdit (the stand-in for the user's app, on a fresh untitled document) and the target with
+    /// HOTBAR_STATE_LOG set, records both pids, and waits until the target logs and has a Dock item.
+    static func launch(app: URL, out: URL) throws -> Session {
+        if let old = Store.load() {
+            if World.alive(old.pid("target")) {
+                throw DriveError.refused("a session is already running (\(old.out)); run hotbar-drive cleanup first")
+            }
+            cleanup(old, note: "stale session left by a crashed run")
+        }
+        guard let bundleID = Bundle(url: app)?.bundleIdentifier else { throw DriveError.setup("not an app bundle: \(app.path)") }
+        if let other = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+            throw DriveError.refused("\(bundleID) is already running (pid \(other.processIdentifier)) and this run did not start it; quit it first")
+        }
+        if let te = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first {
+            throw DriveError.refused("TextEdit is already running (pid \(te.processIdentifier)); quit it so the run never touches your documents")
+        }
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let stateLog = out.appending(path: "state.jsonl")
+        var s = Session(out: out.path, app: app.path, bundleID: bundleID, stateLog: stateLog.path, snapshot: Settings.read(),
+                        dockHost: World.dock()?.host?.uuid, spaces: Spaces.current())
+        Store.save(s)
+        let te = try open(textEdit, args: ["-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO", "-ApplePersistenceIgnoreState", "YES"], env: [:])
+        s.started.append(Started(pid: te, bundleID: "com.apple.TextEdit", role: "textedit"))
+        Store.save(s)
+        let target = try open(app, args: [], env: ["HOTBAR_STATE_LOG": stateLog.path])
+        s.started.append(Started(pid: target, bundleID: bundleID, role: "target"))
+        Store.save(s)
+        guard try waitUntil(10, { FileManager.default.fileExists(atPath: stateLog.path) }) else {
+            throw DriveError.setup("the app never created \(stateLog.path); is this a build that writes the HOTBAR_STATE_LOG contract?")
+        }
+        guard try waitUntil(10, { World.dockItem(app) != nil }) else { throw DriveError.setup("no Dock item for \(app.path)") }
+        guard try waitUntil(10, { World.textArea(pid: te) != nil }) else { throw DriveError.setup("TextEdit opened no document window") }
+        try pause(1.0)
+        if let w = World.mainWindow(pid: te) {
+            let main = CGDisplayBounds(CGMainDisplayID())
+            var origin = CGPoint(x: main.minX + 80, y: main.minY + 140), size = CGSize(width: 720, height: 460)
+            AX.set(w, kAXPositionAttribute, AXValueCreate(.cgPoint, &origin)!)
+            AX.set(w, kAXSizeAttribute, AXValueCreate(.cgSize, &size)!)
+        }
+        return s
+    }
+
+    private static func open(_ app: URL, args: [String], env: [String: String]) throws -> Int32 {
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.addsToRecentItems = false
+        config.arguments = args
+        config.environment = env
+        let box = Box<Int32>()
+        let failure = Box<String>()
+        NSWorkspace.shared.openApplication(at: app, configuration: config) { running, error in
+            if let running { box.set(running.processIdentifier) } else { failure.set(error?.localizedDescription ?? "unknown error") }
+        }
+        guard try waitUntil(20, { box.value != nil || failure.value != nil }), let pid = box.value else {
+            throw DriveError.setup("could not open \(app.path): \(failure.value ?? "timed out")")
+        }
+        return pid
+    }
+
+    /// Closes TextEdit's documents without saving, terminates only the recorded pids, puts the settings
+    /// back and deletes the session. Evidence in session.out stays. Safe to run twice.
+    @discardableResult
+    static func cleanup(_ s: Session, note: String = "") -> [String: Any] {
+        var report: [String: Any] = ["note": note, "out": s.out]
+        let te = s.pid("textedit")
+        if World.alive(te) {
+            if let text = World.text(pid: te) {
+                try? text.write(toFile: URL(fileURLWithPath: s.out).appending(path: "textedit_final.txt").path, atomically: true, encoding: .utf8)
+            }
+            report["textedit_documents_closed"] = closeDocuments(pid: te)
+        }
+        var terminated: [[String: Any]] = []
+        for p in s.started.reversed() where World.alive(p.pid) {
+            terminated.append(["pid": p.pid, "bundle": p.bundleID, "role": p.role, "how": terminate(p.pid)])
+        }
+        report["terminated"] = terminated
+        report["settings_changed_back"] = Settings.apply(s.snapshot)
+        var now = Settings.read()
+        let end = Date(timeIntervalSinceNow: 3)
+        while now != s.snapshot, Date() < end {
+            idle(0.2)
+            now = Settings.read()
+        }
+        report["snapshot"] = s.snapshot.json
+        report["settings_after"] = now.json
+        report["settings_match_snapshot"] = now == s.snapshot
+        report["spaces_match_start"] = Spaces.current() == s.spaces
+        report["dock_host_matches_start"] = World.dock()?.host?.uuid == s.dockHost
+        try? json(report, pretty: true).write(toFile: URL(fileURLWithPath: s.out).appending(path: "cleanup.json").path, atomically: true, encoding: .utf8)
+        Store.clear()
+        return report
+    }
+
+    /// Answers TextEdit's "keep this new document?" with Delete, so nothing is saved.
+    private static func closeDocuments(pid: Int32) -> Int {
+        let app = AXUIElementCreateApplication(pid)
+        var closed = 0
+        for _ in 0..<6 {
+            let windows: [AXUIElement] = AX.get(app, kAXWindowsAttribute) ?? []
+            guard let w = windows.first else { break }
+            if (AX.get(w, "AXFullScreen") as Bool?) == true {
+                AX.set(w, "AXFullScreen", kCFBooleanFalse)
+                idle(1.5)
+            }
+            if let close: AXUIElement = AX.get(w, kAXCloseButtonAttribute) { AX.press(close) }
+            idle(0.6)
+            let discard = ["Delete", "Don't Save", "Don\u{2019}t Save", "Revert Changes"]
+            if let button = AX.find(w, depth: 4, { AX.role($0) == "AXButton" && discard.contains(AX.get($0, kAXTitleAttribute) ?? "") }) {
+                AX.press(button)
+                idle(0.4)
+            }
+            closed += 1
+        }
+        return closed
+    }
+
+    static func terminate(_ pid: Int32) -> String {
+        kill(pid, SIGTERM)
+        for _ in 0..<60 {
+            if !World.alive(pid) { return "SIGTERM" }
+            usleep(50_000)
+        }
+        kill(pid, SIGKILL)
+        usleep(200_000)
+        return World.alive(pid) ? "still alive" : "SIGKILL"
+    }
+}

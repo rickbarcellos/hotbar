@@ -1,0 +1,117 @@
+name: E2E
+
+# Drives the Debug app on a GitHub-hosted macOS VM with hotbar-drive (see .agents/skills/verify-hotbar).
+# Manual only for now: macOS minutes on a private repository bill at 10x.
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: hotbar-drive case ids, space-separated, or "all" (see "hd cases"). Leave empty to run doctor only.
+        type: string
+        required: false
+        default: ""
+      screenshots:
+        description: Save a screenshot at every observation (only if screen capture works on the runner).
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: Drive Hotbar (hosted macOS VM)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      APP: build/DerivedData/Build/Products/Debug/Hotbar.app
+      HD: .agents/skills/verify-hotbar/scripts/hd
+      CASES: ${{ inputs.cases }}
+      SCREENSHOTS: ${{ inputs.screenshots }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the case list
+        run: |
+          if [[ ! "$CASES" =~ ^[A-Za-z0-9\ ]*$ ]]; then
+            echo "::error::cases may contain only case ids and spaces"
+            exit 1
+          fi
+
+      - name: Runner
+        run: |
+          sw_vers
+          xcodebuild -version
+          echo "EVIDENCE=$RUNNER_TEMP/hotbar-e2e" >> "$GITHUB_ENV"
+
+      - name: Build Hotbar (Debug, the configuration that writes the state log)
+        run: >-
+          xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Debug
+          -derivedDataPath build/DerivedData build
+
+      - name: Build hotbar-drive
+        run: swift build -c release --package-path Tools/HotbarDrive
+
+      - name: Launch Hotbar and the TextEdit fixture
+        run: $HD launch --app "$APP" --out "$EVIDENCE"
+
+      - name: Doctor
+        run: |
+          set -o pipefail
+          $HD doctor --app "$APP" | tee "$EVIDENCE/doctor.json"
+
+      - name: Screenshot after launch
+        if: always()
+        run: |
+          $HD screenshot "$EVIDENCE/screens/000_launch" || echo "::notice::No screenshot: screen capture is not granted to this job."
+
+      - name: Run cases
+        if: inputs.cases != ''
+        run: |
+          flags=(--immediate)
+          if [ "$SCREENSHOTS" = true ]; then flags+=(--screenshots); fi
+          read -ra ids <<< "$CASES"
+          "$HD" run "${ids[@]}" "${flags[@]}"
+
+      - name: Results
+        if: always() && inputs.cases != ''
+        run: |
+          python3 - <<'EOF'
+          import json, os, sys
+          path = os.path.join(os.environ["EVIDENCE"], "summary.json")
+          if not os.path.exists(path):
+              print("::error::no summary.json; the run did not finish")
+              sys.exit(1)
+          s = json.load(open(path))
+          rows = ["| case | status | reason |", "|---|---|---|"]
+          rows += [f"| {c['id']} | {c['status']} | {str(c['reason']).replace('|', '/')[:300]} |" for c in s["cases"]]
+          extra = [f"guard: {json.dumps(s['guard'])}", f"settings match snapshot: {s['settings_match_snapshot']}", f"screenshots: {s.get('screenshots')}"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("\n".join(["## hotbar-drive", "", *rows, "", *extra, ""]))
+          bad = [c["id"] for c in s["cases"] if c["status"] in ("fail", "aborted", "not run")]
+          if bad or s.get("aborted"):
+              print(f"::error::failed or aborted: {' '.join(bad)}")
+              sys.exit(1)
+          EOF
+
+      - name: Cleanup
+        if: always()
+        run: |
+          $HD screenshot "$EVIDENCE/screens/999_before_cleanup" || true
+          $HD cleanup
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hotbar-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hotbar-e2e
+          if-no-files-found: warn
+          retention-days: 14

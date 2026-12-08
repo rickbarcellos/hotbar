@@ -1,0 +1,36 @@
+# Full screen and Spaces
+
+The shelf opens on whatever Space the user is on, over a full-screen app or on another desktop, without switching Spaces and without stealing the full-screen app's focus.
+
+## Sub-features
+
+- `D1` opens with the shortcut over a full-screen app: no Space switch, and the app keeps the menu bar.
+- `D2` returns focus to the full-screen app on Esc.
+- `D3` opens from a Dock click in full screen inside that Space.
+- `D4` closes after D3 and stays in the full-screen Space with the app in front.
+- `E1` opens with the shortcut on another desktop, with no switch.
+- `E2` opens from a Dock click on another desktop, with no jump back.
+
+## How to get to it (user POV)
+
+- Put an app in full screen, then use the shortcut or reveal the Dock at the bottom edge and click Hotbar.
+- Switch to another desktop with ⌃→ or ⌃←, then use either trigger.
+
+## Driving it with hotbar-drive
+
+Preconditions:
+
+- D cases: the runner sets TextEdit's window `AXFullScreen` to true and waits for the full-screen Space. Non-D cases set it back to false.
+- E cases need a neighbouring desktop on the built-in display (from SkyLight's Space list).
+
+- **Full screen, shortcut.** Run `run D1`. No `space_changed` follows, SkyLight's current Space per display is unchanged, and TextEdit stays in front.
+- **Full screen, Esc.** Run `run D2`. `ghi` lands in the full-screen TextEdit.
+- **Full screen, Dock.** Run `run D3`, then `run D4`. The bottom-edge push reveals the Dock in the full-screen Space. The click opens in that Space with no Space change. A second Dock click closes, the Space stays, and TextEdit is in front.
+- **Another desktop.** Run `run E1` and `run E2`. The runner posts the user's ⌃→ (or ⌃←) and waits for the Space change, then expects the same no-switch evidence. E2 also notes where focus and the Space went after Esc. Each case switches back and confirms it is on the original desktop.
+
+## Gotchas
+
+- Space ids come from SkyLight's private read calls, which need no permission. Compare whole maps (display UUID to Space id), not one id.
+- On another desktop the front app belongs to whatever is there. Cases there never type, and Esc goes only to a key shelf.
+- `on_active_space` (NSWindow.isOnActiveSpace) reads false for the `.canJoinAllSpaces` panel right after a switch to another desktop, while the window server lists the shelf on screen there. Both apps do this. The cases record it as a note and prove "appears there" with the on-screen window at the logged frame.
+- If a case aborts on another desktop, the run doesn't post the switch back. `cleanup.json` reports `spaces_match_start: false`.

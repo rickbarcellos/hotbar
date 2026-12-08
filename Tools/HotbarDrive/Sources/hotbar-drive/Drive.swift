@@ -1,0 +1,517 @@
+import AppKit
+
+struct DockClick {
+    let point: CGPoint
+    let list: CGRect
+    let edge: DockEdge
+    let host: Display?
+}
+
+/// Finds the app's Dock item in the Dock's AX tree, reveals an auto-hidden Dock by pushing the pointer
+/// against its edge, follows the icon while magnification moves it, and clicks it with real mouse events.
+enum DockDriver {
+    static func click(_ app: URL, input: Input, settle: Bool = true) throws -> DockClick {
+        guard var item = World.dockItem(app), var dock = World.dock() else { throw DriveError.setup("no Dock item for \(app.path)") }
+        if !dock.revealed {
+            guard let host = dock.host else { throw DriveError.setup("can't tell which display hosts the Dock (list at \(rect(dock.list)))") }
+            let b = host.bounds
+            let edgePoint: CGPoint = switch dock.edge {
+            case .bottom: CGPoint(x: min(max(item.frame.midX, b.minX + 2), b.maxX - 2), y: b.maxY - 1)
+            case .left: CGPoint(x: b.minX, y: min(max(item.frame.midY, b.minY + 2), b.maxY - 2))
+            case .right: CGPoint(x: b.maxX - 1, y: min(max(item.frame.midY, b.minY + 2), b.maxY - 2))
+            }
+            input.trace("reveal-dock", ["edge": dock.edge.rawValue, "at": point(edgePoint)])
+            try input.move(to: edgePoint)
+            try input.push(dx: dock.edge == .left ? -4 : dock.edge == .right ? 4 : 0, dy: dock.edge == .bottom ? 4 : 0)
+            if !input.dryRun {
+                guard try waitUntil(3, { World.dock()?.revealed == true }) else { throw DriveError.setup("the Dock did not reveal") }
+                try pause(0.25)
+                item = World.dockItem(app) ?? item
+            }
+        }
+        var p = CGPoint(x: item.frame.midX, y: item.frame.midY)
+        for _ in 0..<(settle ? 6 : 1) {
+            try input.move(to: p, duration: 0.08)
+            guard settle else { break }
+            try pause(0.12)
+            guard let now = World.dockItem(app) else { break }
+            let c = CGPoint(x: now.frame.midX, y: now.frame.midY)
+            if hypot(c.x - p.x, c.y - p.y) < 3 { break }
+            p = c
+        }
+        dock = World.dock() ?? dock
+        if !input.dryRun {
+            var top = World.topWindow(at: p)
+            func clear() -> Bool { top == nil || top!.layer < 20 || top!.pid == World.dockPID }
+            if !clear() {
+                input.trace("dock-item-covered", ["by": top!.json])
+                _ = try waitUntil(2.5) {
+                    top = World.topWindow(at: p)
+                    return clear()
+                }
+            }
+            guard dock.revealed, dock.list.contains(p), clear() else {
+                throw DriveError.refused("the Dock click at \(point(p)) is outside the revealed Dock (\(rect(dock.list))) or under \(top.map { "\($0.owner) at \(rect($0.bounds)) layer \($0.layer)" } ?? "nothing")")
+            }
+        }
+        try input.click(at: p, glide: false)
+        return DockClick(point: p, list: dock.list, edge: dock.edge, host: dock.host)
+    }
+}
+
+struct Check {
+    let name: String
+    let ok: Bool?
+    let detail: String
+}
+
+/// The environment a case needs. The runner converges to it before the case; nil keeps the snapshot value.
+struct Env {
+    var fullScreen = false
+    var stageManager: Bool?
+    var autohide: Bool?
+    var orientation: DockEdge?
+    var magnification: Bool?
+}
+
+enum ClickTarget: String { case textEdit, shelf, desktop, finder }
+
+/// One run's driver: posts input through Input, reads the app's state log, observes from outside, records checks.
+final class Run {
+    let s: Session
+    let dry: Bool
+    let log: StateLog
+    private(set) var input: Input!
+    private let steps: FileHandle?
+    var caseID = "-"
+    var screenshots = false
+    private var shotIndex = 0
+    var checks: [Check] = []
+    var notes: [String] = []
+    var env = Env()
+    let te = "com.apple.TextEdit"
+
+    init(session: Session, dryRun: Bool) {
+        s = session
+        dry = dryRun
+        log = StateLog(path: session.stateLog)
+        let path = URL(fileURLWithPath: session.out).appending(path: "steps.jsonl").path
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+        steps = FileHandle(forWritingAtPath: path)
+        steps?.seekToEndOfFile()
+        input = Input(dryRun: dryRun) { [unowned self] kind, fields in self.record(kind, fields) }
+    }
+
+    var textPID: Int32 { s.pid("textedit") }
+    var targetPID: Int32 { s.pid("target") }
+
+    func record(_ kind: String, _ fields: [String: Any]) {
+        var f = fields
+        f["t_ns"] = nowNs()
+        f["case"] = caseID
+        f["kind"] = kind
+        steps?.write(Data((json(f) + "\n").utf8))
+    }
+
+    func check(_ name: String, _ ok: Bool?, _ detail: String = "") {
+        let c = Check(name: name, ok: dry ? nil : (ok ?? false), detail: dry ? "planned" : detail)
+        checks.append(c)
+        record("check", ["name": name, "ok": c.ok ?? NSNull(), "detail": c.detail])
+    }
+
+    func note(_ text: String) {
+        notes.append(text)
+        record("note", ["text": text])
+    }
+
+    @discardableResult
+    func observe(_ label: String) -> [String: Any] {
+        if screenshots, !dry {
+            shotIndex += 1
+            let name = "\(caseID)_\(String(format: "%03d", shotIndex))_\(label.replacingOccurrences(of: " ", with: "-"))"
+            let files = Shots.take(URL(fileURLWithPath: s.out).appending(path: "screens/\(name)"), wait: false)
+            if !files.isEmpty { record("screenshot", ["label": label, "files": files]) }
+        }
+        let front = World.frontmost()
+        let o: [String: Any] = [
+            "label": label,
+            "frontmost": front.map { ["pid": $0.pid, "bundle": $0.bundle] as [String: Any] } ?? NSNull(),
+            "focused": World.focused(),
+            "target_windows": World.windows(pid: targetPID).map(\.json),
+            "spaces": Spaces.current(),
+            "pointer": point(Input.pointer()),
+            "dock": World.dock()?.json ?? NSNull(),
+        ]
+        record("observe", o)
+        return o
+    }
+
+    // MARK: App-side evidence
+
+    func mark() -> Int { log.events().count }
+    var last: StateEvent? { log.events().last }
+    func events(since m: Int) -> [StateEvent] { Array(log.events().dropFirst(m)) }
+
+    func next(_ event: String, since m: Int, timeout: Double = 1.5, _ match: (StateEvent) -> Bool = { _ in true }) throws -> StateEvent? {
+        guard !dry else { return nil }
+        var hit: StateEvent?
+        _ = try waitUntil(timeout) {
+            hit = events(since: m).first { $0.event == event && match($0) }
+            return hit != nil
+        }
+        return hit
+    }
+
+    /// True when no matching event arrived since m, after waiting seconds.
+    func none(_ event: String, since m: Int, for seconds: Double, _ match: (StateEvent) -> Bool = { _ in true }) throws -> Bool? {
+        guard !dry else { return nil }
+        try pause(seconds)
+        return !events(since: m).contains { $0.event == event && match($0) }
+    }
+
+    /// The latest logged state since m with the shelf open: what the checklist's readout shows, independent of
+    /// whether the app logs show before or after makeKey.
+    func openState(since m: Int) -> StateEvent? { dry ? nil : events(since: m).last { $0.panelVisible } }
+
+    func shelfWindow(_ e: StateEvent?) -> Win? {
+        guard let want = e?.cg else { return nil }
+        return World.windows(pid: targetPID).first {
+            abs($0.bounds.minX - want.minX) <= 1 && abs($0.bounds.minY - want.minY) <= 1
+                && abs($0.bounds.width - want.width) <= 1 && abs($0.bounds.height - want.height) <= 1
+        }
+    }
+
+    @discardableResult
+    func expectShow(_ trigger: String, since m: Int) throws -> StateEvent? {
+        let e = try next("show", since: m) { $0.trigger == trigger }
+        check("app log: show, trigger \(trigger)", e != nil, e?.summary ?? "no show(\(trigger)) within 1.5 s; saw \(events(since: m).map(\.summary))")
+        try pause(0.05)
+        let w = shelfWindow(e)
+        check("outside: shelf window on screen at the logged frame", w != nil,
+              w.map { "window \($0.id) layer \($0.layer) at \(rect($0.bounds))" } ?? "target windows on screen: \(World.windows(pid: targetPID).map { rect($0.bounds) })")
+        observe("after show")
+        return e
+    }
+
+    @discardableResult
+    func expectHide(_ reason: String?, since m: Int) throws -> StateEvent? {
+        let e = try next("hide", since: m) { reason == nil || $0.reason == reason }
+        check("app log: hide\(reason.map { ", reason \($0)" } ?? "")", e != nil, e?.summary ?? "no matching hide within 1.5 s; saw \(events(since: m).map(\.summary))")
+        try pause(0.1)
+        check("outside: shelf window gone", e != nil && shelfWindow(e) == nil, "target windows on screen: \(World.windows(pid: targetPID).map { rect($0.bounds) })")
+        return e
+    }
+
+    /// The menu-bar app right now, for "keeps focus" claims.
+    func expectFrontNow(_ bundle: String, _ label: String) {
+        let f = World.frontmost()
+        check("outside: \(label)", f?.bundle == bundle, "frontmost \(f?.bundle ?? "?") pid \(f?.pid ?? 0)")
+    }
+
+    /// Waits for a focus hand-off to land.
+    func expectFront(_ bundle: String, _ label: String, timeout: Double = 2) throws {
+        var f: (pid: Int32, bundle: String)?
+        let ok = dry ? nil : try waitUntil(timeout) {
+            f = World.frontmost()
+            return f?.bundle == bundle
+        }
+        check("outside: \(label)", ok, "frontmost \(f?.bundle ?? "?") pid \(f?.pid ?? 0)")
+    }
+
+    func checkBesideDock(_ e: StateEvent?, _ c: DockClick) {
+        guard let e else {
+            check("shelf opens beside the clicked Dock icon", nil, "no show event")
+            return
+        }
+        let f = e.cg
+        let b = c.host?.bounds ?? .infinite
+        let clampedX = f.minX <= b.minX + 9 || f.maxX >= b.maxX - 9
+        let clampedY = f.minY <= b.minY + 31 || f.maxY >= b.maxY - 9
+        switch c.edge {
+        case .bottom:
+            check("shelf centred on the clicked icon", clampedX || abs(f.midX - c.point.x) <= 2, "shelf midX \(f.midX), click x \(c.point.x), clamped \(clampedX)")
+            check("shelf sits above the Dock", f.maxY <= c.list.minY + 2, "shelf bottom \(f.maxY), Dock top \(c.list.minY)")
+        case .left:
+            check("shelf centred on the click height", clampedY || abs(f.midY - c.point.y) <= 2, "shelf midY \(f.midY), click y \(c.point.y), clamped \(clampedY)")
+            check("shelf sits right of the Dock", f.minX >= c.list.maxX - 2, "shelf left \(f.minX), Dock right \(c.list.maxX)")
+        case .right:
+            check("shelf centred on the click height", clampedY || abs(f.midY - c.point.y) <= 2, "shelf midY \(f.midY), click y \(c.point.y), clamped \(clampedY)")
+            check("shelf sits left of the Dock", f.maxX <= c.list.minX + 2, "shelf right \(f.maxX), Dock left \(c.list.minX)")
+        }
+    }
+
+    func sameFrame(_ name: String, _ a: StateEvent?, _ b: StateEvent?) {
+        check(name, a.flatMap { a in b.map { a.frame == $0.frame } }, "\(a?.frame.map { Int($0) } ?? []) vs \(b?.frame.map { Int($0) } ?? [])")
+    }
+
+    // MARK: Actions (each guarded so input only reaches the shelf, this run's TextEdit, the Dock or bare desktop)
+
+    func shortcut() throws { try input.press("ctrl+opt+cmd+h") }
+
+    func esc() throws {
+        guard dry || (last?.panelVisible == true && last?.panelKey == true) else {
+            throw DriveError.refused("Esc only goes to a visible, key shelf (last state: \(last?.summary ?? "none"))")
+        }
+        try input.press("esc")
+    }
+
+    /// Teardown: closes the shelf with Esc if it is open and key. Not a check.
+    func close() throws {
+        guard !dry, let l = last, l.panelVisible else { return }
+        if l.panelKey {
+            try input.press("esc")
+            _ = try waitUntil(1.5) { last?.panelVisible == false }
+        }
+        try pause(0.4)
+    }
+
+    func type(_ text: String) throws {
+        if !dry {
+            let shelfKey = last.map { $0.panelVisible && $0.panelKey } ?? false
+            let ours = World.frontmost()?.pid == textPID && World.focusedPID() == textPID
+            guard shelfKey || ours else {
+                throw DriveError.refused("typing only goes to the shelf or this run's TextEdit; frontmost is \(World.frontmost()?.bundle ?? "?")")
+            }
+        }
+        try input.type(text)
+    }
+
+    func click(_ p: CGPoint, on target: ClickTarget, count: Int = 1) throws {
+        if !dry {
+            let w = World.topWindow(at: p)
+            let allowed = switch target {
+            case .textEdit: w?.pid == textPID
+            case .shelf: w?.pid == targetPID
+            case .desktop: w == nil
+            case .finder: w?.owner == "Finder"
+            }
+            guard allowed else {
+                throw DriveError.refused("a click at \(point(p)) would land on \(w?.owner ?? "the desktop") (layer \(w?.layer ?? 0)), not \(target.rawValue)")
+            }
+        }
+        try input.click(at: p, count: count)
+    }
+
+    func clickDock(settle: Bool = true) throws -> DockClick {
+        let c = try DockDriver.click(s.appURL, input: input, settle: settle)
+        record("dock-click", ["at": point(c.point), "dock_list": rect(c.list), "edge": c.edge.rawValue, "host": c.host.map { Int($0.id) } ?? NSNull()])
+        return c
+    }
+
+    func textEditBounds() -> CGRect? { World.windows(pid: textPID).first { $0.layer == 0 }?.bounds }
+
+    func clickTextEdit(avoiding shelf: CGRect?) throws {
+        guard let w = textEditBounds() else { throw DriveError.setup("TextEdit has no window on screen") }
+        let candidates = [CGPoint(x: w.minX + 140, y: w.minY + 140), CGPoint(x: w.maxX - 140, y: w.minY + 140), CGPoint(x: w.midX, y: w.midY)]
+        guard let p = candidates.first(where: { c in shelf.map { !$0.insetBy(dx: -12, dy: -12).contains(c) } ?? true }) else {
+            throw DriveError.setup("the shelf covers every TextEdit click point")
+        }
+        try click(p, on: .textEdit)
+    }
+
+    /// A point on bare desktop: no window over it, away from the Dock band and the menu bar.
+    func freeDesktopPoint() throws -> CGPoint {
+        let ds = World.displays()
+        let wins = World.windows().filter { $0.alpha > 0.01 && !World.isOverlay($0, ds) }
+        let dockList = World.dock()?.list
+        for d in ds.sorted(by: { a, _ in a.id == CGMainDisplayID() }) {
+            for y in stride(from: d.bounds.minY + 80, to: d.bounds.maxY - 160, by: 40) {
+                for x in stride(from: d.bounds.minX + 40, to: d.bounds.maxX - 40, by: 40) {
+                    let p = CGPoint(x: x, y: y)
+                    if wins.contains(where: { $0.bounds.contains(p) }) { continue }
+                    if let dl = dockList, dl.insetBy(dx: -30, dy: -120).contains(p) { continue }
+                    return p
+                }
+            }
+        }
+        throw DriveError.setup("no bare desktop point on any display: every point is under a window")
+    }
+
+    /// S2 stand-in layout: 6 x 4 icons of 96 pt cells from (24, 52) in the shelf's bottom-left coordinates.
+    var calculatorIndex: Int { FileManager.default.fileExists(atPath: "/Applications/Safari.app") ? 1 : 0 }
+
+    func clickShelfIcon(_ index: Int, _ e: StateEvent?) throws {
+        guard let e else {
+            if dry { record("would-click-shelf-icon", ["index": index]); return }
+            throw DriveError.setup("no shelf frame to find icon \(index) in")
+        }
+        let row = index / 6, col = index % 6
+        let x = e.frame[0] + 24 + Double(col) * 96 + 48
+        let y = e.frame[1] + 52 + Double(3 - row) * 96 + 48
+        try click(CGPoint(x: x, y: CGDisplayBounds(CGMainDisplayID()).height - y), on: .shelf)
+    }
+
+    func text() -> String { World.text(pid: textPID) ?? "" }
+
+    /// Lines of the stand-in's own TSV log (data/s2_log_*.tsv next to the bundle) whose event column is event.
+    func tsvCount(_ event: String) -> Int? {
+        let dir = s.appURL.deletingLastPathComponent().appending(path: "data")
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.filter { $0.hasPrefix("s2_log_") }.sorted() ?? []
+        guard let newest = files.last, let body = try? String(contentsOf: dir.appending(path: newest), encoding: .utf8) else { return nil }
+        return body.split(separator: "\n").filter { $0.split(separator: "\t").dropFirst().first == Substring(event) }.count
+    }
+
+    func parkPointer() throws {
+        guard let w = textEditBounds() else { return }
+        try input.move(to: CGPoint(x: w.minX + 120, y: w.midY), duration: 0.2)
+    }
+
+    func external() throws -> Display {
+        guard let d = World.displays().first(where: { !$0.builtin && $0.id != CGMainDisplayID() }) ?? World.displays().dropFirst().first else {
+            throw DriveError.setup("one display connected")
+        }
+        return d
+    }
+
+    var builtin: Display? { World.displays().first { $0.builtin } ?? World.displays().first }
+
+    func center(_ d: Display) -> CGPoint { CGPoint(x: d.bounds.midX, y: d.bounds.midY) }
+
+    /// Moves the bottom Dock to display d by pushing against its bottom edge, as a user does.
+    func moveDock(to d: Display) throws {
+        if !dry, World.dock()?.host?.id == d.id { return }
+        for _ in 0..<3 {
+            try input.move(to: CGPoint(x: d.bounds.midX, y: d.bounds.maxY - 1), duration: 0.25)
+            try input.push(dx: 0, dy: 6, times: 12)
+            if dry { return }
+            if try waitUntil(1.5, { World.dock()?.host?.id == d.id }) { return }
+        }
+        throw DriveError.setup("the Dock did not move to \(d.name)")
+    }
+
+    func restoreDockHost() throws {
+        guard let uuid = s.dockHost, let d = World.displays().first(where: { $0.uuid == uuid }) else { return }
+        try moveDock(to: d)
+    }
+
+    /// Puts each display back on the Space it started on, with the user's ⌃← / ⌃→.
+    func restoreSpaces() throws {
+        for (uuid, start) in s.spaces {
+            guard let cur = Spaces.current()[uuid], cur != start, let list = Spaces.list()[uuid],
+                  let i = list.firstIndex(where: { $0.id == cur }), let j = list.firstIndex(where: { $0.id == start }),
+                  let d = World.displays().first(where: { $0.uuid == uuid }) else { continue }
+            try input.move(to: center(d), duration: 0.2)
+            for _ in 0..<abs(j - i) {
+                try input.press(j > i ? "ctrl+right" : "ctrl+left")
+                try pause(0.8)
+            }
+        }
+    }
+
+    struct DesktopSwitch {
+        let back: String
+        let from: Int
+        let to: Int
+        let uuid: String
+    }
+
+    /// Switches the built-in display to a neighbouring desktop with the user's ⌃← / ⌃→ shortcut.
+    func switchDesktop() throws -> DesktopSwitch {
+        guard let d = builtin else { throw DriveError.setup("no display") }
+        try input.move(to: center(d), duration: 0.2)
+        let list = Spaces.list()[d.uuid] ?? []
+        let cur = Spaces.current()[d.uuid] ?? 0
+        guard let i = list.firstIndex(where: { $0.id == cur }) else { throw DriveError.setup("current Space \(cur) not in the Space list") }
+        let go: String, back: String, target: Int
+        if i + 1 < list.count, list[i + 1].type == 0 {
+            (go, back, target) = ("ctrl+right", "ctrl+left", list[i + 1].id)
+        } else if i > 0, list[i - 1].type == 0 {
+            (go, back, target) = ("ctrl+left", "ctrl+right", list[i - 1].id)
+        } else {
+            throw DriveError.setup("no neighbouring desktop on \(d.name); add one in Mission Control")
+        }
+        try input.press(go)
+        if !dry {
+            guard try waitUntil(3, { Spaces.current()[d.uuid] == target }) else { throw DriveError.setup("\(go) did not switch desktops") }
+            try pause(0.8)
+        }
+        observe("on the other desktop")
+        return DesktopSwitch(back: back, from: cur, to: target, uuid: d.uuid)
+    }
+
+    func switchBack(_ sw: DesktopSwitch) throws {
+        try input.press(sw.back)
+        if !dry {
+            _ = try waitUntil(3) { Spaces.current()[sw.uuid] == sw.from }
+            try pause(0.8)
+        }
+    }
+
+    func requireStageManager() throws {
+        guard !dry else { return }
+        var strip: [Win] = []
+        _ = try waitUntil(5) {
+            strip = World.windows().filter { $0.owner == "WindowManager" }
+            return !strip.isEmpty
+        }
+        record("stage-manager", ["pref": Settings.read().stageManager, "windowmanager_windows": strip.map(\.json)])
+        guard Settings.read().stageManager, !strip.isEmpty else {
+            throw DriveError.setup("writing com.apple.WindowManager GloballyEnabled did not turn Stage Manager on (no WindowManager windows within 5 s), and hotbar-drive has no other way to toggle it without UI")
+        }
+    }
+
+    /// Runs body, then terminates any process of bundle that appeared meanwhile: this run caused it.
+    func launching(_ bundle: String, _ body: () throws -> Void) throws {
+        let before = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundle).map(\.processIdentifier))
+        defer {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundle) where !before.contains(app.processIdentifier) {
+                record("terminate", ["pid": app.processIdentifier, "bundle": bundle, "how": Lifecycle.terminate(app.processIdentifier)])
+            }
+        }
+        try body()
+    }
+
+    // MARK: Baseline
+
+    /// Converges to env: settings, shelf closed, TextEdit full screen or not, TextEdit frontmost with the caret at the end.
+    func baseline(_ env: Env) throws {
+        self.env = env
+        var want = s.snapshot
+        if let v = env.autohide { want.autohide = v }
+        if let v = env.orientation { want.orientation = Snapshot.orientation(v) }
+        if let v = env.magnification { want.magnification = v }
+        if let v = env.stageManager { want.stageManager = v }
+        if dry {
+            if want != Settings.read() { record("would-apply-settings", want.json) }
+        } else {
+            let changed = Settings.apply(want)
+            if !changed.isEmpty {
+                record("settings", ["changed": changed, "now": want.json])
+                try pause(1.2)
+                if changed.contains("dock_orientation") { _ = try waitUntil(3) { World.dock().map { $0.edge == want.edge && $0.host != nil } ?? false } }
+            }
+        }
+        if !dry, let l = last, l.panelVisible, World.displays().contains(where: { $0.bounds.intersects(l.cg) }) {
+            if l.panelKey { try input.press("esc") }
+            _ = try waitUntil(1.5) { last?.panelVisible == false }
+        }
+        if let w = World.mainWindow(pid: textPID), ((AX.get(w, "AXFullScreen") as Bool?) ?? false) != env.fullScreen {
+            if dry {
+                record("would-set-full-screen", ["value": env.fullScreen])
+            } else {
+                AX.set(w, "AXFullScreen", env.fullScreen ? kCFBooleanTrue : kCFBooleanFalse)
+                _ = try waitUntil(4) { ((AX.get(w, "AXFullScreen") as Bool?) ?? false) == env.fullScreen }
+                try pause(1.2)
+            }
+        }
+        guard !dry else { return }
+        if World.frontmost()?.pid != textPID {
+            AX.set(AXUIElementCreateApplication(textPID), kAXFrontmostAttribute, kCFBooleanTrue)
+            if let w = World.mainWindow(pid: textPID) { AXUIElementPerformAction(w, kAXRaiseAction as CFString) }
+            if try !waitUntil(1.5, { World.frontmost()?.pid == textPID }) {
+                record("activate-fallback", ["open": "-a \(Lifecycle.textEdit.path)"])
+                _ = shell("/usr/bin/open", ["-a", Lifecycle.textEdit.path])
+            }
+            guard try waitUntil(3, { World.frontmost()?.pid == textPID }) else {
+                throw DriveError.setup("could not bring TextEdit to the front (frontmost \(World.frontmost()?.bundle ?? "?"))")
+            }
+        }
+        if let t = World.textArea(pid: textPID) {
+            AX.set(t, kAXFocusedAttribute, kCFBooleanTrue)
+            var range = CFRange(location: text().utf16.count, length: 0)
+            AX.set(t, kAXSelectedTextRangeAttribute, AXValueCreate(.cfRange, &range)!)
+        }
+        try pause(0.3)
+        observe("baseline")
+    }
+}

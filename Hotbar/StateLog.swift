@@ -1,0 +1,83 @@
+import AppKit
+import HotbarCore
+
+/// Debug builds only: with `HOTBAR_STATE_LOG=<path>` set, appends one JSON object per line on every shelf and focus event.
+/// The app and the E2E driver share this format. Readers ignore unknown fields; never remove one.
+final class StateLog {
+    enum Event: String, Encodable {
+        case trigger, show, hide
+        case becameKey = "became_key"
+        case resignedKey = "resigned_key"
+        case appActivated = "app_activated"
+        case spaceChanged = "space_changed"
+        case screenChanged = "screen_changed"
+    }
+
+    private struct Line: Encodable {
+        let tNs: UInt64
+        let event: Event
+        let trigger: String?
+        let reason: String?
+        let panelVisible: Bool
+        let panelKey: Bool
+        let appActive: Bool
+        let frontmost: String
+        let onActiveSpace: Bool
+        let screen: CGDirectDisplayID
+        let frame: [Double]
+
+        enum CodingKeys: String, CodingKey {
+            case tNs = "t_ns", event, trigger, reason
+            case panelVisible = "panel_visible", panelKey = "panel_key", appActive = "app_active"
+            case frontmost, onActiveSpace = "on_active_space", screen, frame
+        }
+    }
+
+    private let file: FileHandle
+    private let panel: NSPanel
+    private let encoder = JSONEncoder()
+    private var observers: [any NSObjectProtocol] = []
+
+    static func open(panel: NSPanel) -> StateLog? {
+        #if DEBUG
+        guard let path = ProcessInfo.processInfo.environment["HOTBAR_STATE_LOG"], !path.isEmpty else { return nil }
+        let descriptor = Darwin.open(path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+        guard descriptor >= 0 else { return nil }
+        return StateLog(file: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true), panel: panel)
+        #else
+        return nil
+        #endif
+    }
+
+    private init(file: FileHandle, panel: NSPanel) {
+        self.file = file
+        self.panel = panel
+        encoder.outputFormatting = .sortedKeys
+        let center = NotificationCenter.default
+        let workspace = NSWorkspace.shared.notificationCenter
+        observe(center, NSWindow.didBecomeKeyNotification, object: panel, as: .becameKey)
+        observe(center, NSWindow.didResignKeyNotification, object: panel, as: .resignedKey)
+        observe(center, NSApplication.didChangeScreenParametersNotification, as: .screenChanged)
+        observe(workspace, NSWorkspace.didActivateApplicationNotification, as: .appActivated)
+        observe(workspace, NSWorkspace.activeSpaceDidChangeNotification, as: .spaceChanged)
+    }
+
+    func record(_ event: Event, trigger: Trigger? = nil, reason: String? = nil) {
+        let frame = panel.frame
+        let line = Line(
+            tNs: MachTime.continuousNs(), event: event, trigger: trigger?.rawValue, reason: reason,
+            panelVisible: panel.isVisible, panelKey: panel.isKeyWindow, appActive: NSApp.isActive,
+            frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
+            onActiveSpace: panel.isOnActiveSpace, screen: panel.screen?.displayID ?? 0,
+            frame: [frame.minX, frame.minY, frame.width, frame.height])
+        guard var data = try? encoder.encode(line) else { return }
+        data.append(0x0A)
+        try? file.write(contentsOf: data)
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name, object: AnyObject? = nil, as event: Event) {
+        observers.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.record(event) }
+        })
+    }
+}

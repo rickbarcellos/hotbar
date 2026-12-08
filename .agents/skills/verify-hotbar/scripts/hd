@@ -1,0 +1,10 @@
+#!/bin/bash
+# Runs hotbar-drive (Tools/HotbarDrive), rebuilding it in release first when a source is newer than the binary.
+# Usage: hd <subcommand> [args]   e.g. hd doctor --app /path/to/App.app
+set -euo pipefail
+PKG="$(cd "$(dirname "$0")/../../../../Tools/HotbarDrive" && pwd)"
+BIN="$(cd "$PKG" && swift build -c release --show-bin-path)/hotbar-drive"
+if [ ! -x "$BIN" ] || [ -n "$(find "$PKG/Sources" "$PKG/Package.swift" -newer "$BIN" -print -quit)" ]; then
+  (cd "$PKG" && swift build -c release 2>&1 | tail -1 >&2)
+fi
+exec "$BIN" "$@"

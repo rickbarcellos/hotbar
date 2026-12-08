@@ -75,9 +75,9 @@ You need Xcode 27 on macOS 26.6 or later.
 git clone https://github.com/rickbarcellos/hotbar.git
 ```
 
-Open the project in Xcode and run. The Debug build signs to run locally under its own bundle ID, so you don't need an Apple account or team. Updates are off in Debug.
+Open `Hotbar.xcodeproj` in Xcode, choose the Hotbar scheme and run. The Debug build signs to run locally under its own bundle ID, so you don't need an Apple account or team. Updates are off in Debug.
 
-The core logic lives in the `HotbarCore` Swift package. Run its tests with `swift test`.
+The core logic lives in the `HotbarCore` Swift package. Run its tests with `swift test` in `HotbarCore/`, or through Xcode with `xcodebuild test -scheme Hotbar`.
 
 ## Contributing
 

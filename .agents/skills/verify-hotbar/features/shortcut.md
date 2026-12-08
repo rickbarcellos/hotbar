@@ -1,0 +1,33 @@
+# Shortcut
+
+⌃⌥⌘H opens the shelf over whatever the user is doing without taking the menu bar. Keys go to the shelf while it is open, and Esc or the same shortcut closes it with focus where it was.
+
+## Sub-features
+
+- `A1` opens with no focus theft: the front app keeps the menu bar.
+- `A2` sends keys to the shelf, not the front app.
+- `A3` closes on Esc and returns focus, so typing lands in the front app.
+- `A4` closes on a second press of the same shortcut.
+
+## How to get to it (user POV)
+
+- Press ⌃⌥⌘H anywhere.
+
+## Driving it with hotbar-drive
+
+Preconditions:
+
+- Baseline: TextEdit frontmost with the caret at the end of its text, shelf closed.
+
+- **Open.** Press the shortcut with `.agents/skills/verify-hotbar/scripts/hd key ctrl+opt+cmd+h` (or `.agents/skills/verify-hotbar/scripts/hd run A1`). The log gains `trigger` and `show` with `trigger: hotkey` and `frontmost: com.apple.TextEdit`, and the open state (the latest visible line, usually `became_key`) keeps `frontmost: com.apple.TextEdit`. Outside, `lsappinfo` still reports TextEdit in front, a target window sits at the logged frame, and no Space changes.
+- **Type into the shelf.** Run `.agents/skills/verify-hotbar/scripts/hd type q` while the shelf is open (`run A2`). TextEdit's AX text is unchanged and no `hide` is logged.
+- **Esc.** Run `.agents/skills/verify-hotbar/scripts/hd key esc`, then `.agents/skills/verify-hotbar/scripts/hd type abc` (`run A3`). The log gains `hide` with reason `esc`, the shelf window is gone, and TextEdit's text ends with `abc`.
+- **Same shortcut.** Press the shortcut twice (`run A4`). The second press logs `hide` with reason `same_trigger`, no `app_activated` names the app, and TextEdit stays in front.
+
+## Gotchas
+
+- Another app holding ⌃⌥⌘H (another Hotbar build, S1 or S2) swallows the press. `doctor` lists `app.hotbar*` processes.
+- A2's TSV check (`typed`) exists only in the stand-in.
+- `app_active` is true whenever the non-activating panel is key, in both the real app and the stand-in, while TextEdit keeps the menu bar. It is recorded as a note, not a pass condition. "No focus theft" means the front app and the menu bar.
+- The real app logs `show` before `makeKey`, so `panel_key` is false on the show line and true on `became_key` about 2 ms later. Read the open state, never the show line, for key or active state.
+- `type` refuses when neither the shelf nor this run's TextEdit has focus, so a stray keystroke never reaches another app.
