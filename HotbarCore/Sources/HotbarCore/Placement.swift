@@ -8,6 +8,27 @@ public enum DockEdge: String, Hashable, Sendable {
     case bottom, left, right
 }
 
+/// Where the shelf opens, for both the Dock click and the shortcut. `.dock(.centre)` is the recommended setting.
+public enum Placement: Hashable, Sendable {
+    case dock(DockAlignment)
+    case screenCentre
+    case free
+}
+
+/// The shelf edge that lines up with the Dock icon: start is left on a bottom Dock and top on a side Dock.
+public enum DockAlignment: Hashable, Sendable {
+    case start, centre, end
+
+    /// The share of the shelf's length that lies before the icon, measured from the start edge.
+    var lead: CGFloat {
+        switch self {
+        case .start: 0
+        case .centre: 0.5
+        case .end: 1
+        }
+    }
+}
+
 /// The Dock's own settings. Placement reads them only when the Dock auto-hides,
 /// because a hidden Dock doesn't shrink the screen's visible frame.
 public struct DockPreferences: Hashable, Sendable {
@@ -63,23 +84,40 @@ public struct DockBand: Sendable {
         }
     }
 
-    /// The shelf's frame: centred on the anchor along the Dock edge, `gap` clear of the band, and kept on the screen.
-    /// With no anchor it centres on the edge's midpoint.
-    public func shelfFrame(size: CGSize, anchor: CGPoint?) -> CGRect {
-        let anchor = anchor ?? CGPoint(x: screen.midX, y: screen.midY)
+    /// The shelf's frame on this screen, kept `gap` inside the screen and below the menu bar.
+    /// - `dock` opens `gap` clear of the band, aligned to `dockAnchor`, the last Dock click on this screen, or to the
+    ///   edge's midpoint when there is none.
+    /// - `screenCentre` centres on the visible frame.
+    /// - `free` opens at `freeOrigin`, relative to the screen's bottom-left corner so it follows the display when the
+    ///   arrangement changes, or centres like `screenCentre` before the first drag.
+    public func shelfFrame(size: CGSize, placement: Placement, dockAnchor: CGPoint?, freeOrigin: CGPoint?) -> CGRect {
+        let centred = CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2)
+        let origin: CGPoint
+        switch placement {
+        case let .dock(alignment):
+            origin = dockOrigin(size: size, alignment: alignment, anchor: dockAnchor ?? CGPoint(x: screen.midX, y: screen.midY))
+        case .screenCentre:
+            origin = centred
+        case .free:
+            origin = freeOrigin.map { CGPoint(x: screen.minX + $0.x, y: screen.minY + $0.y) } ?? centred
+        }
         let gap = Self.gap
-        var origin: CGPoint
+        let x = Self.clamp(origin.x, low: screen.minX + gap, high: screen.maxX - gap - size.width)
+        let y = Self.clamp(origin.y, low: screen.minY + gap, high: visible.maxY - gap - size.height)
+        return CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size)
+    }
+
+    private func dockOrigin(size: CGSize, alignment: DockAlignment, anchor: CGPoint) -> CGPoint {
+        let gap = Self.gap
+        let top = anchor.y + alignment.lead * size.height
         switch edge {
         case .bottom:
-            origin = CGPoint(x: anchor.x - size.width / 2, y: screen.minY + thickness + gap)
+            return CGPoint(x: anchor.x - alignment.lead * size.width, y: screen.minY + thickness + gap)
         case .left:
-            origin = CGPoint(x: screen.minX + thickness + gap, y: anchor.y - size.height / 2)
+            return CGPoint(x: screen.minX + thickness + gap, y: top - size.height)
         case .right:
-            origin = CGPoint(x: screen.maxX - thickness - gap - size.width, y: anchor.y - size.height / 2)
+            return CGPoint(x: screen.maxX - thickness - gap - size.width, y: top - size.height)
         }
-        origin.x = Self.clamp(origin.x, low: screen.minX + gap, high: screen.maxX - gap - size.width)
-        origin.y = Self.clamp(origin.y, low: screen.minY + gap, high: visible.maxY - gap - size.height)
-        return CGRect(origin: CGPoint(x: origin.x.rounded(), y: origin.y.rounded()), size: size)
     }
 
     /// Prefers `low` when the range is empty, so a screen too small for the shelf keeps its bottom-left corner visible.

@@ -6,6 +6,7 @@ import os
 final class ShelfController {
     let panel: ShelfPanel
     private(set) var state = ShelfState.hidden(lastDismissal: nil)
+    var placement = Placement.dock(.centre)
 
     private let view: ShelfView
     private let page: Page
@@ -130,7 +131,7 @@ final class ShelfController {
         guard let screen = Self.screen(containing: pointer) else { return }
         let display = screen.displayID
         if savingDockAnchor { dockAnchors[display] = pointer }
-        let frame = band(on: screen).shelfFrame(size: ShelfView.size, anchor: dockAnchors[display])
+        let frame = band(on: screen).shelfFrame(size: ShelfView.size, placement: placement, dockAnchor: dockAnchors[display], freeOrigin: nil)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
     }
 
