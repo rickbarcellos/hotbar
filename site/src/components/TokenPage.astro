@@ -1,0 +1,53 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Nav from './Nav.astro';
+import Footer from './Footer.astro';
+
+type Copy = { title: string; text?: string };
+type States = { pending: Copy; done: Copy; invalid: Copy; error: Copy; expired?: Copy };
+interface Props { title: string; description: string; endpoint: '/api/confirm' | '/api/unsubscribe'; states: States }
+const { title, description, endpoint, states } = Astro.props;
+---
+<Layout title={title} description={description} image={{ path: '/og/home.png', alt: 'Hotbar for Mac' }} robots="noindex" analytics={false}>
+  <Nav />
+  <main class="token-page" data-token-page={endpoint}>
+    <div role="status">
+      {Object.entries(states).map(([state, copy]) => (
+        <section data-state={state} hidden={state !== 'pending'}>
+          <h1 class="display">{copy.title}</h1>
+          {copy.text && <p class="lead" set:html={copy.text} />}
+        </section>
+      ))}
+    </div>
+    <noscript><p class="lead">Turn on JavaScript, then open the link again.</p></noscript>
+  </main>
+  <Footer />
+</Layout>
+
+<script>
+  const page = document.querySelector<HTMLElement>('[data-token-page]')!;
+  const sections = [...page.querySelectorAll<HTMLElement>('[data-state]')];
+  const show = (state: string) => {
+    const shown = sections.some((el) => el.dataset.state === state) ? state : 'error';
+    for (const el of sections) el.hidden = el.dataset.state !== shown;
+  };
+  const token = location.hash.slice(1);
+  const states: Record<number, string> = { 200: 'done', 400: 'invalid', 410: 'expired' };
+  if (!token) show('invalid');
+  else
+    fetch(page.dataset.tokenPage!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) })
+      .then((res) => show(states[res.status] ?? 'error'))
+      .catch(() => show('error'));
+</script>
+
+<style>
+  .token-page { max-width: 720px; margin: 0 auto; padding: 96px var(--gutter) 120px; box-sizing: content-box; }
+  section[hidden] { display: none; }
+  .lead { margin-top: 20px; }
+  .lead :global(a) { color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+  @media (max-width: 719px) {
+    .token-page { padding: 48px 20px 64px; }
+    .lead { margin-top: 16px; }
+  }
+</style>

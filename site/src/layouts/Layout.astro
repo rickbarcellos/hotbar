@@ -11,8 +11,10 @@ interface Props {
   description: string;
   image: { path: string; alt: string };
   schema?: object[];
+  robots?: string;
+  analytics?: boolean;
 }
-const { title, description, image, schema = [] } = Astro.props;
+const { title, description, image, schema = [], robots, analytics = true } = Astro.props;
 const canonical = new URL(Astro.url.pathname === '/index' ? '/' : Astro.url.pathname, SITE_URL).href;
 const imageUrl = new URL(image.path, SITE_URL).href;
 ---
@@ -23,6 +25,7 @@ const imageUrl = new URL(image.path, SITE_URL).href;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {robots && <meta name="robots" content={robots} />}
     <link rel="canonical" href={canonical} />
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -47,6 +50,6 @@ const imageUrl = new URL(image.path, SITE_URL).href;
   </head>
   <body>
     <slot />
-    <Analytics />
+    {analytics && <Analytics />}
   </body>
 </html>

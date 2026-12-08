@@ -1,0 +1,17 @@
+---
+import TokenPage from '../components/TokenPage.astro';
+---
+<TokenPage
+  title="Unsubscribe · Hotbar for Mac"
+  description="Stop email from Hotbar."
+  endpoint="/api/unsubscribe"
+  states={{
+    pending: { title: 'Unsubscribing…' },
+    done: { title: 'You’re unsubscribed.', text: 'You won’t get more email from Hotbar.' },
+    invalid: {
+      title: 'This link doesn’t work.',
+      text: 'Write to <a href="mailto:hello@gethotbar.app">hello@gethotbar.app</a> and we’ll take you off the list.',
+    },
+    error: { title: 'Something went wrong.', text: 'Open the link again in a minute.' },
+  }}
+/>

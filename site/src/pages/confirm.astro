@@ -1,0 +1,17 @@
+---
+import TokenPage from '../components/TokenPage.astro';
+
+const signUpAgain = 'Sign up again on the <a href="/#notify">home page</a>.';
+---
+<TokenPage
+  title="Confirm your email · Hotbar for Mac"
+  description="Confirm your email to join the Hotbar launch list."
+  endpoint="/api/confirm"
+  states={{
+    pending: { title: 'Confirming…' },
+    done: { title: 'You’re on the list.', text: 'We’ll email once, when it ships.' },
+    expired: { title: 'This link has expired.', text: signUpAgain },
+    invalid: { title: 'This link doesn’t work.', text: signUpAgain },
+    error: { title: 'Something went wrong.', text: 'Open the link again in a minute.' },
+  }}
+/>
