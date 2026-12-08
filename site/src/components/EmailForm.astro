@@ -2,7 +2,7 @@
 interface Props { intent: 'launch' | 'link'; id?: string }
 const { intent, id } = Astro.props;
 const button = intent === 'launch' ? 'Get notified' : 'Send link';
-const done = intent === 'launch' ? 'You’re on the list.' : 'Sent. Open it on your Mac.';
+const done = intent === 'launch' ? 'Check your inbox to confirm.' : 'Sent. Open it on your Mac.';
 const inputId = `email-${id ?? intent}`;
 ---
 <form class:list={['email-form', intent]} id={id} method="post" action="/api/subscribe" data-email-form>

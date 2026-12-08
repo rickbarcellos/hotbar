@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { subscribeHandler } from '../src/lib/subscribe';
+import { confirmHandler, subscribeHandler } from '../src/lib/subscribe';
 import { RateLimiter } from '../src/lib/http';
+import { confirmEmail } from '../src/lib/emails';
+import { signToken } from '../src/lib/token';
 import { fakeResend } from './fake-resend';
 import { post } from './mock-fetch';
 
-const env = { RESEND_API_KEY: 're_test', RESEND_SEGMENT_ID: 'seg_launch' };
+const env = { RESEND_API_KEY: 're_test', RESEND_SEGMENT_ID: 'seg_launch', CONFIRM_SECRET: 'test-secret' };
+const issuedAt = 1_765_238_400;
 const url = 'https://gethotbar.app/api/subscribe';
-const handler = () => subscribeHandler(new RateLimiter(10, 600_000));
+const handler = () => subscribeHandler(new RateLimiter(10, 600_000), () => issuedAt * 1000 + 999);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -14,20 +17,31 @@ afterEach(() => {
 });
 
 describe('POST /api/subscribe', () => {
-  it('adds the address to the launch list segment', async () => {
+  it('sends the confirm email once and stores nothing until the address confirms', async () => {
     const resend = fakeResend();
     const res = await handler()(post(url, { email: ' ada@example.com ', intent: 'launch' }), env, '1.1.1.1');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
-    expect(resend.contacts).toEqual(new Map([['ada@example.com', { unsubscribed: false, segments: new Set(['seg_launch']) }]]));
+    expect(resend.contacts.size).toBe(0);
+    expect(resend.requests).toBe(1);
+    expect(resend.sent).toHaveLength(1);
+    const confirm = `https://gethotbar.app/confirm#${await signToken(env.CONFIRM_SECRET, { purpose: 'confirm', email: 'ada@example.com', issuedAt })}`;
+    const unsubscribe = `https://gethotbar.app/unsubscribe#${await signToken(env.CONFIRM_SECRET, { purpose: 'unsubscribe', email: 'ada@example.com' })}`;
+    const [email] = resend.sent;
+    expect(email).toMatchObject({ from: 'Hotbar <hello@gethotbar.app>', to: ['ada@example.com'], subject: 'Confirm your email' });
+    expect(email.html).toContain(`href="${confirm}"`);
+    expect(email.html).toContain(`href="${unsubscribe}"`);
+    expect(email.text).toBe(confirmEmail({ confirm, unsubscribe }).text);
   });
 
-  it('adds an existing contact to the segment instead of failing', async () => {
+  it('joins the list once the link in the confirm email is opened', async () => {
     const resend = fakeResend();
-    resend.contacts.set('ada@example.com', { unsubscribed: true, segments: new Set() });
-    const res = await handler()(post(url, { email: 'ada@example.com' }), env, '1.1.1.1');
+    await handler()(post(url, { email: 'ada@example.com' }), env, '1.1.1.1');
+    const token = resend.sent[0].text.match(/\/confirm#(\S+)/)![1];
+    const res = await confirmHandler(new RateLimiter(10, 600_000), () => (issuedAt + 3600) * 1000)(post('https://gethotbar.app/api/confirm', { token }), env, '1.1.1.1');
     expect(res.status).toBe(200);
     expect(resend.contacts.get('ada@example.com')).toEqual({ unsubscribed: false, segments: new Set(['seg_launch']) });
+    expect(resend.sent.map((e) => e.subject)).toEqual(['Confirm your email', 'You’re on the list']);
   });
 
   it('accepts a form post without JavaScript', async () => {
@@ -38,7 +52,7 @@ describe('POST /api/subscribe', () => {
       body: 'intent=launch&email=ada%40example.com',
     });
     expect((await handler()(req, env, '1.1.1.1')).status).toBe(200);
-    expect(resend.contacts.has('ada@example.com')).toBe(true);
+    expect(resend.sent.map((e) => e.subject)).toEqual(['Confirm your email']);
   });
 
   it('emails the download link once, without a list, for the launch-state mobile form', async () => {
@@ -74,10 +88,19 @@ describe('POST /api/subscribe', () => {
     expect(resend.requests).toBe(0);
   });
 
-  it('returns 503 when Resend is not configured', async () => {
+  it.each(['RESEND_API_KEY', 'RESEND_SEGMENT_ID', 'CONFIRM_SECRET'])('returns 503 for a launch signup without %s', async (name) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const resend = fakeResend();
-    const res = await handler()(post(url, { email: 'ada@example.com' }), { RESEND_API_KEY: 're_test' }, '1.1.1.1');
+    const { [name]: _, ...partial } = env as Record<string, string>;
+    const res = await handler()(post(url, { email: 'ada@example.com' }), partial, '1.1.1.1');
+    expect(res.status).toBe(503);
+    expect(resend.requests).toBe(0);
+  });
+
+  it('returns 503 for the download link without RESEND_API_KEY', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const resend = fakeResend();
+    const res = await handler()(post(url, { email: 'ada@example.com', intent: 'link' }), {}, '1.1.1.1');
     expect(res.status).toBe(503);
     expect(resend.requests).toBe(0);
   });

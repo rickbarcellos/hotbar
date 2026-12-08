@@ -1,6 +1,6 @@
 import { BodyError, RateLimiter, isEmail, json, readBody } from './http';
 import { sendEmail, subscribeContact, unsubscribeContact } from './resend';
-import { downloadLinkEmail, onTheListEmail } from './emails';
+import { confirmEmail, downloadLinkEmail, onTheListEmail } from './emails';
 import { signToken, verifyToken, type Token } from './token';
 import { SITE_URL } from '../config';
 
@@ -24,7 +24,12 @@ const sha256 = async (text: string) =>
 
 const unsubscribeUrl = async (secret: string, email: string) => `${SITE_URL}/unsubscribe#${await signToken(secret, { purpose: 'unsubscribe', email })}`;
 
-export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000)) {
+async function launchEmail(secret: string, email: string, nowMs: number) {
+  const token = await signToken(secret, { purpose: 'confirm', email, issuedAt: Math.floor(nowMs / 1000) });
+  return confirmEmail({ confirm: `${SITE_URL}/confirm#${token}`, unsubscribe: await unsubscribeUrl(secret, email) });
+}
+
+export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000), now = Date.now) {
   return async (request: Request, env: ListEnv, ip: string): Promise<Response> => {
     const wait = limiter.retryAfter(ip);
     if (wait) return json(429, { error: 'Too many requests' }, { 'retry-after': String(wait) });
@@ -36,13 +41,13 @@ export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000)) {
     }
     const input = parseSubscribe(body);
     if (!input) return json(400, { error: 'Invalid email' });
-    if (!env.RESEND_API_KEY || (input.intent === 'launch' && !env.RESEND_SEGMENT_ID)) {
-      console.error('subscribe: Resend is not configured');
+    if (!env.RESEND_API_KEY || (input.intent === 'launch' && (!env.RESEND_SEGMENT_ID || !env.CONFIRM_SECRET))) {
+      console.error('subscribe: not configured');
       return json(503, { error: 'Unavailable' });
     }
     try {
-      if (input.intent === 'launch') await subscribeContact(env.RESEND_API_KEY, env.RESEND_SEGMENT_ID!, input.email);
-      else await sendEmail(env.RESEND_API_KEY, { from: FROM, to: [input.email], ...downloadLinkEmail() });
+      const email = input.intent === 'launch' ? await launchEmail(env.CONFIRM_SECRET!, input.email, now()) : downloadLinkEmail();
+      await sendEmail(env.RESEND_API_KEY, { from: FROM, to: [input.email], ...email });
     } catch (e) {
       console.error(`subscribe: ${(e as Error).message}`);
       return json(502, { error: 'Could not subscribe' });
