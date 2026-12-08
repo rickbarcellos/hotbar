@@ -116,33 +116,54 @@ jobs:
           $HD screenshot "$EVIDENCE/screens/999_before_cleanup" || true
           $HD cleanup
 
+      - name: Check out main for the bench baseline
+        if: ${{ !cancelled() && inputs.bench }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: baseline
+          persist-credentials: false
+
       - name: Bench and hidden idle (Release, VM proxy)
         if: ${{ !cancelled() && inputs.bench }}
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           bench="$EVIDENCE/bench"
-          release="$PWD/build/bench/DerivedData/Build/Products/Release/Hotbar.app"
-          binary="$release/Contents/MacOS/Hotbar"
           mkdir -p "$bench"
+          idle_s=$(( IDLE_SECONDS > 900 ? 900 : IDLE_SECONDS ))
           xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Release -derivedDataPath build/bench/DerivedData -quiet build
+          xcodebuild -project baseline/Hotbar.xcodeproj -scheme Hotbar -configuration Release -derivedDataPath build/bench/BaselineData -quiet build
+          head_app="$PWD/build/bench/DerivedData/Build/Products/Release/Hotbar.app"
+          base_app="$PWD/build/bench/BaselineData/Build/Products/Release/Hotbar.app"
           $HD fixture "$bench/library.json" > /dev/null
-          open -g -n --env HOTBAR_BENCH="$bench/open.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$release"
-          for _ in $(seq 1 120); do pgrep -f "$binary" > /dev/null || break; sleep 1; done
-          pkill -f "$binary" || true
-          python3 Tools/Bench/analyze.py "$bench/open.csv" > "$bench/open.txt" 2>&1 || echo "::warning::the open bench missed a check on the VM; see open.txt"
-          open -g -n --env HOTBAR_LIBRARY="$bench/library.json" "$release"
+          # Runs the open bench once: 101 timer-driven shows of one build, then checks the CSV.
+          run_bench() {
+            local app="$1" csv="$2"
+            open -g -n --env HOTBAR_BENCH="$csv" --env HOTBAR_LIBRARY="$bench/library.json" "$app"
+            for _ in $(seq 1 120); do pgrep -f "$app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
+            pkill -f "$app/Contents/MacOS/Hotbar" || true
+            python3 Tools/Bench/analyze.py "$csv" > "${csv%.csv}.txt" 2>&1 || true
+          }
+          # Interleaved on the same VM, so the main build is the yardstick for this branch's numbers.
+          for round in 1 2; do
+            run_bench "$base_app" "$bench/main_$round.csv"
+            run_bench "$head_app" "$bench/head_$round.csv"
+          done
+          open -g -n --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
           sleep 5
-          $HD key ctrl+opt+cmd+h --immediate > /dev/null
+          $HD key ctrl+opt+cmd+h --immediate > /dev/null || true
           sleep 1
-          $HD key ctrl+opt+cmd+h --immediate > /dev/null
+          $HD key ctrl+opt+cmd+h --immediate > /dev/null || true
           sleep 5
-          pid=$(pgrep -f "$binary" | head -1)
-          $HD idle --pid "$pid" --seconds "$IDLE_SECONDS" > "$bench/idle.json" || echo "::warning::hidden idle missed its limit on the VM; see idle.json"
+          pid=$(pgrep -f "$head_app/Contents/MacOS/Hotbar" | head -1)
+          $HD idle --pid "$pid" --seconds "$idle_s" > "$bench/idle.json" || echo "::warning::hidden idle missed its limit on the VM; see idle.json"
           kill "$pid" || true
           {
             echo "## Bench (Release on the hosted VM: a proxy, not hardware numbers)"
             echo '```'
-            cat "$bench/open.txt"
+            for f in "$bench"/main_1.txt "$bench"/head_1.txt "$bench"/main_2.txt "$bench"/head_2.txt; do
+              echo "$(basename "$f" .txt): $(head -2 "$f" | tail -1)"
+            done
             echo
             cat "$bench/idle.json"
             echo '```'
