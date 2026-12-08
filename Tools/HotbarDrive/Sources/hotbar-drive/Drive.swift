@@ -387,6 +387,17 @@ final class Run {
         try input.move(to: p, duration: 0)
     }
 
+    /// Puts the pointer on the shelf's title bar: inside the panel, outside the grid, so no name label is pending.
+    func hoverShelfHeader(_ e: StateEvent?) throws {
+        guard let e else {
+            if dry { record("would-hover-shelf-header", [:]); return }
+            throw DriveError.setup("no shelf frame to find the header in")
+        }
+        let p = CGPoint(x: e.frame[0] + e.frame[2] / 2, y: CGDisplayBounds(CGMainDisplayID()).height - (e.frame[1] + e.frame[3] - 28))
+        try requireShelf(at: p)
+        try input.move(to: p, duration: 0)
+    }
+
     private func shelfIcon(_ index: Int, _ e: StateEvent?, _ action: String) throws -> CGPoint? {
         guard let e else {
             if dry { record("would-\(action)-shelf-icon", ["index": index]); return nil }
