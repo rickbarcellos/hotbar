@@ -26,4 +26,4 @@ Preconditions:
 
 - Writing `GloballyEnabled` directly changes nothing live. Only the Control Center toggle turns Stage Manager on or off.
 - "The stage doesn't change" is proven by the staged window's frame and the Space map. On the CI runner the screenshots show it too.
-- F2 fails, a product bug. The Dock click activates Hotbar, and Stage Manager starts a new stage: TextEdit's window moves into the strip (720 × 460 at (80, 140) becomes 80 × 97 at (16, 350)). Esc hands focus back to TextEdit. F1 passes because the shortcut doesn't activate the app.
+- F2 fails, a product bug. The Dock click activates Hotbar, and Stage Manager starts a new stage: TextEdit's window moves into the strip at the left edge (in run 48142809270, 586 × 488 at (79, 56) became 63 × 97 at (16, 350)). Esc hands focus back to TextEdit. F1 passes because the shortcut doesn't activate the app.
