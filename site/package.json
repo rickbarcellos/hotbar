@@ -23,6 +23,7 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@vercel/analytics": "^2.0.1",
+    "@vercel/speed-insights": "^2.1.1",
     "astro": "^7.4.14"
   },
   "devDependencies": {
