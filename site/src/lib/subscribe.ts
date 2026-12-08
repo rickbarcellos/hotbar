@@ -2,7 +2,7 @@ import { BodyError, RateLimiter, isEmail, json, readBody } from './http';
 import { addToSegment, sendEmail } from './resend';
 import { BREW_COMMAND, DOWNLOAD_URL } from '../config';
 
-export type SubscribeEnv = { RESEND_API_KEY?: string; RESEND_AUDIENCE_ID?: string };
+export type SubscribeEnv = { RESEND_API_KEY?: string; RESEND_SEGMENT_ID?: string };
 type Intent = 'launch' | 'link';
 
 export function parseSubscribe(body: unknown): { email: string; intent: Intent } | null {
@@ -32,12 +32,12 @@ export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000)) {
     }
     const input = parseSubscribe(body);
     if (!input) return json(400, { error: 'Invalid email' });
-    if (!env.RESEND_API_KEY || (input.intent === 'launch' && !env.RESEND_AUDIENCE_ID)) {
+    if (!env.RESEND_API_KEY || (input.intent === 'launch' && !env.RESEND_SEGMENT_ID)) {
       console.error('subscribe: Resend is not configured');
       return json(503, { error: 'Unavailable' });
     }
     try {
-      if (input.intent === 'launch') await addToSegment(env.RESEND_API_KEY, env.RESEND_AUDIENCE_ID!, input.email);
+      if (input.intent === 'launch') await addToSegment(env.RESEND_API_KEY, env.RESEND_SEGMENT_ID!, input.email);
       else await sendEmail(env.RESEND_API_KEY, linkEmail(input.email));
     } catch (e) {
       console.error(`subscribe: ${(e as Error).message}`);

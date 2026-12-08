@@ -3,7 +3,7 @@ import { subscribeHandler } from '../src/lib/subscribe';
 import { RateLimiter } from '../src/lib/http';
 import { mockFetch, post, reply } from './mock-fetch';
 
-const env = { RESEND_API_KEY: 're_test', RESEND_AUDIENCE_ID: 'seg_launch' };
+const env = { RESEND_API_KEY: 're_test', RESEND_SEGMENT_ID: 'seg_launch' };
 const url = 'https://gethotbar.app/api/subscribe';
 const handler = () => subscribeHandler(new RateLimiter(10, 600_000));
 

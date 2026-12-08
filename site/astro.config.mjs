@@ -14,7 +14,7 @@ export default defineConfig({
   env: {
     schema: {
       RESEND_API_KEY: secret(),
-      RESEND_AUDIENCE_ID: secret(),
+      RESEND_SEGMENT_ID: secret(),
       LINEAR_API_KEY: secret(),
     },
   },
