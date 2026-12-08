@@ -15,16 +15,17 @@ public enum Placement: Hashable, Sendable {
     case free
 }
 
-/// The shelf edge that lines up with the Dock icon: start is left on a bottom Dock and top on a side Dock.
+/// The side of the Dock icon the shelf sits on: start is left of it on a bottom Dock and above it on a side Dock,
+/// so Settings labels start Left or Top and end Right or Bottom.
 public enum DockAlignment: Hashable, Sendable {
     case start, centre, end
 
-    /// The share of the shelf's length that lies before the icon, measured from the start edge.
+    /// The share of the shelf's length on the start side of the icon.
     var lead: CGFloat {
         switch self {
-        case .start: 0
+        case .start: 1
         case .centre: 0.5
-        case .end: 1
+        case .end: 0
         }
     }
 }
