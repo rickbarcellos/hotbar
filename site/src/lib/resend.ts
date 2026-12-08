@@ -1,6 +1,6 @@
 const API = 'https://api.resend.com';
 
-export type Email = { from: string; to: string[]; subject: string; text: string; replyTo?: string; idempotencyKey?: string };
+export type Email = { from: string; to: string[]; subject: string; text: string; html?: string; replyTo?: string; idempotencyKey?: string };
 
 async function call(key: string, path: string, body: unknown, extra: Record<string, string> = {}) {
   return fetch(`${API}${path}`, {
@@ -14,7 +14,14 @@ export async function sendEmail(key: string, email: Email): Promise<void> {
   const res = await call(
     key,
     '/emails',
-    { from: email.from, to: email.to, subject: email.subject, text: email.text, ...(email.replyTo ? { reply_to: email.replyTo } : {}) },
+    {
+      from: email.from,
+      to: email.to,
+      subject: email.subject,
+      text: email.text,
+      ...(email.html ? { html: email.html } : {}),
+      ...(email.replyTo ? { reply_to: email.replyTo } : {}),
+    },
     email.idempotencyKey ? { 'idempotency-key': email.idempotencyKey } : {},
   );
   if (!res.ok) throw new Error(`Resend email failed: ${res.status}`);

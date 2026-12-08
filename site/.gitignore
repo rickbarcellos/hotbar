@@ -8,3 +8,4 @@ dist-launch/
 !.env.example
 parity-out/
 lighthouse-out/
+emails-out/

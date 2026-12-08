@@ -1,6 +1,6 @@
 import { BodyError, RateLimiter, isEmail, json, readBody } from './http';
 import { addToSegment, sendEmail } from './resend';
-import { BREW_COMMAND, DOWNLOAD_URL } from '../config';
+import { downloadLinkEmail } from './emails';
 
 export type SubscribeEnv = { RESEND_API_KEY?: string; RESEND_SEGMENT_ID?: string };
 type Intent = 'launch' | 'link';
@@ -13,12 +13,7 @@ export function parseSubscribe(body: unknown): { email: string; intent: Intent }
   return { email: address, intent };
 }
 
-export const linkEmail = (to: string) => ({
-  from: 'Hotbar <hello@gethotbar.app>',
-  to: [to],
-  subject: 'Hotbar for Mac',
-  text: `Here’s Hotbar for Mac:\n\n${DOWNLOAD_URL}\n\nOr install it with Homebrew:\n${BREW_COMMAND}\n\nmacOS 26+ on Apple silicon. Free and open source.\n`,
-});
+const FROM = 'Hotbar <hello@gethotbar.app>';
 
 export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000)) {
   return async (request: Request, env: SubscribeEnv, ip: string): Promise<Response> => {
@@ -38,7 +33,7 @@ export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000)) {
     }
     try {
       if (input.intent === 'launch') await addToSegment(env.RESEND_API_KEY, env.RESEND_SEGMENT_ID!, input.email);
-      else await sendEmail(env.RESEND_API_KEY, linkEmail(input.email));
+      else await sendEmail(env.RESEND_API_KEY, { from: FROM, to: [input.email], ...downloadLinkEmail() });
     } catch (e) {
       console.error(`subscribe: ${(e as Error).message}`);
       return json(502, { error: 'Could not subscribe' });

@@ -49,7 +49,11 @@ describe('POST /api/subscribe', () => {
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
     expect(calls[0].body.to).toEqual(['ada@example.com']);
-    expect(calls[0].body.text).toContain('brew install --cask rickbarcellos/tap/hotbar');
+    expect(calls[0].body.subject).toBe('Your Hotbar download link');
+    for (const part of [calls[0].body.html, calls[0].body.text]) {
+      expect(part).toContain('brew install --cask rickbarcellos/tap/hotbar');
+      expect(part).not.toContain('Unsubscribe');
+    }
   });
 
   it('returns 502 when Resend fails', async () => {
