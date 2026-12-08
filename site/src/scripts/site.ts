@@ -112,16 +112,23 @@ const drumSteps = [
 ];
 
 function initDrum(drum: HTMLElement) {
+  const section = drum.closest<HTMLElement>('[data-colourways]')!;
+  const track = section.parentElement!;
   const items = [...drum.querySelectorAll<HTMLElement>('.item')];
   const tiles = items.map((item) => item.querySelector<HTMLElement>('.tile')!);
   const name = document.querySelector<HTMLElement>('[data-drum-name]')!;
   const pos = document.querySelector<HTMLElement>('[data-drum-pos]')!;
+  const last = items.length - 1;
   let selected = 0;
   let frame = 0;
   let settle = 0;
+  let touching = false;
 
   const itemHeight = () => items[0].offsetHeight || 86;
-  const centred = () => Math.round(drum.scrollTop / itemHeight());
+  const spins = () => !reduceMotion.matches && drum.offsetParent !== null;
+  const travelled = () => parseFloat(getComputedStyle(section).top) - track.getBoundingClientRect().top;
+  const turned = () => (spins() ? Math.max(0, Math.min(last, travelled() / itemHeight())) : 0);
+  const centred = () => Math.round(turned());
 
   function paint() {
     frame = 0;
@@ -130,7 +137,8 @@ function initDrum(drum: HTMLElement) {
       return;
     }
     const h = itemHeight();
-    const at = drum.scrollTop / h;
+    const at = turned();
+    drum.scrollTop = at * h;
     tiles.forEach((tile, i) => {
       const d = i - at;
       const a = Math.min(Math.abs(d), drumSteps.length - 1);
@@ -156,16 +164,30 @@ function initDrum(drum: HTMLElement) {
   }
 
   function goTo(i: number) {
-    i = Math.max(0, Math.min(items.length - 1, i));
+    i = Math.max(0, Math.min(last, i));
     if (reduceMotion.matches) return select(i);
-    drum.scrollTo({ top: i * itemHeight(), behavior: 'smooth' });
+    scrollTo({ top: scrollY + i * itemHeight() - travelled(), behavior: 'smooth' });
   }
 
-  drum.addEventListener('scroll', () => {
+  function rest() {
+    if (touching) return;
+    const i = centred();
+    select(i);
+    if (Math.abs(turned() - i) > 0.01) goTo(i);
+  }
+
+  const onScroll = () => {
+    if (!spins()) return;
     if (!frame) frame = requestAnimationFrame(paint);
     clearTimeout(settle);
-    settle = window.setTimeout(() => select(centred()), 140);
-  }, { passive: true });
+    settle = window.setTimeout(rest, 140);
+  };
+  const onTouch = (e: TouchEvent) => {
+    touching = e.touches.length > 0;
+    if (!touching) onScroll();
+  };
+  addEventListener('scroll', onScroll, { passive: true });
+  for (const type of ['touchstart', 'touchend', 'touchcancel'] as const) addEventListener(type, onTouch, { passive: true });
   drum.addEventListener('keydown', (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (!step) return;

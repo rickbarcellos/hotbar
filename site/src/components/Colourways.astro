@@ -3,52 +3,54 @@ import Stage from './Stage.astro';
 import Tile from './Tile.astro';
 import { colourways, designPage } from '../data/site';
 ---
-<section id="colourways" class="colourways" aria-labelledby="colourways-title" data-colourways>
-  <div class="head">
-    <p class="eyebrow">Colourways</p>
-    <h2 id="colourways-title" class="display">A colour for every page.</h2>
-    <p class="lead">The Dock icon and the shelf follow the page you’re on.</p>
-  </div>
+<div class="track" style={`--steps: ${colourways.length - 1}`}>
+  <section id="colourways" class="colourways" aria-labelledby="colourways-title" data-colourways>
+    <div class="head">
+      <p class="eyebrow">Colourways</p>
+      <h2 id="colourways-title" class="display">A colour for every page.</h2>
+      <p class="lead">The Dock icon and the shelf follow the page you’re on.</p>
+    </div>
 
-  <fieldset class="picker desktop-only">
-    <legend class="sr-only">Try a colourway</legend>
-    {colourways.map((c, i) => (
-      <label class="opt">
-        <input class="sr-only" type="radio" name="colourway" value={c.id} checked={i === 0} />
-        <span class="ring"><Tile size={128} cw={c.id} /></span>
-        <span class="name">{c.name}</span>
-      </label>
-    ))}
-  </fieldset>
-
-  <div class="preview desktop-only">
-    <Stage pages={[designPage]} cw="original" dots={4} active={1} variant="preview" />
-  </div>
-
-  <div class="drum-wrap mobile-only">
-    <div class="drum-card" aria-hidden="true" />
-    <div class="drum" role="listbox" tabindex="0" aria-label="Try a colourway" aria-activedescendant="drum-original" data-drum>
+    <fieldset class="picker desktop-only">
+      <legend class="sr-only">Try a colourway</legend>
       {colourways.map((c, i) => (
-        <div class="item" id={`drum-${c.id}`} role="option" aria-selected={i === 0 ? 'true' : 'false'} data-value={c.id} aria-label={c.name}>
-          <Tile size={128} cw={c.id} />
-          <span class="check" aria-hidden="true">✓</span>
-          <span class="flat-name" aria-hidden="true">{c.name}</span>
-        </div>
+        <label class="opt">
+          <input class="sr-only" type="radio" name="colourway" value={c.id} checked={i === 0} />
+          <span class="ring"><Tile size={128} cw={c.id} /></span>
+          <span class="name">{c.name}</span>
+        </label>
       ))}
+    </fieldset>
+
+    <div class="preview desktop-only">
+      <Stage pages={[designPage]} cw="original" dots={4} active={1} variant="preview" />
     </div>
-    <div class="fade top" aria-hidden="true" />
-    <div class="fade bottom" aria-hidden="true" />
-    <div class="focus" aria-hidden="true">
-      <span class="focus-name" data-drum-name>Original</span>
-      <span class="focus-pos" data-drum-pos>1 / 8</span>
+
+    <div class="drum-wrap mobile-only">
+      <div class="drum-card" aria-hidden="true" />
+      <div class="drum" role="listbox" tabindex="0" aria-label="Try a colourway" aria-activedescendant="drum-original" data-drum>
+        {colourways.map((c, i) => (
+          <div class="item" id={`drum-${c.id}`} role="option" aria-selected={i === 0 ? 'true' : 'false'} data-value={c.id} aria-label={c.name}>
+            <Tile size={128} cw={c.id} />
+            <span class="check" aria-hidden="true">✓</span>
+            <span class="flat-name" aria-hidden="true">{c.name}</span>
+          </div>
+        ))}
+      </div>
+      <div class="fade top" aria-hidden="true" />
+      <div class="fade bottom" aria-hidden="true" />
+      <div class="focus" aria-hidden="true">
+        <span class="focus-name" data-drum-name>Original</span>
+        <span class="focus-pos" data-drum-pos>1 / 8</span>
+      </div>
+      <div class="stepper">
+        <button type="button" aria-label="Previous colourway" data-step="-1"><svg width="14" height="9" viewBox="0 0 14 9"><path d="M2 7l5-5 5 5" /></svg></button>
+        <button type="button" aria-label="Next colourway" data-step="1"><svg width="14" height="9" viewBox="0 0 14 9"><path d="M2 2l5 5 5-5" /></svg></button>
+      </div>
     </div>
-    <div class="stepper">
-      <button type="button" aria-label="Previous colourway" data-step="-1"><svg width="14" height="9" viewBox="0 0 14 9"><path d="M2 7l5-5 5 5" /></svg></button>
-      <button type="button" aria-label="Next colourway" data-step="1"><svg width="14" height="9" viewBox="0 0 14 9"><path d="M2 2l5 5 5-5" /></svg></button>
-    </div>
-  </div>
-  <p class="hint mobile-only">Scroll to try one. The hero above changes with it.</p>
-</section>
+    <p class="hint mobile-only">Scroll to try one. The hero above changes with it.</p>
+  </section>
+</div>
 
 <style>
   .colourways { display: flex; flex-direction: column; align-items: center; gap: 56px; max-width: 1440px; margin: 0 auto; padding: 120px var(--gutter); }
@@ -64,20 +66,17 @@ import { colourways, designPage } from '../data/site';
   input:focus-visible + .ring { outline: 2px solid #0a84ff; outline-offset: 2px; }
   .preview { width: 100%; }
 
+  .track { --h: 86px; }
   .drum-wrap { position: relative; width: 100%; height: 440px; }
   .drum-card { position: absolute; left: 16px; right: 16px; top: 144px; height: 152px; border-radius: 28px; background: #f4f4f5; }
   .drum {
-    --h: 86px;
     position: absolute;
     inset: 0;
-    overflow-y: scroll;
-    scroll-snap-type: y mandatory;
-    scrollbar-width: none;
+    overflow: hidden;
     padding: calc((440px - var(--h)) / 2) 0;
     outline: none;
   }
-  .drum::-webkit-scrollbar { display: none; }
-  .item { position: relative; display: flex; justify-content: center; align-items: center; height: var(--h); scroll-snap-align: center; }
+  .item { position: relative; display: flex; justify-content: center; align-items: center; height: var(--h); }
   .item :global(.tile) { flex-shrink: 0; will-change: transform, opacity; }
   .check, .flat-name { display: none; }
   .fade { position: absolute; left: 0; right: 0; height: 90px; pointer-events: none; }
@@ -98,15 +97,18 @@ import { colourways, designPage } from '../data/site';
   .hint { color: var(--text-muted); font-size: 14px; line-height: 20px; text-align: center; }
 
   @media (max-width: 719px) {
-    .colourways { align-items: stretch; gap: 28px; padding: 88px 0 0; }
+    .track::after { content: ''; display: block; height: calc(var(--steps) * var(--h)); }
+    .colourways { position: sticky; top: min(-16px, calc(100vh - 800px)); align-items: stretch; gap: 28px; padding: 88px 0 0; }
     .head { align-items: flex-start; gap: 12px; padding: 0 20px; text-align: left; }
     .head .display { max-width: 260px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .track::after { display: none; }
+    .colourways { position: static; }
     .drum-wrap { height: auto; padding: 0 20px; }
     .drum-card, .fade, .focus, .stepper { display: none; }
-    .drum { position: static; overflow: visible; padding: 0; scroll-snap-type: none; }
+    .drum { position: static; overflow: visible; padding: 0; }
     .item { justify-content: flex-start; gap: 14px; height: 56px; border-bottom: 1px solid #0000001a; }
     .item :global(.tile) { width: 36px !important; height: 36px !important; border-radius: 8px !important; }
     .item[aria-selected='true'] .check { display: block; order: 3; margin-left: auto; color: var(--hb-ink); font-size: 16px; }

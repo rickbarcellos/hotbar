@@ -31,8 +31,15 @@ const pickTide = async (page) => {
   await page.waitForTimeout(600);
 };
 const drumToTide = async (page) => {
-  await page.locator('[data-drum]').evaluate((el) => { el.scrollTop = 5 * el.querySelector('.item').offsetHeight; });
+  await page.locator('[data-colourways]').evaluate((el) => {
+    const top = el.parentElement.getBoundingClientRect().top + scrollY - parseFloat(getComputedStyle(el).top);
+    scrollTo({ top: top + 5 * el.querySelector('[data-drum] .item').offsetHeight, behavior: 'instant' });
+  });
   await page.waitForTimeout(800);
+  await page.locator('[data-colourways]').evaluate((el) => {
+    el.style.position = 'static';
+    el.parentElement.style.setProperty('--steps', '0');
+  });
 };
 
 const boards = [
