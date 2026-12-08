@@ -37,6 +37,10 @@ private func noCalculator(_ r: Run) -> String? {
     r.calculatorIndex == nil ? "Calculator is not on this run's page; \(Fixture.calculator) is missing on this Mac" : nil
 }
 
+private func standInOrNoCalculator(_ r: Run) -> String? {
+    r.isStandIn ? "the stand-in logs no press or launch lines" : noCalculator(r)
+}
+
 private func fewerThanTenIcons(_ r: Run) -> String? {
     r.isStandIn ? "the stand-in shows no name labels" : r.page.count < 10 ? "the fixture page has \(r.page.count) apps on this Mac; H1 hovers cells 8 and 9" : nil
 }
@@ -49,7 +53,7 @@ private func needsTwoDisplays(_ r: Run) -> String? {
     World.displays().count >= 2 ? nil : "needs a second display; one is connected"
 }
 
-/// Opens with the shortcut, presses Esc, types, and expects the letters in TextEdit.
+/// Opens with `open`, presses Esc, types, and expects the letters in TextEdit.
 private func escReturnsFocus(_ r: Run, open: (Run, Int) throws -> Void, letters: String) throws {
     let before = r.text()
     let m = r.mark()
@@ -177,7 +181,7 @@ let cases: [Case] = [
         let c = try r.clickDock()
         let e = try r.expectShow("dock", since: m)
         r.checkBesideDock(e, c)
-        try r.expectFront(r.s.bundleID, "S2 takes the menu bar (expected after a Dock click)")
+        try r.expectFront(r.s.bundleID, "the app takes the menu bar (expected after a Dock click)")
         try r.close()
     },
     Case("A6", "dock-click", "Dock click again closes and hands focus back") { r in
@@ -205,7 +209,7 @@ let cases: [Case] = [
         r.expectFrontNow(textEdit, "TextEdit keeps focus")
         r.check("outside: keyboard focus in TextEdit", World.focusedPID() == r.textPID, "\(World.focused())")
     },
-    Case("A9", "launch", "An icon darkens on mouse-down and launches on mouse-up, also when its app is already running", blocked: noCalculator) { r in
+    Case("A9", "launch", "An icon darkens on mouse-down and launches on mouse-up, also when its app is already running", blocked: standInOrNoCalculator) { r in
         let icon = r.calculatorIndex ?? 0
         try r.launching(calculator) {
             let m = r.mark()

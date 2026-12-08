@@ -19,9 +19,9 @@ Preconditions:
 
 - Baseline: TextEdit frontmost with the caret at the end of its text, shelf closed.
 
-- **Open.** Press the shortcut with `.agents/skills/verify-hotbar/scripts/hd key ctrl+opt+cmd+h` (or `.agents/skills/verify-hotbar/scripts/hd run A1`). The log gains `trigger` and `show` with `trigger: hotkey` and `frontmost: com.apple.TextEdit`, and the open state (the latest visible line, usually `became_key`) keeps `frontmost: com.apple.TextEdit`. Outside, `lsappinfo` still reports TextEdit in front, a target window sits at the logged frame, and no Space changes.
-- **Type into the shelf.** Run `.agents/skills/verify-hotbar/scripts/hd type q` while the shelf is open (`run A2`). TextEdit's AX text is unchanged and no `hide` is logged.
-- **Esc.** Run `.agents/skills/verify-hotbar/scripts/hd key esc`, then `.agents/skills/verify-hotbar/scripts/hd type abc` (`run A3`). The log gains `hide` with reason `esc`, the shelf window is gone, and TextEdit's text ends with `abc`.
+- **Open.** Press the shortcut with `.agents/skills/verify-hotbar/scripts/hd key ctrl+opt+cmd+h` (or `.agents/skills/verify-hotbar/scripts/hd run A1`). The log gains `trigger` and `show` with `trigger: hotkey` and `frontmost: com.apple.TextEdit`, the open state (the latest visible line, usually `became_key`) keeps `frontmost: com.apple.TextEdit`, and no `app_activated` names the app. Outside, `lsappinfo` still reports TextEdit in front, a target window sits at the logged frame, and no Space changes.
+- **Type into the shelf.** Run `.agents/skills/verify-hotbar/scripts/hd type q` while the shelf is open (`run A2`). The open state shows `panel_key: true` before the `q`, TextEdit's AX text is unchanged, and no `hide` is logged.
+- **Esc.** Run `.agents/skills/verify-hotbar/scripts/hd key esc`, then `.agents/skills/verify-hotbar/scripts/hd type abc` (`run A3`). The log gains `hide` with reason `esc`, the shelf window is gone, TextEdit is in front, and its text is the old text plus `abc`.
 - **Same shortcut.** Press the shortcut twice (`run A4`). The second press logs `hide` with reason `same_trigger`, no `app_activated` names the app, and TextEdit stays in front.
 
 ## Gotchas
@@ -30,4 +30,4 @@ Preconditions:
 - A2's TSV check (`typed`) exists only in the stand-in.
 - `app_active` is true whenever the non-activating panel is key, in both the real app and the stand-in, while TextEdit keeps the menu bar. It is recorded as a note, not a pass condition. "No focus theft" means the front app and the menu bar.
 - The real app logs `show` before `makeKey`, so `panel_key` is false on the show line and true on `became_key` about 2 ms later. Read the open state, never the show line, for key or active state.
-- `type` refuses when neither the shelf nor this run's TextEdit has focus, so a stray keystroke never reaches another app.
+- Inside `hd run`, typing refuses unless the shelf is key or this run's TextEdit has focus, and Esc refuses unless the shelf is visible and key. The standalone `hd type` and `hd key` have no such guard, so check focus yourself before using them.

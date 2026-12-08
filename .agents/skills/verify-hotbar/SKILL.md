@@ -17,7 +17,7 @@ Drive on the hosted CI runner by default (*Where to drive*). The default target 
 2. Launches the app and TextEdit, then runs `doctor`. The job fails here if the VM isn't drivable.
 3. Runs the cases with `--immediate`, because no person is at a hosted VM.
 4. Always cleans up.
-5. With `bench` on, builds this ref's and `main`'s Release apps and runs the open bench (`HOTBAR_BENCH`, checked by `Tools/Bench/analyze.py`) on the fixture page, alternating main, this ref, main, this ref. Then it opens and closes this ref's shelf once with the shortcut and runs `hd idle` on it for `idle_seconds`. The CSVs, `analyze.py`'s verdicts and `idle.json` land in `bench/`, and the job summary repeats them. These are VM numbers: compare this ref with main from the same run, never with hardware. The step warns rather than fails, because the budget is a hardware target.
+5. With `bench` on, builds this ref's and `main`'s Release apps and runs the open bench (`HOTBAR_BENCH`, checked by `Tools/Bench/analyze.py`) on the fixture page, alternating main, this ref, main, this ref. Then it opens and closes this ref's shelf once with the shortcut and runs `hd idle` on it for `idle_seconds`. The CSVs, `analyze.py`'s verdicts and `idle.json` land in `bench/`, and the job summary repeats them. These are VM numbers: compare this ref with main from the same run, never with hardware. The step warns rather than fails, because the budget is a hardware target: on the runner main and M2 both show in about 0.6 to 0.9 ms p50 and 1.1 to 1.5 ms p95, so expect the warning.
 6. Uploads the evidence directory as the artifact `hotbar-e2e-<run id>-<attempt>`, with `doctor.json` and `screens/` added.
 
 The job summary gets a pass/fail table. Any `fail`, `aborted` or `not run` case fails the job; `blocked` doesn't. Triggering a run (`gh workflow run e2e.yml -f cases="A1 A2 A3"`) spends minutes, so it needs the user's go-ahead. Read the results with `gh run download <run id>`.
@@ -25,8 +25,8 @@ The job summary gets a pass/fail table. Any `fail`, `aborted` or `not run` case 
 On the hosted runner:
 
 - The image's TCC database grants Accessibility, PostEvent and ScreenCapture to the job's processes (`actions/runner-images`, `configure-tccdb-macos.sh`). It does not grant Input Monitoring. With `GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted`, the guard runs without its event tap when the tap can't be created, and `doctor` doesn't count `listen_events` as a problem. Self-hosted runners keep the guard.
-- The runner has one 1024 × 768 Apple Virtual display at 60 Hz. G1 to G5 report blocked there and run only on Rick's Mac.
-- E1 and E2 add Desktop 2 through Mission Control's Spaces bar, and cleanup removes it. F1 and F2 turn Stage Manager on through Control Center and confirm its first-run onboarding. See the spaces and stage-manager feature files.
+- The runner has one 1024 × 768 Apple Virtual display at 60 Hz. G1 to G4 report blocked there and run only on Rick's Mac. G5 is blocked everywhere.
+- E1 and E2 add Desktop 2 through Mission Control's Spaces bar, and cleanup removes it. F1 to F3 turn Stage Manager on through Control Center and confirm its first-run onboarding. See the spaces and stage-manager feature files.
 - A9, F3 and H1 run on the fixture page that `launch` writes, with Calculator in a known cell (features/icons.md). C2 and C3 report blocked because the Debug build is not in the Spotlight index, and neither case drives Spotlight yet.
 - Each posted event takes about 50 ms on the runner, against 10 ms on Rick's Mac, so glides run about five times slower. Each `click` step records `glide_ms`.
 
