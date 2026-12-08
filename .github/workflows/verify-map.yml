@@ -1,0 +1,51 @@
+name: Verify map
+
+# A pull request that changes what the app does must update the verify-hotbar feature map,
+# or carry the label "map unaffected" when the change has no user-facing effect.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-map-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  map:
+    name: Feature map follows app changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare changed paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          UNAFFECTED: ${{ contains(github.event.pull_request.labels.*.name, 'map unaffected') }}
+        run: |
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          app=$(printf '%s\n' "$changed" | grep -E '^(Hotbar/|HotbarCore/Sources/)' || true)
+          map=$(printf '%s\n' "$changed" | grep -E '^\.agents/skills/verify-hotbar/' || true)
+          if [ -z "$app" ]; then
+            echo "No app behaviour changed."
+            exit 0
+          fi
+          if [ -n "$map" ]; then
+            echo "App changes come with verify-hotbar updates:"
+            printf '%s\n' "$map"
+            exit 0
+          fi
+          if [ "$UNAFFECTED" = true ]; then
+            echo "::notice::App code changed without a feature map update; labelled 'map unaffected'."
+            exit 0
+          fi
+          echo "::error::This PR changes app code but not .agents/skills/verify-hotbar/. Update the feature map for the behaviour it changes, or add the label 'map unaffected' if users can't observe the change."
+          printf 'App files changed:\n%s\n' "$app"
+          exit 1
