@@ -1,4 +1,4 @@
-import { BREW_COMMAND, DOWNLOAD_URL, SITE_URL } from '../config';
+import { BREW_COMMAND, DOWNLOAD_URL, SITE_URL, X_URL } from '../config';
 
 export type Rendered = { subject: string; html: string; text: string };
 
@@ -10,6 +10,7 @@ const DARK = { bg: '#141414', text: '#F5F5F7', secondary: '#A1A1A6', hairline: '
 const LINES = { 17: 26, 15: 22 } as const;
 const SIGNED_UP = 'You signed up at gethotbar.app.';
 const COPYRIGHT = '© 2026 Richard Barcellos';
+const ON_X = `Hotbar on X: ${X_URL}`;
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -93,6 +94,7 @@ function footer({ reason, unsubscribe }: { reason: string; unsubscribe?: string 
   return (
     `<tr><td style="padding:48px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
     `<td class="hl" align="center" style="padding:24px 0 0;border-top:1px solid ${LIGHT.hairline}">` +
+    `<p style="margin:0 0 12px"><a href="${X_URL}" style="display:inline-block;text-decoration:none"><img src="${ASSETS}/x@2x.png" width="16" height="16" alt="Hotbar on X" style="display:block;width:16px;height:16px;border:0"></a></p>` +
     `<p class="s" style="${line}">${esc(reason)}${link}</p>` +
     `<p class="s" style="${line};margin-top:4px">${COPYRIGHT}</p>` +
     '</td></tr></table></td></tr>'
@@ -147,7 +149,7 @@ export function confirmEmail(urls: { confirm: string; unsubscribe: string }): Re
       [heading('Confirm your email', 12), text('One tap and you’re on the list.', { after: 32 }), button('Confirm email', urls.confirm, 0)],
       footer({ reason: SIGNED_UP, unsubscribe: urls.unsubscribe }),
     ),
-    text: `Confirm your email\n\nOne tap and you’re on the list:\n${urls.confirm}\n\n--\n${SIGNED_UP} Unsubscribe: ${urls.unsubscribe}\n${COPYRIGHT}\n`,
+    text: `Confirm your email\n\nOne tap and you’re on the list:\n${urls.confirm}\n\n--\n${ON_X}\n${SIGNED_UP} Unsubscribe: ${urls.unsubscribe}\n${COPYRIGHT}\n`,
   };
 }
 
@@ -157,7 +159,7 @@ export function onTheListEmail(unsubscribe: string): Rendered {
     subject,
     html: layout(
       subject,
-      'One email when Hotbar ships. Nothing else.',
+      'One Dock icon. Pages of apps, a scroll apart.',
       [
         heading('You’re on the list.', 12),
         text('One Dock icon. Pages of apps, a scroll apart.', { after: 32 }),
@@ -166,7 +168,7 @@ export function onTheListEmail(unsubscribe: string): Rendered {
       ],
       footer({ reason: SIGNED_UP, unsubscribe }),
     ),
-    text: `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n--\n${SIGNED_UP} Unsubscribe: ${unsubscribe}\n${COPYRIGHT}\n`,
+    text: `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n--\n${ON_X}\n${SIGNED_UP} Unsubscribe: ${unsubscribe}\n${COPYRIGHT}\n`,
   };
 }
 
@@ -188,6 +190,6 @@ export function downloadLinkEmail(): Rendered {
       ],
       footer({ reason }),
     ),
-    text: `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\n${requires}\n\n--\n${reason}\n${COPYRIGHT}\n`,
+    text: `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\n${requires}\n\n--\n${ON_X}\n${reason}\n${COPYRIGHT}\n`,
   };
 }

@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { confirmEmail, downloadLinkEmail, onTheListEmail } from '../src/lib/emails';
-import { BREW_COMMAND, DOWNLOAD_URL } from '../src/config';
+import { BREW_COMMAND, DOWNLOAD_URL, X_URL } from '../src/config';
 
 const confirm = 'https://gethotbar.app/confirm#abc.123.def';
 const unsubscribe = 'https://gethotbar.app/unsubscribe#abc.def';
 
 const emails = [
-  { name: '01 confirm', email: confirmEmail({ confirm, unsubscribe }), hrefs: [confirm, unsubscribe] },
-  { name: '02 on the list', email: onTheListEmail(unsubscribe), hrefs: [unsubscribe] },
-  { name: '03 download link', email: downloadLinkEmail(), hrefs: [DOWNLOAD_URL] },
+  { name: '01 confirm', email: confirmEmail({ confirm, unsubscribe }), hrefs: [confirm, unsubscribe, X_URL] },
+  { name: '02 on the list', email: onTheListEmail(unsubscribe), hrefs: [unsubscribe, X_URL] },
+  { name: '03 download link', email: downloadLinkEmail(), hrefs: [DOWNLOAD_URL, X_URL] },
 ];
 
 const attr = (html: string, tag: string, name: string) =>
@@ -27,11 +27,12 @@ describe('emails', () => {
     for (const href of hrefs) expect(email.text).toContain(href);
   });
 
-  it.each(emails)('$name shows only the hosted logo and shelf images', ({ email }) => {
+  it.each(emails)('$name shows only the hosted logo, shelf and X images', ({ email }) => {
     for (const src of attr(email.html, 'img', 'src')) {
-      expect(['https://gethotbar.app/email/logo@2x.png', 'https://gethotbar.app/email/shelf@2x.png']).toContain(src);
+      expect(['https://gethotbar.app/email/logo@2x.png', 'https://gethotbar.app/email/shelf@2x.png', 'https://gethotbar.app/email/x@2x.png']).toContain(src);
     }
     expect(attr(email.html, 'img', 'src')).toContain('https://gethotbar.app/email/logo@2x.png');
+    expect(email.html).toContain('alt="Hotbar on X"');
   });
 
   it.each(emails)('$name carries the footer without the address placeholder', ({ email }) => {
@@ -48,16 +49,18 @@ describe('emails', () => {
     expect(html).toContain('One tap to join the Hotbar list.');
     expect(html).toContain('>Confirm email</a>');
     expect(text).toBe(
-      `Confirm your email\n\nOne tap and you’re on the list:\n${confirm}\n\n--\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Richard Barcellos\n`,
+      `Confirm your email\n\nOne tap and you’re on the list:\n${confirm}\n\n--\nHotbar on X: https://x.com/gethotbar\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Richard Barcellos\n`,
     );
   });
 
   it('02 shows the shelf and says it emails once', () => {
     const { subject, html, text } = onTheListEmail(unsubscribe);
     expect(subject).toBe('You’re on the list');
+    expect(html).toContain('One Dock icon. Pages of apps, a scroll apart.');
+    expect(html).not.toContain('Nothing else');
     expect(html).toContain('alt="The Hotbar shelf: app icons on a dark panel above the Dock."');
     expect(text).toBe(
-      `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n--\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Richard Barcellos\n`,
+      `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Richard Barcellos\n`,
     );
   });
 
@@ -68,7 +71,7 @@ describe('emails', () => {
     expect(html).toContain('Sent once, because you asked at gethotbar.app.');
     expect(html).not.toContain('Unsubscribe');
     expect(text).toBe(
-      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nSent once, because you asked at gethotbar.app.\n© 2026 Richard Barcellos\n`,
+      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Richard Barcellos\n`,
     );
   });
 
