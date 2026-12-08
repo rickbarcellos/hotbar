@@ -76,6 +76,12 @@ public struct Library: Hashable, Sendable {
         self.toggleShortcut = toggleShortcut
     }
 
+    /// One empty page and no shortcut, which every invariant allows.
+    public init(emptyPage title: String) {
+        pages = [Page(title: title)]
+        toggleShortcut = nil
+    }
+
     public func page(_ id: PageID) -> Page? {
         pages.first { $0.id == id }
     }
