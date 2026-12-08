@@ -27,6 +27,7 @@ const { title, open = false, controls = true, live = false } = Astro.props;
   }
   .title-wrap { display: flex; align-items: center; gap: var(--title-gap, 6px); }
   .title {
+    width: var(--fit-whole-px);
     color: var(--hb-label-primary);
     font-family: var(--font-ui);
     font-size: var(--title-size, 17px);

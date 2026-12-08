@@ -190,8 +190,6 @@ const stats = [
   .opacity .shelf {
     left: 40px; top: 56px; zoom: 0.68;
     background: color-mix(in srgb, var(--hb-surface) 40%, transparent);
-    -webkit-backdrop-filter: blur(40px);
-    backdrop-filter: blur(40px);
   }
 
   .instant { background: var(--hb-ink); }
@@ -222,6 +220,7 @@ const stats = [
 
   @media (max-width: 1100px) {
     .head { flex-direction: column; align-items: flex-start; }
+    .r1 { grid-template-columns: 1fr; }
     .r2 { grid-template-columns: 1fr 1fr; }
     .instant { grid-column: span 2; }
     .oss { display: flex; flex-direction: column; align-items: flex-start; height: auto; gap: 24px; padding: 36px; }
@@ -240,7 +239,7 @@ const stats = [
     .r1 .card, .r2 .card { height: 400px; }
     .colourways, .instant { height: 320px !important; }
     .visual { position: absolute; inset: 0 0 auto; height: 300px; overflow: hidden; }
-    .colourways .visual { height: auto; padding-top: 72px; }
+    .colourways .visual { height: auto; padding-top: 72px; overflow: visible; }
     .cap { left: 24px; bottom: 22px; gap: 4px; }
     h3 { font-size: 21px; line-height: 26px; }
     .cap p, .oss-main p { font-size: 15px; line-height: 21px; }

@@ -29,6 +29,7 @@
   --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Geist Variable', system-ui, sans-serif;
   --gutter: clamp(20px, 3.9vw, 56px);
   --ease-flip: cubic-bezier(0.23, 1, 0.32, 1);
+  --fit-whole-px: calc-size(fit-content, round(up, size, 1px));
 }
 
 [data-cw] {
