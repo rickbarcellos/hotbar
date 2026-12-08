@@ -36,7 +36,7 @@ Preconditions:
 
 - With magnification on, icons move under the pointer. `click-dock` re-reads the item frame until it stops moving before it clicks.
 - B2 turns auto-hide off for the case, because revealing a hidden Dock takes longer than the 500 ms window. On a Mac with no bare desktop on any display, B2 is blocked.
-- B2 also turns off **Click wallpaper to reveal desktop** (WindowManager's `EnableStandardClickToShowDesktop`, restored from the snapshot). With it on, the desktop click starts the reveal, and on the CI runner the Dock dropped a click made during the reveal in 3 of 6 tries: no `trigger` line at all. With it off, 3 of 3 tries reopened. A dropped click there is macOS, not Hotbar's swallow.
+- B2 also turns off **Click wallpaper to reveal desktop** (WindowManager's `EnableStandardClickToShowDesktop`, restored from the snapshot). With it on, the desktop click starts the reveal, and on the CI runner the Dock dropped a click made during the reveal in 3 of 6 tries: no `trigger` line at all. With it off, 4 of 4 tries reopened. A dropped click there is macOS, not Hotbar's swallow.
 - On the CI runner each posted event takes about 50 ms, so a 150 ms glide takes about 740 ms (`glide_ms` on each `click` step). Cases that time two clicks against each other post as few events as possible between them.
 - Clicking bare desktop with "Click wallpaper to reveal desktop" on can move windows aside. The next baseline brings TextEdit back to the front.
 - B3 proves stacking, not pixels, on Rick's Mac, where screen capture isn't granted. On the CI runner `--screenshots` adds pixels.
