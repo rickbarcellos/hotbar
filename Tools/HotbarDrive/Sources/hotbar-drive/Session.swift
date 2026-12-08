@@ -16,6 +16,8 @@ struct Session: Codable {
     var dockHost: String?
     var spaces: [String: Int]
     var started: [Started] = []
+    /// A desktop the run added in Mission Control (E cases), removed at cleanup.
+    var addedDesktop: Int?
 
     func pid(_ role: String) -> Int32 { started.first { $0.role == role }?.pid ?? 0 }
     var appURL: URL { URL(fileURLWithPath: app) }
@@ -173,6 +175,7 @@ enum Lifecycle {
             terminated.append(["pid": p.pid, "bundle": p.bundleID, "role": p.role, "how": terminate(p.pid)])
         }
         report["terminated"] = terminated
+        if let id = s.addedDesktop { report["desktop_removed"] = MissionControl.removeDesktop(id) }
         report["settings_changed_back"] = Settings.apply(s.snapshot)
         var now = Settings.read()
         let end = Date(timeIntervalSinceNow: 3)

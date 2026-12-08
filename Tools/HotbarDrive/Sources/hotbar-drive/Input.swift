@@ -230,8 +230,9 @@ final class Input {
     }
 
     func click(at p: CGPoint, count: Int = 1, glide: Bool = true) throws {
-        trace("click", ["at": point(p), "count": count])
+        let start = nowNs()
         if glide { try move(to: p) }
+        trace("click", ["at": point(p), "count": count, "glide_ms": Double(nowNs() - start) / 1e6])
         do {
             for n in 1...count {
                 let down = mouse(.leftMouseDown, p)

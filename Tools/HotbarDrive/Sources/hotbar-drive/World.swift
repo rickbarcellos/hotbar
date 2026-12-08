@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-enum AX {
+nonisolated enum AX {
     static func get<T>(_ e: AXUIElement, _ name: String) -> T? {
         var value: AnyObject?
         guard AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success else { return nil }
@@ -24,6 +24,33 @@ enum AX {
         guard depth > 0 else { return nil }
         for c in children(e) { if let hit = find(c, depth: depth - 1, match) { return hit } }
         return nil
+    }
+
+    static func label(_ e: AXUIElement) -> String {
+        [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute].lazy.compactMap { get(e, $0) as String? }.first { !$0.isEmpty } ?? ""
+    }
+
+    static func actions(_ e: AXUIElement) -> [String] {
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(e, &names) == .success else { return [] }
+        return names as? [String] ?? []
+    }
+
+    @discardableResult
+    static func perform(_ e: AXUIElement, _ action: String) -> Bool { AXUIElementPerformAction(e, action as CFString) == .success }
+
+    /// A compact tree for the evidence when an expected control isn't there.
+    static func dump(_ e: AXUIElement, depth: Int = 6) -> [String: Any] {
+        var node: [String: Any] = ["role": role(e)]
+        for (key, attr) in [("subrole", kAXSubroleAttribute), ("title", kAXTitleAttribute), ("desc", kAXDescriptionAttribute), ("id", kAXIdentifierAttribute)] {
+            if let v: String = get(e, attr), !v.isEmpty { node[key] = v }
+        }
+        if let v: AnyObject = get(e, kAXValueAttribute) { node["value"] = "\(v)".prefix(40) }
+        let acts = actions(e)
+        if !acts.isEmpty { node["actions"] = acts }
+        let kids = children(e)
+        if depth > 0, !kids.isEmpty { node["children"] = kids.prefix(40).map { dump($0, depth: depth - 1) } }
+        return node
     }
 
     @discardableResult
@@ -268,5 +295,94 @@ enum Spaces {
             out[uuid] = (d["Spaces"] as? [[String: Any]] ?? []).map { ($0["ManagedSpaceID"] as? Int ?? 0, $0["type"] as? Int ?? 0) }
         }
         return out
+    }
+}
+
+/// Adds and removes desktops as a user does in Mission Control's Spaces bar, through the Dock's AX elements.
+enum MissionControl {
+    private static let app = "/System/Applications/Mission Control.app/Contents/MacOS/Mission Control"
+
+    private static func isAddButton(_ el: AXUIElement) -> Bool {
+        AX.role(el) == kAXButtonRole
+            && ((AX.get(el, kAXDescriptionAttribute) as String?) == "add desktop" || (AX.get(el, kAXIdentifierAttribute) as String?) == "mc.spaces.add")
+    }
+
+    /// Display d's Spaces bar ("mc.spaces"), reached by hit-testing the top of the display and walking up: on macOS 27
+    /// the Dock's "mc" group lists no children while Mission Control is open, but the elements under the bar answer.
+    private static func spacesBar(on d: Display) -> AXUIElement? {
+        let system = AXUIElementCreateSystemWide()
+        for x in stride(from: d.bounds.midX, to: d.bounds.maxX, by: 64) {
+            var hit: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(system, Float(x), Float(d.bounds.minY + 20), &hit) == .success else { continue }
+            var el = hit
+            for _ in 0..<4 {
+                guard let cur = el else { break }
+                if (AX.get(cur, kAXIdentifierAttribute) as String?) == "mc.spaces" { return cur }
+                el = AX.get(cur, kAXParentAttribute)
+            }
+        }
+        return nil
+    }
+
+    private static func addButton(on d: Display) -> AXUIElement? { spacesBar(on: d).flatMap { AX.children($0).first(where: isAddButton) } }
+
+    private static func poll(_ timeout: Double, _ cond: () -> Bool) -> Bool {
+        let end = Date(timeIntervalSinceNow: timeout)
+        while !cond() {
+            if Date() >= end { return false }
+            idle(0.05)
+        }
+        return true
+    }
+
+    /// Runs body with Mission Control open on display d, then closes it. Its app toggles it. A failure leaves a screenshot at shot.
+    private static func withMissionControl<T>(on d: Display, shot: URL?, _ body: () throws -> T) throws -> T {
+        _ = shell(app, [])
+        defer {
+            _ = shell(app, [])
+            _ = poll(3) { addButton(on: d) == nil }
+            idle(0.8)
+        }
+        guard poll(4, { addButton(on: d) != nil }) else {
+            let files = shot.map { Shots.take($0, wait: true) } ?? []
+            let bar = spacesBar(on: d).map { AX.dump($0, depth: 3) } ?? [:]
+            throw DriveError.setup("Mission Control showed no \"add desktop\" button in the Spaces bar of \(d.name)\(files.isEmpty ? "" : " (screenshot \(files[0]))"); Spaces bar: \(json(bar).prefix(2500))")
+        }
+        return try body()
+    }
+
+    /// Presses "add desktop" and returns the new desktop's Space id.
+    static func addDesktop(on d: Display, shot: URL? = nil) throws -> Int {
+        let before = Set((Spaces.list()[d.uuid] ?? []).map(\.id))
+        return try withMissionControl(on: d, shot: shot) {
+            guard let add = addButton(on: d), AX.press(add) else { throw DriveError.setup("pressing Mission Control's \"add desktop\" failed") }
+            var added: Int?
+            guard poll(3, { added = Spaces.list()[d.uuid]?.first { !before.contains($0.id) && $0.type == 0 }?.id; return added != nil }), let added else {
+                throw DriveError.setup("\"add desktop\" added no Space on \(d.name)")
+            }
+            return added
+        }
+    }
+
+    /// Removes the desktop with Space id with its Spaces bar button's AXRemoveDesktop action.
+    static func removeDesktop(_ id: Int) -> [String: Any] {
+        guard let (uuid, spaces) = Spaces.list().first(where: { $0.value.contains { $0.id == id } }),
+              let i = spaces.firstIndex(where: { $0.id == id }), let d = World.displays().first(where: { $0.uuid == uuid }) else {
+            return ["space": id, "removed": true, "detail": "already gone"]
+        }
+        do {
+            return try withMissionControl(on: d, shot: nil) {
+                let buttons = spacesBar(on: d).flatMap { AX.children($0).first { AX.role($0) == kAXListRole } }.map(AX.children) ?? []
+                guard spaces[i].type == 0, i < buttons.count, AX.label(buttons[i]).hasPrefix("Desktop") else {
+                    return ["space": id, "removed": false, "detail": "Spaces bar button \(i) of \(buttons.map(AX.label)) is not a desktop"]
+                }
+                let name = AX.label(buttons[i])
+                AX.perform(buttons[i], "AXRemoveDesktop")
+                let gone = poll(3) { !(Spaces.list()[uuid]?.contains { $0.id == id } ?? false) }
+                return ["space": id, "button": name, "removed": gone]
+            }
+        } catch {
+            return ["space": id, "removed": false, "detail": "\(error)"]
+        }
     }
 }

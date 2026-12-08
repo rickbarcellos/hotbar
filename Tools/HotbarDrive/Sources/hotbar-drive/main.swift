@@ -148,7 +148,7 @@ func runCommand(_ o: Options) throws -> Int32 {
     let finish = {
         guard !finished else { return }
         finished = true
-        if launched { Lifecycle.cleanup(session, note: "end of run") } else { Settings.apply(session.snapshot) }
+        if launched { Lifecycle.cleanup(Store.load() ?? session, note: "end of run") } else { Settings.apply(session.snapshot) }
     }
     Store.installExitHandlers(finish)
     defer { finish() }

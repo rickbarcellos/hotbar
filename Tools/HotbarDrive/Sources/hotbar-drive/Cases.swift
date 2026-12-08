@@ -31,8 +31,8 @@ private func indexed(_ r: Run) -> Bool {
     shell("/usr/bin/mdfind", ["-name", r.s.appURL.lastPathComponent]).out.contains(r.s.app)
 }
 
-private func iconRecipe(_ r: Run) -> String? {
-    r.s.bundleID == "app.hotbar.spike.s2" ? nil : "launching needs an icon position recipe, and hotbar-drive only knows the stand-in's icon grid"
+private func noLaunchTiles(_ r: Run) -> String? {
+    r.s.bundleID == "app.hotbar.spike.s2" ? nil : "the M1 shelf shows placeholder tiles with no apps behind them; launching from the shelf arrives in M2"
 }
 
 private func needsTwoDisplays(_ r: Run) -> String? {
@@ -52,6 +52,29 @@ private func escReturnsFocus(_ r: Run, open: (Run, Int) throws -> Void, letters:
     try r.type(letters)
     try pause(0.3)
     r.check("outside: the letters land in TextEdit", r.text() == before + letters, "text ends with \(String(r.text().suffix(12)).debugDescription)")
+}
+
+/// B2: the desktop click closes the shelf and a Dock click right behind it reopens. The Dock item is found
+/// before the desktop click, so no Accessibility read sits between the two clicks.
+private func noSwallowAfterDesktopClick(_ r: Run) throws {
+    let m = r.mark()
+    try r.shortcut()
+    try r.expectShow("hotkey", since: m)
+    try pause(0.3)
+    let p = try r.freeDesktopPoint()
+    let dock = try r.dockTarget()
+    let m2 = r.mark()
+    try r.click(p, on: .desktop)
+    let up = nowNs()
+    try r.clickDock(at: dock)
+    r.note(String(format: "harness: the Dock click's mouse-up came %.0f ms after the desktop click's", Double(nowNs() - up) / 1e6))
+    let hide = try r.next("hide", since: m2)
+    r.check("app log: the desktop click closed it (outside_click)", hide.map { $0.reason == "outside_click" }, hide?.summary ?? "no hide")
+    let trigger = try r.next("trigger", since: m2) { $0.trigger == "dock" }
+    let gap = hide.flatMap { h in trigger.map { Double($0.tNs &- h.tNs) / 1e6 } }
+    r.check("the Dock reopen arrived within 500 ms of the outside click", gap.map { $0 < 500 }, "\(gap.map { String(format: "%.0f ms", $0) } ?? "-")")
+    try r.expectShow("dock", since: m2)
+    try r.close()
 }
 
 private func noSpaceSwitch(_ r: Run, since m: Int, spaces: [String: Int], wait: Double = 0.6) throws {
@@ -172,7 +195,7 @@ let cases: [Case] = [
         r.expectFrontNow(textEdit, "TextEdit keeps focus")
         r.check("outside: keyboard focus in TextEdit", World.focusedPID() == r.textPID, "\(World.focused())")
     },
-    Case("A9", "launch", "Clicking an icon launches it on mouse-up", blocked: iconRecipe) { r in
+    Case("A9", "launch", "Clicking an icon launches it on mouse-up", blocked: noLaunchTiles) { r in
         try r.launching("com.apple.calculator") {
             let m = r.mark()
             try r.shortcut()
@@ -193,22 +216,8 @@ let cases: [Case] = [
         try r.expectHide(nil, since: m2)
         r.check("stays closed: no show within 1 s", try r.none("show", since: m2, for: 1.0), r.events(since: m2).map(\.summary).joined(separator: " | "))
     },
-    Case("B2", "dock-click", "No swallow after an outside click away from the Dock band", env: Env(autohide: false)) { r in
-        let m = r.mark()
-        try r.shortcut()
-        try r.expectShow("hotkey", since: m)
-        try pause(0.3)
-        let p = try r.freeDesktopPoint()
-        let m2 = r.mark()
-        try r.click(p, on: .desktop)
-        _ = try r.clickDock(settle: false)
-        let hide = try r.next("hide", since: m2)
-        r.check("app log: the desktop click closed it (outside_click)", hide.map { $0.reason == "outside_click" }, hide?.summary ?? "no hide")
-        let trigger = try r.next("trigger", since: m2) { $0.trigger == "dock" }
-        let gap = hide.flatMap { h in trigger.map { Double($0.tNs &- h.tNs) / 1e6 } }
-        r.check("the Dock reopen arrived within 500 ms of the outside click", gap.map { $0 < 500 }, "\(gap.map { String(format: "%.0f ms", $0) } ?? "-")")
-        try r.expectShow("dock", since: m2)
-        try r.close()
+    Case("B2", "dock-click", "No swallow after an outside click away from the Dock band", env: Env(autohide: false, clickRevealsDesktop: false)) { r in
+        try noSwallowAfterDesktopClick(r)
     },
     Case("B3", "dock-click", "Magnified Dock icons stay under the shelf", env: Env(magnification: true)) { r in
         let m = r.mark()
@@ -398,7 +407,7 @@ let cases: [Case] = [
         try r.expectHide("esc", since: m2)
         try r.expectFront(textEdit, "closing hands focus back to the staged app")
     },
-    Case("F3", "stage-manager", "Stage Manager: launch from the shelf", env: Env(stageManager: true), blocked: iconRecipe) { r in
+    Case("F3", "stage-manager", "Stage Manager: launch from the shelf", env: Env(stageManager: true), blocked: noLaunchTiles) { r in
         try r.requireStageManager()
         try r.launching("com.apple.calculator") {
             let bounds = r.textEditBounds()

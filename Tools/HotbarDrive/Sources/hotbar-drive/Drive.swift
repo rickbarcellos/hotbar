@@ -10,7 +10,14 @@ struct DockClick {
 /// Finds the app's Dock item in the Dock's AX tree, reveals an auto-hidden Dock by pushing the pointer
 /// against its edge, follows the icon while magnification moves it, and clicks it with real mouse events.
 enum DockDriver {
-    static func click(_ app: URL, input: Input, settle: Bool = true) throws -> DockClick {
+    static func click(_ app: URL, input: Input) throws -> DockClick {
+        let c = try target(app, input: input)
+        try input.click(at: c.point, glide: false)
+        return c
+    }
+
+    /// Everything before the click: the pointer ends on the item, which is revealed, settled and uncovered.
+    static func target(_ app: URL, input: Input) throws -> DockClick {
         guard var item = World.dockItem(app), var dock = World.dock() else { throw DriveError.setup("no Dock item for \(app.path)") }
         if !dock.revealed {
             guard let host = dock.host else { throw DriveError.setup("can't tell which display hosts the Dock (list at \(rect(dock.list)))") }
@@ -30,9 +37,8 @@ enum DockDriver {
             }
         }
         var p = CGPoint(x: item.frame.midX, y: item.frame.midY)
-        for _ in 0..<(settle ? 6 : 1) {
+        for _ in 0..<6 {
             try input.move(to: p, duration: 0.08)
-            guard settle else { break }
             try pause(0.12)
             guard let now = World.dockItem(app) else { break }
             let c = CGPoint(x: now.frame.midX, y: now.frame.midY)
@@ -54,7 +60,6 @@ enum DockDriver {
                 throw DriveError.refused("the Dock click at \(point(p)) is outside the revealed Dock (\(rect(dock.list))) or under \(top.map { "\($0.owner) at \(rect($0.bounds)) layer \($0.layer)" } ?? "nothing")")
             }
         }
-        try input.click(at: p, glide: false)
         return DockClick(point: p, list: dock.list, edge: dock.edge, host: dock.host)
     }
 }
@@ -72,13 +77,14 @@ struct Env {
     var autohide: Bool?
     var orientation: DockEdge?
     var magnification: Bool?
+    var clickRevealsDesktop: Bool?
 }
 
 enum ClickTarget: String { case textEdit, shelf, desktop, finder }
 
 /// One run's driver: posts input through Input, reads the app's state log, observes from outside, records checks.
 final class Run {
-    let s: Session
+    private(set) var s: Session
     let dry: Bool
     let log: StateLog
     private(set) var input: Input!
@@ -292,10 +298,20 @@ final class Run {
         try input.click(at: p, count: count)
     }
 
-    func clickDock(settle: Bool = true) throws -> DockClick {
-        let c = try DockDriver.click(s.appURL, input: input, settle: settle)
+    func clickDock() throws -> DockClick {
+        let c = try DockDriver.click(s.appURL, input: input)
         record("dock-click", ["at": point(c.point), "dock_list": rect(c.list), "edge": c.edge.rawValue, "host": c.host.map { Int($0.id) } ?? NSNull()])
         return c
+    }
+
+    /// The Dock item, revealed and settled under the pointer, for a click that must follow another one at once.
+    func dockTarget() throws -> DockClick { try DockDriver.target(s.appURL, input: input) }
+
+    /// Clicks a target from dockTarget, which already checked that the Dock is on top there: one pointer move and the click.
+    func clickDock(at c: DockClick) throws {
+        try input.move(to: c.point, duration: 0)
+        try input.click(at: c.point, glide: false)
+        record("dock-click", ["at": point(c.point), "dock_list": rect(c.list), "edge": c.edge.rawValue])
     }
 
     func textEditBounds() -> CGRect? { World.windows(pid: textPID).first { $0.layer == 0 }?.bounds }
@@ -409,16 +425,25 @@ final class Run {
     func switchDesktop() throws -> DesktopSwitch {
         guard let d = builtin else { throw DriveError.setup("no display") }
         try input.move(to: center(d), duration: 0.2)
-        let list = Spaces.list()[d.uuid] ?? []
+        var list = Spaces.list()[d.uuid] ?? []
         let cur = Spaces.current()[d.uuid] ?? 0
-        guard let i = list.firstIndex(where: { $0.id == cur }) else { throw DriveError.setup("current Space \(cur) not in the Space list") }
+        guard var i = list.firstIndex(where: { $0.id == cur }) else { throw DriveError.setup("current Space \(cur) not in the Space list") }
+        if !dry, !(i + 1 < list.count && list[i + 1].type == 0), !(i > 0 && list[i - 1].type == 0) {
+            let shot = screenshots && !dry ? URL(fileURLWithPath: s.out).appending(path: "screens/\(caseID)_mission-control") : nil
+            let id = try MissionControl.addDesktop(on: d, shot: shot)
+            s.addedDesktop = id
+            Store.save(s)
+            list = Spaces.list()[d.uuid] ?? []
+            i = list.firstIndex { $0.id == cur } ?? i
+            record("desktop-added", ["space": id, "display": d.name, "spaces": list.map(\.id)])
+        }
         let go: String, back: String, target: Int
         if i + 1 < list.count, list[i + 1].type == 0 {
             (go, back, target) = ("ctrl+right", "ctrl+left", list[i + 1].id)
         } else if i > 0, list[i - 1].type == 0 {
             (go, back, target) = ("ctrl+left", "ctrl+right", list[i - 1].id)
         } else {
-            throw DriveError.setup("no neighbouring desktop on \(d.name); add one in Mission Control")
+            throw DriveError.setup("no neighbouring desktop on \(d.name)")
         }
         try input.press(go)
         if !dry {
@@ -438,16 +463,7 @@ final class Run {
     }
 
     func requireStageManager() throws {
-        guard !dry else { return }
-        var strip: [Win] = []
-        _ = try waitUntil(5) {
-            strip = World.windows().filter { $0.owner == "WindowManager" }
-            return !strip.isEmpty
-        }
-        record("stage-manager", ["pref": Settings.read().stageManager, "windowmanager_windows": strip.map(\.json)])
-        guard Settings.read().stageManager, !strip.isEmpty else {
-            throw DriveError.setup("writing com.apple.WindowManager GloballyEnabled did not turn Stage Manager on (no WindowManager windows within 5 s), and hotbar-drive has no other way to toggle it without UI")
-        }
+        guard dry || Settings.read().stageManager else { throw DriveError.setup("Stage Manager is off after the baseline turned it on") }
     }
 
     /// Runs body, then terminates any process of bundle that appeared meanwhile: this run caused it.
@@ -471,9 +487,17 @@ final class Run {
         if let v = env.orientation { want.orientation = Snapshot.orientation(v) }
         if let v = env.magnification { want.magnification = v }
         if let v = env.stageManager { want.stageManager = v }
+        if let v = env.clickRevealsDesktop { want.clickRevealsDesktop = v }
         if dry {
             if want != Settings.read() { record("would-apply-settings", want.json) }
         } else {
+            if want.stageManager != Settings.read().stageManager {
+                let toggled = StageManager.set(want.stageManager)
+                record("stage-manager", toggled)
+                guard toggled["ok"] as? Bool == true else {
+                    throw DriveError.setup("Stage Manager did not turn \(want.stageManager ? "on" : "off") from its Control Center toggle: \(toggled["error"] as? String ?? "the WindowManager preference never changed"); see steps.jsonl")
+                }
+            }
             let changed = Settings.apply(want)
             if !changed.isEmpty {
                 record("settings", ["changed": changed, "now": want.json])
