@@ -1,0 +1,67 @@
+---
+import Lockup from './Lockup.astro';
+import { LAUNCHED, DOWNLOAD_URL, REPO_URL } from '../config';
+const links = [
+  { href: '/#features', label: 'Features' },
+  { href: '/#faq', label: 'FAQ' },
+  ...(LAUNCHED ? [{ href: REPO_URL, label: 'GitHub' }] : []),
+];
+const action = LAUNCHED ? { href: DOWNLOAD_URL, label: 'Download' } : { href: '/#notify', label: 'Get notified' };
+---
+<header class="nav">
+  <Lockup href="/" class="desktop-only" />
+  <Lockup href="/" size="sm" class="mobile-only" />
+  <nav class="links desktop-only" aria-label="Main">
+    {links.map((l) => <a href={l.href}>{l.label}</a>)}
+    <a class="action" href={action.href} data-focus-email={LAUNCHED ? undefined : ''}>{action.label}</a>
+  </nav>
+  <button class="burger mobile-only" type="button" popovertarget="menu" aria-label="Menu">
+    <span /><span />
+  </button>
+  <nav id="menu" class="menu" popover aria-label="Menu">
+    {links.map((l) => <a href={l.href}>{l.label}</a>)}
+    <a href={action.href} data-focus-email={LAUNCHED ? undefined : ''}>{action.label}</a>
+  </nav>
+</header>
+
+<style>
+  .nav { display: flex; align-items: center; justify-content: space-between; padding: 28px var(--gutter); }
+  .links { display: flex; align-items: center; gap: 32px; }
+  .links a { color: var(--text-strong); font-size: 15px; font-weight: 500; line-height: 20px; }
+  .links a:hover { color: var(--hb-ink); }
+  .links .action {
+    padding: 8px 14px; border-radius: 999px; background: var(--hb-ink); color: #fff; font-size: 14px;
+    transition: transform 160ms ease-out;
+  }
+  .links .action:hover { color: #fff; }
+  .links .action:active { transform: scale(0.97); }
+  .burger {
+    display: none; flex-direction: column; gap: 5px; padding: 10px 6px; margin: 0; border: 0; background: none; cursor: pointer;
+  }
+  .burger span { width: 20px; height: 1.5px; border-radius: 1px; background: var(--hb-ink); }
+  .menu {
+    inset: 64px 20px auto auto;
+    margin: 0;
+    min-width: 200px;
+    padding: 8px;
+    border: 1px solid #0000001a;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 12px 32px #1616161f;
+  }
+  .menu:popover-open { display: flex; flex-direction: column; }
+  .menu a { padding: 12px 14px; border-radius: 10px; color: var(--text-strong); font-size: 17px; font-weight: 500; line-height: 22px; }
+  .menu a:hover { background: #f4f4f5; }
+
+  @media (max-width: 719px) {
+    .nav { padding: 16px 20px; }
+    .burger { display: flex; }
+  }
+</style>
+
+<script>
+  const menu = document.getElementById('menu');
+  menu?.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('a')) menu.hidePopover();
+  });
+</script>

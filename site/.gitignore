@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-launch/
+.astro/
+.vercel/
+.env
+.env.*
+!.env.example
+parity-out/
+lighthouse-out/

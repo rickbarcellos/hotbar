@@ -1,0 +1,67 @@
+---
+import Tile from './Tile.astro';
+import EmailForm from './EmailForm.astro';
+import BrewChip from './BrewChip.astro';
+import DownloadButton from './DownloadButton.astro';
+import { LAUNCHED } from '../config';
+---
+<section class="cta-wrap" aria-labelledby="cta-title">
+  <div class="cta" data-cw="original" data-form-scope>
+    <Tile size={128} class="cta-tile" />
+    <h2 id="cta-title">Enjoy a cleaner setup!</h2>
+    {LAUNCHED ? (
+      <>
+        <div class="ctas desktop-only"><DownloadButton /><BrewChip /></div>
+        <div class="ctas-m mobile-only">
+          <p class="get">Get Hotbar on your Mac.</p>
+          <EmailForm intent="link" id="link-cta" />
+          <p class="once">Sent once. No list.</p>
+        </div>
+        <p class="meta" role="status" data-status>macOS 26+ · Apple silicon · Free<span class="desktop-only"> and open source</span></p>
+      </>
+    ) : (
+      <>
+        <div class="ctas"><EmailForm intent="launch" id="notify-cta" /></div>
+        <p class="meta" role="status" data-status>Coming soon for macOS 26+ · One email at launch<span class="desktop-only">, nothing else</span></p>
+      </>
+    )}
+  </div>
+</section>
+
+<style>
+  .cta-wrap { max-width: 1440px; margin: 0 auto; padding: 0 var(--gutter); }
+  .cta {
+    display: flex; flex-direction: column; align-items: center; padding: 88px 24px 80px; text-align: center;
+    border: 1px solid #0000000a; border-radius: 40px; background-origin: border-box;
+    background-image:
+      radial-gradient(ellipse 60% 90% at 0% 100% in oklab, #8e3cf78c 0%, #8e3cf700 70%),
+      radial-gradient(ellipse 55% 80% at 34% 110% in oklab, #e0428f80 0%, #e0428f00 70%),
+      radial-gradient(ellipse 55% 80% at 68% 110% in oklab, #ff6a3d73 0%, #ff6a3d00 70%),
+      radial-gradient(ellipse 50% 90% at 100% 90% in oklab, #ffc94d99 0%, #ffc94d00 70%),
+      linear-gradient(in oklab 180deg, #fff 0%, #fff4f8 100%);
+  }
+  .cta :global(.cta-tile) { box-shadow: 0 20px 50px #4a1e5a40, 0 2px 6px #00000026; border-radius: 28.7px !important; }
+  h2 { padding-top: 36px; font-size: 64px; font-weight: 650; letter-spacing: -0.045em; line-height: 68px; }
+  .ctas { display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 36px; width: 100%; }
+  .meta { padding-top: 16px; color: var(--text-body); font-size: 13px; line-height: 18px; }
+
+  @media (max-width: 719px) {
+    .cta-wrap { padding: 72px 16px 0; }
+    .cta {
+      padding: 56px 20px 48px; border-radius: 28px;
+      background-image:
+        radial-gradient(ellipse 80% 70% at 0% 100% in oklab, #8e3cf78c 0%, #8e3cf700 70%),
+        radial-gradient(ellipse 70% 60% at 35% 110% in oklab, #e0428f80 0%, #e0428f00 70%),
+        radial-gradient(ellipse 70% 60% at 70% 110% in oklab, #ff6a3d73 0%, #ff6a3d00 70%),
+        radial-gradient(ellipse 70% 70% at 100% 90% in oklab, #ffc94d99 0%, #ffc94d00 70%),
+        linear-gradient(in oklab 180deg, #fff 0%, #fff4f8 100%);
+    }
+    .cta :global(.cta-tile) { width: 96px !important; height: 96px !important; border-radius: 21.5px !important; box-shadow: 0 16px 40px #4a1e5a40, 0 2px 6px #00000026; }
+    h2 { max-width: 280px; padding-top: 28px; font-size: 36px; letter-spacing: -0.04em; line-height: 40px; }
+    .ctas { flex-direction: column; padding-top: 28px; max-width: 318px; }
+    .ctas-m { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 318px; padding-top: 28px; }
+    .get { color: var(--text-strong); font-size: 15px; font-weight: 500; line-height: 20px; }
+    .once { color: var(--text-muted); font-size: 12px; line-height: 16px; }
+    .meta { padding-top: 14px; }
+  }
+</style>

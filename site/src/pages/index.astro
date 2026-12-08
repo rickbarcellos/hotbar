@@ -1,0 +1,70 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Nav from '../components/Nav.astro';
+import Hero from '../components/Hero.astro';
+import Features from '../components/Features.astro';
+import Colourways from '../components/Colourways.astro';
+import Faq from '../components/Faq.astro';
+import Cta from '../components/Cta.astro';
+import Footer from '../components/Footer.astro';
+import { faq } from '../data/site';
+import { LAUNCHED, DESCRIPTION, DOWNLOAD_URL, REPO_URL, SITE_URL, X_URL } from '../config';
+
+const app = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Hotbar',
+  alternateName: 'Hotbar for Mac',
+  description: DESCRIPTION,
+  url: `${SITE_URL}/`,
+  applicationCategory: 'UtilitiesApplication',
+  applicationSubCategory: 'Dock and app launcher',
+  operatingSystem: 'macOS 26 or later',
+  processorRequirements: 'Apple silicon (arm64)',
+  isAccessibleForFree: true,
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  license: 'https://opensource.org/licenses/MIT',
+  image: `${SITE_URL}/icon-512.png`,
+  screenshot: [`${SITE_URL}/og/home.png`],
+  featureList: [
+    'Pages of up to 24 apps, flipped by scrolling',
+    'A global shortcut, plus one per page',
+    'Eight colourways; each page can have its own',
+    'Background opacity from see-through to solid',
+    'No tracking, analytics or identifiers; online only for opt-in update checks and feedback you send',
+  ],
+  author: { '@type': 'Person', name: 'Richard Barcellos' },
+  sameAs: LAUNCHED ? [X_URL, REPO_URL] : [X_URL],
+  ...(LAUNCHED ? { downloadUrl: DOWNLOAD_URL, installUrl: `${SITE_URL}/` } : {}),
+};
+
+const faqPage = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faq.map((item) => ({
+    '@type': 'Question',
+    name: item.schemaQ,
+    acceptedAnswer: { '@type': 'Answer', text: item.schemaA ?? item.a.replaceAll('`', '') },
+  })),
+};
+---
+<Layout
+  title="Hotbar for Mac: every app, one flip away"
+  description="Hotbar for Mac is a free, open-source app that keeps your apps on a shelf behind one Dock icon. Scroll to flip between pages."
+  image={{ path: '/og/home.png', alt: 'The Hotbar shelf open on its Everyday page, with the line Every app, one flip away.' }}
+  schema={[app, faqPage]}
+>
+  <Nav />
+  <main>
+    <Hero />
+    <Features />
+    <Colourways />
+    <Faq />
+    <Cta />
+  </main>
+  <Footer />
+</Layout>
+
+<script>
+  import '../scripts/site.ts';
+</script>

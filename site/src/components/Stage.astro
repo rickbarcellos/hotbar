@@ -1,0 +1,164 @@
+---
+import AppIcon from './AppIcon.astro';
+import Dock from './Dock.astro';
+import ShelfHeader from './ShelfHeader.astro';
+import type { ColourwayId, ShelfPage } from '../data/site';
+interface Props {
+  pages: ShelfPage[];
+  cw: ColourwayId;
+  flip?: boolean;
+  dots?: number;
+  active?: number;
+  pointer?: boolean;
+  variant?: 'hero' | 'preview';
+}
+const { pages, cw, flip = false, dots = pages.length, active = 0, pointer = false, variant = 'hero' } = Astro.props;
+const label = flip ? 'Hotbar shelf. Scroll or use the arrow keys to flip pages.' : undefined;
+---
+<div class:list={['stage', variant]} data-cw={cw} data-flip={flip ? '' : undefined}>
+  <div
+    class="shelf"
+    tabindex={flip ? 0 : undefined}
+    role={flip ? 'region' : undefined}
+    aria-label={label}
+    aria-hidden={flip ? undefined : 'true'}
+  >
+    <ShelfHeader title={pages[0].title} live={flip} />
+    <div class="viewport">
+      <div class="strip" style={`--i:${flip ? 0 : 0}`}>
+        {pages.map((page, i) => (
+          <ul class="grid" aria-label={flip ? page.title : undefined} data-page={page.colourway} data-title={page.title} inert={flip && i > 0}>
+            {page.apps.map((app) => (
+              <li><AppIcon app={app} size={64} eager={i === 0} label={flip} /></li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </div>
+    <div class="dots" aria-hidden={flip ? 'true' : undefined}>
+      {Array.from({ length: dots }, (_, i) => <span class:list={['dot', { on: i === active }]} data-dot={flip ? '' : undefined} />)}
+    </div>
+  </div>
+  <Dock pointer={pointer} />
+</div>
+
+<style>
+  .stage {
+    --wash-top:
+      radial-gradient(ellipse 45% 55% at 85% 0% in oklab, rgb(from var(--c1) r g b / var(--a5)) 0%, rgb(from var(--c1) r g b / 0) 100%),
+      radial-gradient(ellipse 45% 55% at 12% 0% in oklab, rgb(from var(--c4) r g b / var(--a6)) 0%, rgb(from var(--c4) r g b / 0) 100%);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 18px;
+    width: 100%;
+    height: 720px;
+    padding-bottom: 28px;
+    overflow: clip;
+    border: 1px solid #0000000a;
+    border-radius: 40px;
+    background-origin: border-box;
+    background-image:
+      radial-gradient(ellipse 70% 95% at 0% 100% in oklab, rgb(from var(--c4) r g b / var(--a1)) 0%, rgb(from var(--c4) r g b / 0) 72%),
+      radial-gradient(ellipse 60% 90% at 32% 108% in oklab, rgb(from var(--c3) r g b / var(--a2)) 0%, rgb(from var(--c3) r g b / 0) 72%),
+      radial-gradient(ellipse 60% 90% at 68% 108% in oklab, rgb(from var(--c2) r g b / var(--a3)) 0%, rgb(from var(--c2) r g b / 0) 72%),
+      radial-gradient(ellipse 60% 100% at 100% 95% in oklab, rgb(from var(--c1) r g b / var(--a4)) 0%, rgb(from var(--c1) r g b / 0) 72%),
+      var(--wash-top),
+      linear-gradient(in oklab 180deg, #fff 0%, var(--wash-end) 100%);
+    transition: --c1 300ms ease, --c2 300ms ease, --c3 300ms ease, --c4 300ms ease, --wash-end 300ms ease, --accent 300ms ease;
+  }
+  .preview { height: 620px; --a1: 0.6; --a2: 0.549; }
+  .preview .shelf { height: 392px; box-shadow: 0 30px 70px #0f1a4a40, 0 4px 14px #00000026; background: color-mix(in srgb, var(--hb-surface) 90%, transparent); }
+  .preview .dots { top: 188px; }
+
+  .shelf {
+    --icon: 64px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 640px;
+    height: 488px;
+    padding: 0 48px 48px;
+    border: 1px solid #ffffff12;
+    border-radius: var(--hb-radius-shelf);
+    background: color-mix(in srgb, var(--hb-surface) 97%, transparent);
+    box-shadow: 0 30px 70px #2a0f3a40, 0 4px 14px #00000026;
+    flex-shrink: 0;
+  }
+  .shelf:focus-visible { outline-offset: 4px; }
+  .viewport { margin: 0 -48px; overflow: clip; touch-action: pan-y; }
+  .strip {
+    display: flex;
+    transform: translateX(calc(var(--i, 0) * -100%));
+    transition: transform 380ms var(--ease-flip);
+  }
+  .strip.instant { transition: none; }
+  .grid {
+    flex: 0 0 100%;
+    display: grid;
+    grid-template-columns: repeat(6, var(--icon));
+    grid-template-rows: repeat(4, var(--icon));
+    gap: 32px;
+    padding: 32px 46px 0 48px;
+  }
+  .grid li { display: flex; width: var(--icon); height: var(--icon); }
+  .grid :global(img:not(.bleed)) { width: var(--icon); height: var(--icon); }
+  .dots { position: absolute; right: 21px; top: 236px; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 6px; }
+  .dot {
+    display: block;
+    width: 6px;
+    height: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: var(--hb-label-tertiary);
+    transition: height 380ms var(--ease-flip), background-color 300ms ease;
+  }
+  [data-dot] { position: relative; cursor: pointer; }
+  [data-dot]::after { content: ''; position: absolute; inset: -3px -9px; }
+  .dot.on { height: 20px; background: var(--accent); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .strip { transition: none; }
+  }
+
+  @media (max-width: 719px) {
+    .stage {
+      --wash-top: linear-gradient(transparent, transparent);
+      height: auto;
+      gap: 12px;
+      padding: 56px 0 18px;
+      border-radius: 28px;
+      background-image:
+        radial-gradient(ellipse 80% 70% at 0% 100% in oklab, rgb(from var(--c4) r g b / var(--a1)) 0%, rgb(from var(--c4) r g b / 0) 72%),
+        radial-gradient(ellipse 70% 60% at 35% 108% in oklab, rgb(from var(--c3) r g b / var(--a2)) 0%, rgb(from var(--c3) r g b / 0) 72%),
+        radial-gradient(ellipse 70% 60% at 70% 108% in oklab, rgb(from var(--c2) r g b / var(--a3)) 0%, rgb(from var(--c2) r g b / 0) 72%),
+        radial-gradient(ellipse 70% 70% at 100% 95% in oklab, rgb(from var(--c1) r g b / var(--a4)) 0%, rgb(from var(--c1) r g b / 0) 72%),
+        linear-gradient(in oklab 180deg, #fff 0%, var(--wash-end) 100%);
+    }
+    .shelf {
+      --icon: 38px;
+      --head-h: 42px;
+      --head-line: #ffffff14;
+      --title-size: 14px;
+      --title-lh: 18px;
+      --title-track: 0;
+      --title-gap: 4px;
+      --controls-gap: 12px;
+      --m-controls: block;
+      --d-controls: none;
+      width: 330px;
+      height: auto;
+      padding: 0 16px 20px 18px;
+      border-radius: 18px;
+      box-shadow: 0 20px 50px #2a0f3a40, 0 3px 10px #00000026;
+    }
+    .viewport { margin: 0 -16px 0 -18px; }
+    .grid { gap: 16px 10px; padding: 18px 32px 0 18px; }
+    .dots { right: 17px; top: 141px; gap: 4px; width: 4px; }
+    .dot { width: 4px; height: 4px; border-radius: 2px; }
+    .dot.on { height: 14px; }
+  }
+</style>

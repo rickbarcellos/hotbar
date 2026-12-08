@@ -1,0 +1,36 @@
+{
+  "name": "gethotbar-site",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "build:launch": "HOTBAR_LAUNCHED=1 astro build --outDir dist-launch",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test": "vitest run",
+    "icons": "sh scripts/icons.sh",
+    "og": "node scripts/og.mjs",
+    "parity": "node scripts/parity.mjs",
+    "lighthouse": "node scripts/lighthouse.mjs"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.7",
+    "@astrojs/vercel": "^12.0.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@vercel/analytics": "^2.0.1",
+    "astro": "^7.4.14"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "chrome-launcher": "^1.2.3",
+    "lighthouse": "^13.7.0",
+    "playwright-core": "^1.65.2",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

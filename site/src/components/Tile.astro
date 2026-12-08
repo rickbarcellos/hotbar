@@ -1,0 +1,21 @@
+---
+import Mark from './Mark.astro';
+import type { ColourwayId } from '../data/site';
+interface Props { size: number; cw?: ColourwayId; class?: string }
+const { size, cw, class: cls } = Astro.props;
+---
+<span class:list={['tile', cls]} data-cw={cw} style={`width:${size}px;height:${size}px;border-radius:${+(size * 0.2245).toFixed(1)}px`}>
+  <Mark size={size} />
+</span>
+
+<style>
+  .tile {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
+    overflow: clip;
+    background: var(--tile-bg);
+  }
+  .tile :global(.mark) { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tile :global(.mark rect) { transition: fill 200ms ease, stroke 200ms ease; }
+</style>

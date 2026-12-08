@@ -1,0 +1,71 @@
+---
+import AppIcon from './AppIcon.astro';
+import Tile from './Tile.astro';
+import { dockApps } from '../data/site';
+interface Props { pointer?: boolean }
+const { pointer = false } = Astro.props;
+---
+<div class="dock" aria-hidden="true">
+  {dockApps.before.map((app) => (
+    <span class="item">
+      <AppIcon app={app} size={54} eager />
+      <span class="run" />
+    </span>
+  ))}
+  <span class="item hotbar">
+    <span class="hb"><Tile size={44} /></span>
+    <span class="run" />
+    {pointer && (
+      <svg class="pointer" width="22" height="30" viewBox="0 0 22 30">
+        <path d="M2 2 L2 23 L7.2 18.3 L10.6 26.4 L14 25 L10.7 17.1 L17.6 17.1 Z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" />
+      </svg>
+    )}
+  </span>
+  <span class="sep"><span /></span>
+  <span class="item">
+    <AppIcon app={dockApps.trash} size={54} eager />
+    <span class="run off" />
+  </span>
+</div>
+
+<style>
+  .dock {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    height: 70px;
+    padding: 6px 8px 0;
+    border: 1px solid #ffffffb3;
+    border-radius: 24px;
+    background: #ffffff66;
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    backdrop-filter: blur(24px) saturate(160%);
+    box-shadow: inset 0 1px 0 #ffffff80, 0 10px 30px #4a1e5a26;
+    flex-shrink: 0;
+  }
+  .item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 54px; }
+  .item :global(img) { width: 54px; height: 54px; }
+  .hb { display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; }
+  .hb :global(.tile) { box-shadow: 0 1px 2px #00000073; }
+  .run { width: 4px; height: 4px; border-radius: 2px; background: #16161699; }
+  .run.off { background: none; }
+  .sep { display: flex; align-items: center; justify-content: center; width: 13px; height: 60px; }
+  .sep span { width: 1px; height: 46px; background: #1616162e; }
+  .pointer { position: absolute; left: 31.5px; top: 23px; }
+
+  @media (max-width: 719px) {
+    .dock {
+      height: 48px; gap: 4px; padding: 5px 7px 0; border-radius: 16px;
+      box-shadow: 0 8px 24px #4a1e5a26;
+    }
+    .item { width: 36px; }
+    .item :global(img) { width: 36px; height: 36px; }
+    .hb { width: 36px; height: 36px; }
+    .hb :global(.tile) { width: 29px !important; height: 29px !important; border-radius: 6.6px !important; }
+    .run { width: 3px; height: 3px; }
+    .sep { width: 9px; height: 42px; }
+    .sep span { height: 32px; }
+    .pointer { display: none; }
+  }
+</style>

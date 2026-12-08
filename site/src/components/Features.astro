@@ -1,0 +1,265 @@
+---
+import AppIcon from './AppIcon.astro';
+import ShelfHeader from './ShelfHeader.astro';
+import CwSwatches from './CwSwatches.astro';
+import { heroPages, featurePageRows } from '../data/site';
+import { LAUNCHED, REPO_URL } from '../config';
+const everyday = heroPages[0];
+const pageKeys = ['⌥⌘1', '⌥⌘2', '⌥⌘3', '⌥⌘4'];
+const stats = [
+  { big: 'MIT', small: 'Free to use and change' },
+  { big: 'None', small: 'Tracking' },
+  { big: 'Opt-in', small: 'Update checks' },
+];
+---
+<section id="features" class="features" aria-labelledby="features-title">
+  <div class="head">
+    <div class="head-main">
+      <p class="eyebrow">Features</p>
+      <h2 id="features-title" class="display">Sharp dock, sharp mind, they say.</h2>
+    </div>
+    <p class="lead">Keep your favourites in the Dock. Everything else is one flip away.</p>
+  </div>
+
+  <div class="row r1">
+    <article class="card pages">
+      <div class="visual" aria-hidden="true">
+        <div class="shelf">
+          <ShelfHeader title="Pages" />
+          <div class="rows">
+            {featurePageRows.map((row) => (
+              <div class="prow">
+                <span class="plabel">{row.title}</span>
+                <div class="picons">{row.apps.map((app) => <AppIcon app={app} size={64} />)}</div>
+              </div>
+            ))}
+          </div>
+          <div class="dots"><span class="d1" /><span class="d2" /><span /><span /></div>
+        </div>
+      </div>
+      <div class="cap"><h3>Pages</h3><p>Group your apps into pages. Scroll to flip.</p></div>
+    </article>
+
+    <article class="card shortcuts">
+      <div class="visual" aria-hidden="true">
+        <div class="shelf">
+          <ShelfHeader title="Everyday" open />
+          <ul class="grid">{everyday.apps.map((app) => <li><AppIcon app={app} size={64} /></li>)}</ul>
+          <div class="dots"><span class="d1" /><span /><span /><span /></div>
+          <div class="menu">
+            {heroPages.map((page, i) => (
+              <div class:list={['mi', { hl: i === 1 }]}>
+                <span class="check">{i === 0 && <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.3 L5 8.8 L9.5 3.5" /></svg>}</span>
+                <span class="ml">{page.title}</span>
+                <span class="mk">{pageKeys[i]}</span>
+              </div>
+            ))}
+            <div class="msep" />
+            <div class="mi new">
+              <span class="check"><svg width="11" height="11" viewBox="0 0 11 11"><path d="M5.5 1.5 V9.5 M1.5 5.5 H9.5" /></svg></span>
+              <span class="ml">New page</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><h3>Shortcuts</h3><p>Press a key to open any page.</p></div>
+    </article>
+  </div>
+
+  <div class="row r2">
+    <article class="card colourways">
+      <div class="visual" aria-hidden="true"><CwSwatches selected="tide" /></div>
+      <div class="cap"><h3>Colourways</h3><p>Give each page its own colour.</p></div>
+    </article>
+
+    <article class="card opacity">
+      <div class="visual" aria-hidden="true">
+        <div class="shelf">
+          <ShelfHeader title="Everyday" />
+          <ul class="grid">{everyday.apps.map((app) => <li><AppIcon app={app} size={64} /></li>)}</ul>
+          <div class="dots"><span class="d1" /><span /><span /><span /></div>
+        </div>
+      </div>
+      <div class="cap"><h3>Opacity</h3><p>Let your wallpaper show through.</p></div>
+    </article>
+
+    <article class="card instant">
+      <p class="big" aria-hidden="true">Click.<br />Open.</p>
+      <div class="cap"><h3>Instant</h3><p>Kept ready, so it opens without a wait.</p></div>
+    </article>
+  </div>
+
+  <article class="card oss">
+    <div class="oss-main">
+      <h3>Open source</h3>
+      <p>Free. Read every line of the code.</p>
+    </div>
+    <div class="stats">
+      {stats.map((s) => (
+        <div class="stat"><p class="big-stat">{s.big}</p><p class="small-stat">{s.small}</p></div>
+      ))}
+      <p class="note">Feedback is sent only when you press Send.</p>
+    </div>
+    {LAUNCHED && (
+      <a class="gh" href={REPO_URL}>
+        <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>
+        View on GitHub
+      </a>
+    )}
+  </article>
+</section>
+
+<style>
+  .features { display: flex; flex-direction: column; gap: 16px; max-width: 1440px; margin: 0 auto; padding: 120px var(--gutter); }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; padding-bottom: 40px; }
+  .head-main { display: flex; flex-direction: column; gap: 16px; }
+  .head .display { max-width: 720px; }
+  .head .lead { width: 360px; flex-shrink: 0; padding-bottom: 6px; }
+
+  .row { display: grid; gap: 16px; }
+  .r1 { grid-template-columns: 872fr 440fr; }
+  .r2 { grid-template-columns: repeat(3, 1fr); }
+  .card { position: relative; overflow: clip; border-radius: 32px; background: #f5f5f7; }
+  .r1 .card { height: 560px; }
+  .r2 .card { height: 480px; }
+  .cap { position: absolute; left: 36px; bottom: 32px; display: flex; flex-direction: column; gap: 6px; }
+  h3 { color: var(--hb-ink); font-size: 24px; font-weight: 650; letter-spacing: -0.025em; line-height: 30px; }
+  .cap p, .oss-main p { color: var(--text-muted); font-size: 16px; line-height: 22px; }
+
+  .shelf {
+    --icon: 64px;
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    width: 640px;
+    height: 392px;
+    padding: 0 48px 48px;
+    border: 1px solid #ffffff12;
+    border-radius: var(--hb-radius-shelf);
+    background: color-mix(in srgb, var(--hb-surface) 90%, transparent);
+    box-shadow: 0 24px 60px #00000080;
+  }
+  .grid { display: grid; grid-template-columns: repeat(6, 64px); grid-auto-rows: 64px; gap: 32px; padding-top: 32px; }
+  .grid :global(img:not(.bleed)), .picons :global(img:not(.bleed)) { width: 64px; height: 64px; }
+  .dots { position: absolute; right: 21px; top: 188px; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 6px; }
+  .dots span { width: 6px; height: 6px; border-radius: 3px; background: var(--hb-label-tertiary); }
+  .dots .d1 { height: 20px; background: var(--hb-label-primary); }
+
+  .pages { background-image:
+    radial-gradient(ellipse 70% 90% at 0% 100% in oklab, #8e3cf759 0%, #8e3cf700 70%),
+    radial-gradient(ellipse 60% 80% at 50% 110% in oklab, #e0428f4d 0%, #e0428f00 70%),
+    radial-gradient(ellipse 60% 90% at 100% 100% in oklab, #ffc94d66 0%, #ffc94d00 70%),
+    linear-gradient(in oklab 180deg, #fbfafc 0%, #fff5f8 100%); }
+  .pages .shelf { left: calc(50% - 320px); top: 48px; padding-bottom: 0; }
+  .rows { display: flex; flex-direction: column; gap: 16px; padding-top: 16px; height: 336px; overflow: clip; }
+  .prow { display: flex; align-items: center; gap: 16px; height: 64px; }
+  .plabel { width: 80px; color: var(--hb-label-secondary); font-family: var(--font-ui); font-size: 13px; font-weight: 600; line-height: 18px; }
+  .picons { display: flex; gap: 24px; }
+  .pages .dots .d1 { height: 16px; opacity: 0.85; }
+  .pages .dots .d2 { height: 10px; opacity: 0.6; background: var(--hb-label-primary); }
+
+  .shortcuts .shelf { left: 40px; top: 48px; }
+  .menu {
+    position: absolute; left: 13px; top: 48px; width: 208px; padding: 5px;
+    display: flex; flex-direction: column;
+    border: 1px solid #ffffff14; border-radius: var(--hb-radius-menu); background: var(--hb-raised);
+    box-shadow: 0 12px 32px #00000080;
+  }
+  .mi { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 8px; border-radius: var(--hb-radius-item); font-family: var(--font-ui); font-size: 13px; line-height: 16px; }
+  .mi.hl { background: #ffffff14; }
+  .check { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+  .check svg { fill: none; stroke: var(--hb-white); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ml { flex-grow: 1; color: var(--hb-white); }
+  .mk { color: #98989d; letter-spacing: 0.02em; }
+  .msep { height: 1px; background: #ffffff14; }
+  .new .ml { color: var(--hb-grey-300); }
+  .new svg { stroke: var(--hb-grey-300); stroke-width: 1.5; }
+
+  .colourways { background-image:
+    radial-gradient(ellipse 80% 70% at 50% 25% in oklab, #5cd6ff59 0%, #5cd6ff00 70%),
+    radial-gradient(ellipse 60% 60% at 15% 70% in oklab, #2f9bff33 0%, #2f9bff00 70%),
+    radial-gradient(ellipse 60% 60% at 90% 75% in oklab, #4a35d133 0%, #4a35d100 70%),
+    linear-gradient(in oklab 180deg, #f6faff 0%, #f5f5f7 100%); }
+  .colourways .visual { display: flex; justify-content: center; padding-top: 112px; }
+
+  .opacity { background-image:
+    radial-gradient(ellipse 80% 70% at 15% 30% in oklab, #ffc94d80 0%, #ffc94d00 70%),
+    radial-gradient(ellipse 70% 70% at 95% 25% in oklab, #e0428f59 0%, #e0428f00 70%),
+    radial-gradient(ellipse 70% 60% at 50% 85% in oklab, #8e3cf759 0%, #8e3cf700 70%),
+    linear-gradient(in oklab 180deg, #fffbf5 0%, #fbf3ff 100%); }
+  .opacity .shelf {
+    left: 40px; top: 56px; zoom: 0.68;
+    background: color-mix(in srgb, var(--hb-surface) 40%, transparent);
+    -webkit-backdrop-filter: blur(40px);
+    backdrop-filter: blur(40px);
+  }
+
+  .instant { background: var(--hb-ink); }
+  .instant .big {
+    position: absolute; left: 36px; right: 36px; top: 40px;
+    color: var(--hb-white); font-size: 96px; font-weight: 650; letter-spacing: -0.055em; line-height: 92px;
+  }
+  .instant h3 { color: var(--hb-white); }
+  .instant .cap p { color: var(--hb-grey-300); }
+
+  .oss {
+    display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'main stats' 'gh stats';
+    align-content: center; height: 220px; padding: 0 48px 0 36px;
+  }
+  .oss-main { grid-area: main; display: flex; flex-direction: column; gap: 6px; }
+  .gh {
+    grid-area: gh; justify-self: start;
+    display: inline-flex; align-items: center; gap: 8px; height: 40px; margin-top: 20px; padding: 0 16px;
+    border: 1px solid #0000001a; border-radius: 999px; background: #fff; color: var(--hb-ink);
+    font-size: 15px; font-weight: 500; line-height: 20px;
+  }
+  .gh svg { fill: var(--hb-ink); }
+  .stats { grid-area: stats; align-self: center; display: flex; flex-wrap: wrap; gap: 20px 24px; width: 648px; margin: 0; }
+  .stat { display: flex; flex-direction: column; gap: 4px; width: 200px; }
+  .big-stat { color: var(--hb-ink); font-size: 40px; font-weight: 650; letter-spacing: -0.04em; line-height: 44px; }
+  .small-stat { color: var(--text-muted); font-size: 15px; line-height: 20px; }
+  .note { width: 100%; color: var(--text-muted); font-size: 15px; line-height: 20px; }
+
+  @media (max-width: 1100px) {
+    .head { flex-direction: column; align-items: flex-start; }
+    .r2 { grid-template-columns: 1fr 1fr; }
+    .instant { grid-column: span 2; }
+    .oss { display: flex; flex-direction: column; align-items: flex-start; height: auto; gap: 24px; padding: 36px; }
+    .gh { margin-top: 0; }
+    .stats { width: auto; }
+  }
+
+  @media (max-width: 719px) {
+    .features { gap: 12px; padding: 88px 16px 0; }
+    .head { gap: 12px; padding: 0 4px 24px; }
+    .head-main { gap: 12px; }
+    .head .lead { width: auto; padding-bottom: 0; }
+    .r1, .r2 { grid-template-columns: 1fr; gap: 12px; }
+    .instant { grid-column: auto; }
+    .card { border-radius: 26px; }
+    .r1 .card, .r2 .card { height: 400px; }
+    .colourways, .instant { height: 320px !important; }
+    .visual { position: absolute; inset: 0 0 auto; height: 300px; overflow: hidden; }
+    .colourways .visual { height: auto; padding-top: 72px; }
+    .cap { left: 24px; bottom: 22px; gap: 4px; }
+    h3 { font-size: 21px; line-height: 26px; }
+    .cap p, .oss-main p { font-size: 15px; line-height: 21px; }
+    .pages .shelf { left: 28px; top: 28px; }
+    .shortcuts .shelf { left: 24px; top: 28px; }
+    .shortcuts .cap { background: #f5f5f7; }
+    .opacity .shelf { left: 24px; top: 28px; }
+    .colourways { background-image:
+      radial-gradient(ellipse 80% 70% at 50% 25% in oklab, #5cd6ff59 0%, #5cd6ff00 70%),
+      radial-gradient(ellipse 60% 60% at 15% 70% in oklab, #2f9bff33 0%, #2f9bff00 70%),
+      linear-gradient(in oklab 180deg, #f6faff 0%, #f5f5f7 100%); }
+    .instant .big { left: 24px; top: 28px; font-size: 72px; line-height: 70px; }
+    .oss { gap: 22px; padding: 26px 24px; }
+    .oss-main { gap: 4px; }
+    .stats { display: flex; flex-direction: column; gap: 14px; }
+    .stat { flex-direction: row; align-items: center; gap: 16px; width: 310px; }
+    .big-stat { width: 96px; font-size: 30px; line-height: 34px; }
+    .small-stat { flex: 1; font-size: 13px; line-height: 18px; }
+    .gh svg { display: none; }
+    .note { font-size: 13px; line-height: 18px; }
+  }
+</style>

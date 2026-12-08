@@ -1,0 +1,67 @@
+---
+interface Props { intent: 'launch' | 'link'; id?: string }
+const { intent, id } = Astro.props;
+const button = intent === 'launch' ? 'Get notified' : 'Send link';
+const done = intent === 'launch' ? 'You’re on the list.' : 'Sent. Open it on your Mac.';
+const inputId = `email-${id ?? intent}`;
+---
+<form class:list={['email-form', intent]} id={id} method="post" action="/api/subscribe" data-email-form>
+  <input type="hidden" name="intent" value={intent} />
+  <div class="field">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+      <rect x="2" y="3.5" width="14" height="11" rx="2.5" />
+      <path d="M2.8 5l6.2 4.6L15.2 5" />
+    </svg>
+    <label class="sr-only" for={inputId}>Email</label>
+    <input id={inputId} name="email" type="email" required autocomplete="email" inputmode="email" maxlength="254" placeholder="you@example.com" />
+    <button class="inline" type="submit">{button}</button>
+  </div>
+  <button class="block" type="submit">{button}</button>
+</form>
+<p class="sent" role="status" hidden>
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" /><path d="M4.8 8.2l2.1 2.1 4.3-4.6" /></svg>
+  <span>{done}</span>
+</p>
+
+<style>
+  .sent {
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 460px; max-width: 100%; height: 48px;
+    border: 1px solid #2db37a40; border-radius: 999px; background: #f2fbf6;
+    color: #14563a; font-size: 15px; font-weight: 500; line-height: 20px;
+  }
+  .sent[hidden], .email-form[hidden] { display: none; }
+  .sent circle { fill: #2db37a; stroke: none; }
+  .sent path { fill: none; stroke: #fff; stroke-width: 1.6; }
+  .email-form { display: flex; flex-direction: column; gap: 10px; width: 460px; max-width: 100%; }
+  .field {
+    display: flex; align-items: center; gap: 8px; height: 56px; padding: 4px 4px 4px 18px;
+    border: 1px solid #00000024; border-radius: 999px; background: #fff;
+    box-shadow: 0 1px 2px #0000000d, 0 8px 24px #1616160f;
+  }
+  .field:focus-within { border-color: #0000004d; }
+  svg { flex-shrink: 0; fill: none; stroke: var(--hb-grey-300); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  input {
+    flex: 1 1 0; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none;
+    color: var(--hb-ink); font-size: 16px; line-height: 22px;
+  }
+  input::placeholder { color: var(--hb-grey-400); opacity: 1; }
+  button {
+    margin: 0; border: 0; border-radius: 999px; background: var(--hb-ink); color: #fff; cursor: pointer;
+    font-weight: 550; transition: transform 160ms ease-out;
+  }
+  button:active { transform: scale(0.97); }
+  button[disabled] { opacity: 0.6; cursor: progress; }
+  .inline { flex-shrink: 0; height: 46px; padding: 0 22px; font-size: 16px; letter-spacing: -0.01em; line-height: 22px; }
+  .block { display: none; }
+
+  @media (max-width: 719px) {
+    .email-form, .sent { width: 100%; }
+    .launch .field { height: 52px; padding: 0 18px; gap: 10px; box-shadow: 0 1px 2px #0000000d; }
+    .launch .inline { display: none; }
+    .launch .block {
+      display: block; height: 52px; box-shadow: 0 8px 24px #1616162e; font-size: 17px; line-height: 22px;
+    }
+    .link .field { padding-left: 16px; }
+    .link .inline { padding: 0 18px; font-size: 15px; letter-spacing: 0; line-height: 20px; }
+  }
+</style>

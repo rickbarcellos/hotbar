@@ -1,0 +1,10 @@
+---
+interface Props { size: number }
+const { size } = Astro.props;
+---
+<svg class="mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+  <rect class="k4" x="20" y="50" width="62" height="32" rx="9" />
+  <rect class="k3" x="20" y="50" width="62" height="32" rx="9" transform="rotate(-10 20 82)" />
+  <rect class="k2" x="20" y="50" width="62" height="32" rx="9" transform="rotate(-20 20 82)" />
+  <rect class="k1" x="20" y="50" width="62" height="32" rx="9" transform="rotate(-30 20 82)" />
+</svg>

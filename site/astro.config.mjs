@@ -1,0 +1,21 @@
+import { defineConfig, envField } from 'astro/config';
+import sitemap from '@astrojs/sitemap';
+import adapter from '@astrojs/vercel';
+
+const secret = () => envField.string({ context: 'server', access: 'secret', optional: true });
+
+export default defineConfig({
+  site: 'https://gethotbar.app',
+  output: 'static',
+  adapter: adapter(),
+  trailingSlash: 'never',
+  build: { inlineStylesheets: 'always' },
+  integrations: [sitemap()],
+  env: {
+    schema: {
+      RESEND_API_KEY: secret(),
+      RESEND_AUDIENCE_ID: secret(),
+      LINEAR_API_KEY: secret(),
+    },
+  },
+});

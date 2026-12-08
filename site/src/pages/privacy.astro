@@ -1,0 +1,46 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import { LAUNCHED } from '../config';
+---
+<Layout
+  title="Privacy · Hotbar for Mac"
+  description="Hotbar for Mac has no tracking, analytics or identifiers. What the app and this site send, and when."
+  image={{ path: '/og/privacy.png', alt: 'Privacy, Hotbar for Mac' }}
+>
+  <Nav />
+  <main class="privacy">
+    <h1 class="display">Privacy</h1>
+    <p class="lead">Hotbar for Mac has no tracking, analytics or identifiers. It goes online only for update checks you turn on and feedback you write and send.</p>
+
+    <h2>The app</h2>
+    <p><strong>Update checks.</strong> Hotbar asks before it checks for updates. A check sends no system profile.</p>
+    <p><strong>Feedback.</strong> Feedback is sent only when you press Send. It carries your message, your email if you add one, and version info if you include it: the Hotbar and macOS versions and your Mac’s model. It reaches our inbox and issue tracker and stays there until it’s resolved, or until you ask us to delete it.</p>
+
+    <h2>This site</h2>
+    <p>This site uses cookieless analytics. It sets no cookies.</p>
+    <p><strong>Launch list.</strong> If you leave your email, we use it once, to tell you when Hotbar is out. Resend sends that email for us.</p>
+    {LAUNCHED && <p><strong>Email me the link.</strong> The address is used only to send that link, once. It isn’t added to a list.</p>}
+
+    <h2>Contact</h2>
+    <p>To ask a question or have your data deleted, write to <a href="mailto:hello@gethotbar.app">hello@gethotbar.app</a>.</p>
+  </main>
+  <Footer />
+</Layout>
+
+<style>
+  .privacy { max-width: 720px; margin: 0 auto; padding: 96px var(--gutter) 40px; box-sizing: content-box; }
+  .lead { margin-top: 20px; }
+  h2 { margin-top: 56px; color: var(--hb-ink); font-size: 24px; font-weight: 650; letter-spacing: -0.025em; line-height: 30px; }
+  p:not(.lead) { margin-top: 14px; color: var(--text-body); font-size: 17px; line-height: 26px; }
+  strong { color: var(--hb-ink); font-weight: 600; }
+  a { color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+  @media (max-width: 719px) {
+    .privacy { padding: 48px 20px 16px; }
+    .lead { margin-top: 16px; }
+    h2 { margin-top: 40px; font-size: 21px; line-height: 26px; }
+    p:not(.lead) { font-size: 16px; line-height: 24px; }
+  }
+</style>

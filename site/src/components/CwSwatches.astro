@@ -1,0 +1,34 @@
+---
+import Tile from './Tile.astro';
+import { colourways } from '../data/site';
+interface Props { selected: string }
+const { selected } = Astro.props;
+const name = colourways.find((c) => c.id === selected)?.name;
+---
+<div class="swatches" aria-hidden="true">
+  <div class="rows">
+    {[colourways.slice(0, 4), colourways.slice(4)].map((row) => (
+      <div class="row">
+        {row.map((c) => (
+          <span class:list={['sw', { on: c.id === selected }]}><Tile size={28} cw={c.id} /></span>
+        ))}
+      </div>
+    ))}
+  </div>
+  <span class="name">{name}</span>
+</div>
+
+<style>
+  .swatches {
+    display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 12px 10px;
+    border: 1px solid #ffffff14; border-radius: var(--hb-radius-menu); background: var(--hb-raised);
+    box-shadow: 0 12px 32px #00000080;
+  }
+  .rows { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; }
+  .sw { display: block; padding: 2px; border-radius: 9px; }
+  .sw.on { box-shadow: 0 0 0 2px #0a84ff; }
+  .sw :global(.tile) { border-radius: 6.3px !important; }
+  .sw :global([data-cw='ink']), .sw :global([data-cw='ivory']) { box-shadow: inset 0 0 0 1px #0000001f; }
+  .name { color: var(--hb-grey-300); font-family: var(--font-ui); font-size: 11px; line-height: 14px; }
+</style>

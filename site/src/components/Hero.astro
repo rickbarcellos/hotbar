@@ -1,0 +1,68 @@
+---
+import Stage from './Stage.astro';
+import EmailForm from './EmailForm.astro';
+import BrewChip from './BrewChip.astro';
+import DownloadButton from './DownloadButton.astro';
+import { heroPages } from '../data/site';
+import { LAUNCHED } from '../config';
+---
+<section class="hero" aria-labelledby="hero-title">
+  <div class="copy" data-form-scope>
+    <h1 id="hero-title">Every app, one flip away.</h1>
+    <p class="sub">One Dock icon. Pages of apps, a scroll apart.</p>
+    {LAUNCHED ? (
+      <>
+        <div class="ctas desktop-only">
+          <DownloadButton />
+          <BrewChip />
+        </div>
+        <div class="ctas-m mobile-only">
+          <p class="get">Get Hotbar on your Mac.</p>
+          <EmailForm intent="link" id="link" />
+          <p class="once">Sent once. No list.</p>
+          <BrewChip />
+        </div>
+        <p class="meta" role="status" data-status>macOS 26+ · Apple silicon · Free and open source</p>
+      </>
+    ) : (
+      <>
+        <div class="ctas">
+          <EmailForm intent="launch" id="notify" />
+        </div>
+        <p class="meta" role="status" data-status>Coming soon for macOS 26+ · One email at launch<span class="desktop-only">, nothing else</span></p>
+      </>
+    )}
+  </div>
+  <div class="stage-wrap">
+    <Stage pages={heroPages} cw="original" flip pointer />
+  </div>
+</section>
+
+<style>
+  .hero { padding-bottom: 56px; }
+  .copy { display: flex; flex-direction: column; align-items: center; padding: 56px var(--gutter); text-align: center; }
+  h1 {
+    padding-top: 16px;
+    font-size: clamp(46px, 5.84vw, 84px);
+    font-weight: 650;
+    letter-spacing: -0.045em;
+    line-height: 1.0476;
+  }
+  .sub { padding-top: 20px; color: var(--text-body); font-size: 21px; letter-spacing: -0.01em; line-height: 30px; }
+  .ctas { display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 36px; width: 100%; }
+  .meta { padding-top: 16px; color: var(--text-muted); font-size: 13px; line-height: 18px; }
+  .stage-wrap { padding: 0 var(--gutter); }
+
+  @media (max-width: 719px) {
+    .hero { padding-bottom: 0; }
+    .copy { padding: 36px 20px; }
+    h1 { max-width: 290px; padding-top: 0; font-size: 46px; line-height: 48px; }
+    .sub { padding-top: 16px; font-size: 17px; letter-spacing: 0; line-height: 25px; }
+    .ctas { flex-direction: column; padding-top: 28px; max-width: 350px; }
+    .ctas-m { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 350px; padding-top: 28px; }
+    .get { color: var(--text-strong); font-size: 15px; font-weight: 500; line-height: 20px; }
+    .once { color: var(--text-muted); font-size: 12px; line-height: 16px; }
+    .meta { padding-top: 14px; }
+    .stage-wrap { padding: 0 16px; }
+  }
+</style>
