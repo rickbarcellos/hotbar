@@ -319,7 +319,8 @@ final class Run {
     func clickTextEdit(avoiding shelf: CGRect?) throws {
         guard let w = textEditBounds() else { throw DriveError.setup("TextEdit has no window on screen") }
         let candidates = [CGPoint(x: w.minX + 140, y: w.minY + 140), CGPoint(x: w.maxX - 140, y: w.minY + 140), CGPoint(x: w.midX, y: w.midY)]
-        guard let p = candidates.first(where: { c in shelf.map { !$0.insetBy(dx: -12, dy: -12).contains(c) } ?? true }) else {
+        let free = candidates.filter { c in shelf.map { !$0.insetBy(dx: -12, dy: -12).contains(c) } ?? true }
+        guard let p = free.first(where: { World.topWindow(at: $0)?.pid == textPID }) ?? free.first else {
             throw DriveError.setup("the shelf covers every TextEdit click point")
         }
         try click(p, on: .textEdit)
@@ -343,18 +344,63 @@ final class Run {
         throw DriveError.setup("no bare desktop point on any display: every point is under a window")
     }
 
-    /// S2 stand-in layout: 6 x 4 icons of 96 pt cells from (24, 52) in the shelf's bottom-left coordinates.
-    var calculatorIndex: Int { FileManager.default.fileExists(atPath: "/Applications/Safari.app") ? 1 : 0 }
+    var isStandIn: Bool { s.bundleID == "app.hotbar.spike.s2" }
+
+    /// The page the real app loaded: the fixture launch wrote next to the state log.
+    var page: [Fixture.App] { Fixture.read(URL(fileURLWithPath: s.out).appending(path: "library.json")) }
+
+    /// Calculator's cell: the stand-in's fixed grid puts it after Safari; the real app's fixture puts it in the second row.
+    var calculatorIndex: Int? {
+        if isStandIn { return FileManager.default.fileExists(atPath: "/Applications/Safari.app") ? 1 : 0 }
+        return page.firstIndex { $0.path == Fixture.calculator }
+    }
+
+    /// The centre of an icon's cell in CG points, from the logged Cocoa frame. The stand-in's 6 × 4 grid of 96 pt cells
+    /// starts at (24, 52) from the shelf's bottom-left corner. The real app's (HotbarCore's ShelfLayout) starts 32 pt in
+    /// from the left and 73 pt below the top, under the title, so it holds whatever rows the page needs.
+    func shelfIconPoint(_ index: Int, _ e: StateEvent) -> CGPoint {
+        let row = Double(index / 6), column = Double(index % 6)
+        let x = e.frame[0] + (isStandIn ? 24 : 32) + column * 96 + 48
+        let y = isStandIn ? e.frame[1] + 52 + (3 - row) * 96 + 48 : e.frame[1] + e.frame[3] - 73 - row * 96 - 48
+        return CGPoint(x: x, y: CGDisplayBounds(CGMainDisplayID()).height - y)
+    }
 
     func clickShelfIcon(_ index: Int, _ e: StateEvent?) throws {
+        guard let p = try shelfIcon(index, e, "click") else { return }
+        try click(p, on: .shelf)
+    }
+
+    /// Glides onto the icon and holds the button down there; releaseMouse lets go.
+    func pressShelfIcon(_ index: Int, _ e: StateEvent?) throws {
+        guard let p = try shelfIcon(index, e, "press") else { return }
+        try requireShelf(at: p)
+        try input.move(to: p)
+        try input.mouseDown(at: p)
+    }
+
+    func releaseMouse() throws { try input.mouseUp() }
+
+    /// Puts the pointer on the icon in one move, so it crosses no other icon on the way.
+    func hoverShelfIcon(_ index: Int, _ e: StateEvent?) throws {
+        guard let p = try shelfIcon(index, e, "hover") else { return }
+        try requireShelf(at: p)
+        try input.move(to: p, duration: 0)
+    }
+
+    private func shelfIcon(_ index: Int, _ e: StateEvent?, _ action: String) throws -> CGPoint? {
         guard let e else {
-            if dry { record("would-click-shelf-icon", ["index": index]); return }
+            if dry { record("would-\(action)-shelf-icon", ["index": index]); return nil }
             throw DriveError.setup("no shelf frame to find icon \(index) in")
         }
-        let row = index / 6, col = index % 6
-        let x = e.frame[0] + 24 + Double(col) * 96 + 48
-        let y = e.frame[1] + 52 + Double(3 - row) * 96 + 48
-        try click(CGPoint(x: x, y: CGDisplayBounds(CGMainDisplayID()).height - y), on: .shelf)
+        return shelfIconPoint(index, e)
+    }
+
+    private func requireShelf(at p: CGPoint) throws {
+        guard !dry else { return }
+        let w = World.topWindow(at: p)
+        guard w?.pid == targetPID else {
+            throw DriveError.refused("the pointer at \(point(p)) would land on \(w?.owner ?? "the desktop") (layer \(w?.layer ?? 0)), not shelf")
+        }
     }
 
     func text() -> String { World.text(pid: textPID) ?? "" }

@@ -252,6 +252,35 @@ final class Input {
         }
     }
 
+    /// Presses the button at p and holds it, for checks that run between mouse-down and mouse-up.
+    func mouseDown(at p: CGPoint) throws {
+        trace("mouse-down", ["at": point(p)])
+        do {
+            let down = mouse(.leftMouseDown, p)
+            down.setIntegerValueField(.mouseEventClickState, value: 1)
+            try post(down)
+            heldMouse = p
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
+    /// Releases the button mouseDown holds, where it went down.
+    func mouseUp() throws {
+        guard let p = heldMouse else { return }
+        trace("mouse-up", ["at": point(p)])
+        do {
+            let up = mouse(.leftMouseUp, p)
+            up.setIntegerValueField(.mouseEventClickState, value: 1)
+            try post(up)
+            heldMouse = nil
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
     /// Lets go of anything still held after an abort. Unchecked on purpose: a stuck key is worse.
     func releaseAll() {
         if let p = heldMouse { try? post(mouse(.leftMouseUp, p), checked: false) }

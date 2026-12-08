@@ -13,6 +13,8 @@ struct StateEvent: Decodable, Equatable {
     let onActiveSpace: Bool
     let screen: UInt32
     let frame: [Double]
+    /// The icon's bundle ID on press, label and launch lines.
+    let app: String?
 
     var cg: CGRect { World.cg(frame) }
 
@@ -20,6 +22,7 @@ struct StateEvent: Decodable, Equatable {
         var s = event
         if let trigger { s += " trigger=\(trigger)" }
         if let reason { s += " reason=\(reason)" }
+        if let app { s += " app=\(app)" }
         return s + " visible=\(panelVisible) key=\(panelKey) active=\(appActive) front=\(frontmost) onActiveSpace=\(onActiveSpace) screen=\(screen) frame=\(frame.map { Int($0) })"
     }
 }

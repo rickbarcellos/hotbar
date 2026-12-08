@@ -100,7 +100,8 @@ enum Lifecycle {
     static let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
 
     /// Starts TextEdit (the stand-in for the user's app, on a fresh untitled document) and the target with
-    /// HOTBAR_STATE_LOG set, records both pids, and waits until the target logs and has a Dock item.
+    /// HOTBAR_STATE_LOG set and HOTBAR_LIBRARY pointing at the fixture page, records both pids, and waits until the
+    /// target logs and has a Dock item.
     static func launch(app: URL, out: URL) throws -> Session {
         if let old = Store.load() {
             if World.alive(old.pid("target")) {
@@ -123,7 +124,9 @@ enum Lifecycle {
         let te = try open(textEdit, args: ["-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO", "-ApplePersistenceIgnoreState", "YES"], env: [:])
         s.started.append(Started(pid: te, bundleID: "com.apple.TextEdit", role: "textedit"))
         Store.save(s)
-        let target = try open(app, args: [], env: ["HOTBAR_STATE_LOG": stateLog.path])
+        let library = out.appending(path: "library.json")
+        try Fixture.write(to: library)
+        let target = try open(app, args: [], env: ["HOTBAR_STATE_LOG": stateLog.path, "HOTBAR_LIBRARY": library.path])
         s.started.append(Started(pid: target, bundleID: bundleID, role: "target"))
         Store.save(s)
         guard try waitUntil(10, { FileManager.default.fileExists(atPath: stateLog.path) }) else {

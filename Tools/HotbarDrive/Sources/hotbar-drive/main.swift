@@ -18,6 +18,8 @@ hotbar-drive: drive Hotbar (or a stand-in) on this Mac the way a user does, and 
   observe [--watch S]                 frontmost app, focus, the target's windows, Spaces, displays, Dock
   cases                               list the S2 cases
   screenshot PATH                     PATH_d1.png per display, only when screen capture is already granted (never prompts)
+  fixture PATH                        write the fixture page launch gives the app (HOTBAR_LIBRARY), e.g. for the bench
+  idle --pid N [--seconds S]          CPU time, wake-ups and footprint of a process over S seconds (default 300); posts nothing
 
 Input commands start a listen-only guard that aborts on any event this process did not post, wait for
 --idle S seconds of HIDIdleTime first (default 10; --immediate skips the wait), and accept --dry-run.
@@ -357,6 +359,16 @@ do {
         exit(try runCommand(options))
     case "cases":
         for c in cases { print("\(c.id)\t\(c.feature)\t\(c.title)") }
+    case "fixture":
+        guard let path = options.positional.first else { throw DriveError.usage("fixture PATH") }
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        try Fixture.write(to: url)
+        print(json(["file": url.path, "apps": Fixture.read(url).map(\.path)], pretty: true))
+    case "idle":
+        guard let pid = options.flags["pid"].flatMap(Int32.init) else { throw DriveError.usage("idle --pid N [--seconds S]") }
+        let report = try Idle.measure(pid: pid, seconds: options.double("seconds", 300))
+        print(json(report, pretty: true))
+        exit(report["ok"] as? Bool == true ? 0 : 1)
     case "screenshot":
         guard let path = options.positional.first else { throw DriveError.usage("screenshot PATH") }
         guard Shots.allowed else { throw DriveError.refused("screen capture is not granted to this process; nothing captured, nothing requested") }

@@ -31,8 +31,18 @@ private func indexed(_ r: Run) -> Bool {
     shell("/usr/bin/mdfind", ["-name", r.s.appURL.lastPathComponent]).out.contains(r.s.app)
 }
 
-private func noLaunchTiles(_ r: Run) -> String? {
-    r.s.bundleID == "app.hotbar.spike.s2" ? nil : "the M1 shelf shows placeholder tiles with no apps behind them; launching from the shelf arrives in M2"
+private let calculator = "com.apple.calculator"
+
+private func noCalculator(_ r: Run) -> String? {
+    r.calculatorIndex == nil ? "Calculator is not on this run's page; \(Fixture.calculator) is missing on this Mac" : nil
+}
+
+private func fewerThanTenIcons(_ r: Run) -> String? {
+    r.isStandIn ? "the stand-in shows no name labels" : r.page.count < 10 ? "the fixture page has \(r.page.count) apps on this Mac; H1 hovers cells 8 and 9" : nil
+}
+
+private func ms(_ from: UInt64, _ to: UInt64?) -> Double? {
+    to.map { (Double($0) - Double(from)) / 1e6 }
 }
 
 private func needsTwoDisplays(_ r: Run) -> String? {
@@ -195,15 +205,38 @@ let cases: [Case] = [
         r.expectFrontNow(textEdit, "TextEdit keeps focus")
         r.check("outside: keyboard focus in TextEdit", World.focusedPID() == r.textPID, "\(World.focused())")
     },
-    Case("A9", "launch", "Clicking an icon launches it on mouse-up", blocked: noLaunchTiles) { r in
-        try r.launching("com.apple.calculator") {
+    Case("A9", "launch", "An icon darkens on mouse-down and launches on mouse-up, also when its app is already running", blocked: noCalculator) { r in
+        let icon = r.calculatorIndex ?? 0
+        try r.launching(calculator) {
             let m = r.mark()
             try r.shortcut()
             let e = try r.expectShow("hotkey", since: m)
+            try pause(0.3)
             let m2 = r.mark()
-            try r.clickShelfIcon(r.calculatorIndex, e)
-            try r.expectHide("launch", since: m2)
-            try r.expectFront("com.apple.calculator", "Calculator comes to the front", timeout: 5)
+            try r.pressShelfIcon(icon, e)
+            let press = try r.next("press", since: m2)
+            r.check("app log: press on Calculator", r.dry ? nil : press?.app == calculator, press?.summary ?? "no press within 1.5 s; saw \(r.events(since: m2).map(\.summary))")
+            r.check("app log: nothing launches while the button is held", try r.none("launch", since: m2, for: 0.5))
+            r.observe("button held")
+            r.check("outside: the shelf stays open while the button is held", r.dry ? nil : r.shelfWindow(e) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+            let m3 = r.mark()
+            try r.releaseMouse()
+            let launch = try r.next("launch", since: m3)
+            r.check("app log: launch Calculator on mouse-up", r.dry ? nil : launch?.app == calculator, launch?.summary ?? "no launch within 1.5 s; saw \(r.events(since: m3).map(\.summary))")
+            let hide = try r.expectHide("launch", since: m3)
+            r.check("app log: the launch goes out before the shelf closes", r.dry ? nil : (launch?.tNs ?? .max) <= (hide?.tNs ?? 0),
+                    "launch at \(launch?.tNs ?? 0), hide at \(hide?.tNs ?? 0)")
+            try r.expectFront(calculator, "Calculator comes to the front", timeout: 5)
+            try pause(0.5)
+            try r.clickTextEdit(avoiding: nil)
+            try r.expectFront(textEdit, "TextEdit back in front, Calculator still running")
+            let m4 = r.mark()
+            try r.shortcut()
+            let e2 = try r.expectShow("hotkey", since: m4)
+            let m5 = r.mark()
+            try r.clickShelfIcon(icon, e2)
+            try r.expectHide("launch", since: m5)
+            try r.expectFront(calculator, "the running Calculator comes to the front", timeout: 3)
         }
     },
     Case("B1", "dock-click", "Reopen swallow: a Dock click while open closes and stays closed") { r in
@@ -407,19 +440,19 @@ let cases: [Case] = [
         try r.expectHide("esc", since: m2)
         try r.expectFront(textEdit, "closing hands focus back to the staged app")
     },
-    Case("F3", "stage-manager", "Stage Manager: launch from the shelf", env: Env(stageManager: true), blocked: noLaunchTiles) { r in
+    Case("F3", "stage-manager", "Stage Manager: launch from the shelf", env: Env(stageManager: true), blocked: noCalculator) { r in
         try r.requireStageManager()
-        try r.launching("com.apple.calculator") {
+        try r.launching(calculator) {
             let bounds = r.textEditBounds()
             let m = r.mark()
             try r.shortcut()
             let e = try r.expectShow("hotkey", since: m)
             let m2 = r.mark()
-            try r.clickShelfIcon(r.calculatorIndex, e)
+            try r.clickShelfIcon(r.calculatorIndex ?? 0, e)
             try r.expectHide("launch", since: m2)
-            try r.expectFront("com.apple.calculator", "Calculator comes to the front", timeout: 5)
+            try r.expectFront(calculator, "Calculator comes to the front", timeout: 5)
             try pause(1.0)
-            let calc = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.calculator").first?.processIdentifier ?? 0
+            let calc = NSRunningApplication.runningApplications(withBundleIdentifier: calculator).first?.processIdentifier ?? 0
             r.note("Stage Manager after the launch: TextEdit window \(bounds.map(rect) ?? []) -> \(r.textEditBounds().map(rect) ?? []), Calculator windows \(World.windows(pid: calc).filter { $0.layer == 0 }.map { rect($0.bounds) }).")
         }
     },
@@ -486,4 +519,32 @@ let cases: [Case] = [
     Case("G5", "displays", "Display change while running", blocked: { _ in
         "needs a display unplugged or rearranged mid-run; unplugging is physical and rearranging changes a setting outside the run's snapshot"
     }) { _ in },
+    Case("H1", "icons", "Resting on an icon shows its name after about half a second, then at once on the next icon", blocked: fewerThanTenIcons) { r in
+        let page = r.page
+        func name(_ i: Int) -> String { URL(fileURLWithPath: page[i].path).deletingPathExtension().lastPathComponent }
+        let m = r.mark()
+        try r.shortcut()
+        let e = try r.expectShow("hotkey", since: m)
+        try pause(0.3)
+        let m2 = r.mark()
+        try r.hoverShelfIcon(8, e)
+        let arrived = nowNs()
+        r.check("app log: no name label in the first 300 ms", try r.none("label", since: m2, for: 0.3))
+        let first = try r.next("label", since: m2, timeout: 1.5)
+        let wait = ms(arrived, first?.tNs)
+        r.check("app log: \(name(8))'s label after about 500 ms", r.dry ? nil : first?.app == page[8].bundleID && (400...1000).contains(wait ?? 0),
+                "after \(wait.map { String(format: "%.0f ms", $0) } ?? "never"): \(first?.summary ?? "no label")")
+        r.observe("name label")
+        let m3 = r.mark()
+        try r.hoverShelfIcon(9, e)
+        let moved = nowNs()
+        let second = try r.next("label", since: m3, timeout: 1.0)
+        let lag = ms(moved, second?.tNs)
+        r.check("app log: \(name(9))'s label at once", r.dry ? nil : second?.app == page[9].bundleID && (lag ?? .infinity) < 250,
+                "after \(lag.map { String(format: "%.0f ms", $0) } ?? "never"): \(second?.summary ?? "no label")")
+        r.observe("next name label")
+        let m4 = r.mark()
+        try r.esc()
+        try r.expectHide("esc", since: m4)
+    },
 ]
