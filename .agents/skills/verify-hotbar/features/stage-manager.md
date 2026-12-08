@@ -26,4 +26,4 @@ Preconditions:
 
 - Writing `GloballyEnabled` directly changes nothing live. Only the Control Center toggle turns Stage Manager on or off.
 - "The stage doesn't change" is proven by the staged window's frame and the Space map. On the CI runner the screenshots show it too.
-- F2 fails, a product bug. The Dock click activates Hotbar, and Stage Manager starts a new stage: TextEdit's window moves into the strip at the left edge (in run 48142809270, 586 × 488 at (79, 56) became 63 × 97 at (16, 350)). Esc hands focus back to TextEdit. F1 passes because the shortcut doesn't activate the app.
+- F2 depends on Hotbar's anchor windows. A Dock click activates Hotbar, and when the newly active app has no window on the current stage, Stage Manager starts a new stage and moves TextEdit's window into the strip (in run 48142809270, 586 × 488 at (79, 56) became 63 × 97 at (16, 350)). `ShelfController.placeAnchors()` keeps one invisible, click-through 1-pt window per display on every Space, so F2 passes from 3b3570e on (run 48154429949). If F2 fails again, check that the anchors are on screen first. F1 never activates the app, so it passes either way.
