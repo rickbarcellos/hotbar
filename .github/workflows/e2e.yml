@@ -14,6 +14,14 @@ on:
         description: Save a screenshot at every observation (only if screen capture works on the runner).
         type: boolean
         default: true
+      bench:
+        description: After the cases, run the open bench and the hidden-idle check on a Release build (a VM proxy, not hardware numbers).
+        type: boolean
+        default: false
+      idle_seconds:
+        description: Length of the hidden-idle window when bench is on.
+        type: number
+        default: 300
 
 permissions:
   contents: read
@@ -26,13 +34,14 @@ jobs:
   e2e:
     name: Drive Hotbar (hosted macOS VM)
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       APP: build/DerivedData/Build/Products/Debug/Hotbar.app
       HD: .agents/skills/verify-hotbar/scripts/hd
       CASES: ${{ inputs.cases }}
       SCREENSHOTS: ${{ inputs.screenshots }}
+      IDLE_SECONDS: ${{ inputs.idle_seconds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,6 +115,38 @@ jobs:
         run: |
           $HD screenshot "$EVIDENCE/screens/999_before_cleanup" || true
           $HD cleanup
+
+      - name: Bench and hidden idle (Release, VM proxy)
+        if: ${{ !cancelled() && inputs.bench }}
+        timeout-minutes: 20
+        run: |
+          bench="$EVIDENCE/bench"
+          release="$PWD/build/bench/DerivedData/Build/Products/Release/Hotbar.app"
+          binary="$release/Contents/MacOS/Hotbar"
+          mkdir -p "$bench"
+          xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Release -derivedDataPath build/bench/DerivedData -quiet build
+          $HD fixture "$bench/library.json" > /dev/null
+          open -g -n --env HOTBAR_BENCH="$bench/open.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$release"
+          for _ in $(seq 1 120); do pgrep -f "$binary" > /dev/null || break; sleep 1; done
+          pkill -f "$binary" || true
+          python3 Tools/Bench/analyze.py "$bench/open.csv" > "$bench/open.txt" 2>&1 || echo "::warning::the open bench missed a check on the VM; see open.txt"
+          open -g -n --env HOTBAR_LIBRARY="$bench/library.json" "$release"
+          sleep 5
+          $HD key ctrl+opt+cmd+h --immediate > /dev/null
+          sleep 1
+          $HD key ctrl+opt+cmd+h --immediate > /dev/null
+          sleep 5
+          pid=$(pgrep -f "$binary" | head -1)
+          $HD idle --pid "$pid" --seconds "$IDLE_SECONDS" > "$bench/idle.json" || echo "::warning::hidden idle missed its limit on the VM; see idle.json"
+          kill "$pid" || true
+          {
+            echo "## Bench (Release on the hosted VM: a proxy, not hardware numbers)"
+            echo '```'
+            cat "$bench/open.txt"
+            echo
+            cat "$bench/idle.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload evidence
         if: always()
