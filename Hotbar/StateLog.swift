@@ -5,7 +5,7 @@ import HotbarCore
 /// The app and the E2E driver share this format. Readers ignore unknown fields; never remove one.
 final class StateLog {
     enum Event: String, Encodable {
-        case trigger, show, hide
+        case trigger, show, hide, press, launch, label
         case becameKey = "became_key"
         case resignedKey = "resigned_key"
         case appActivated = "app_activated"
@@ -25,9 +25,10 @@ final class StateLog {
         let onActiveSpace: Bool
         let screen: CGDirectDisplayID
         let frame: [Double]
+        let app: String?
 
         enum CodingKeys: String, CodingKey {
-            case tNs = "t_ns", event, trigger, reason
+            case tNs = "t_ns", event, trigger, reason, app
             case panelVisible = "panel_visible", panelKey = "panel_key", appActive = "app_active"
             case frontmost, onActiveSpace = "on_active_space", screen, frame
         }
@@ -62,14 +63,14 @@ final class StateLog {
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification, as: .spaceChanged)
     }
 
-    func record(_ event: Event, trigger: Trigger? = nil, reason: String? = nil) {
+    func record(_ event: Event, trigger: Trigger? = nil, reason: String? = nil, app: String? = nil) {
         let frame = panel.frame
         let line = Line(
             tNs: MachTime.continuousNs(), event: event, trigger: trigger?.rawValue, reason: reason,
             panelVisible: panel.isVisible, panelKey: panel.isKeyWindow, appActive: NSApp.isActive,
             frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
             onActiveSpace: panel.isOnActiveSpace, screen: panel.screen?.displayID ?? 0,
-            frame: [frame.minX, frame.minY, frame.width, frame.height])
+            frame: [frame.minX, frame.minY, frame.width, frame.height], app: app)
         guard var data = try? encoder.encode(line) else { return }
         data.append(0x0A)
         try? file.write(contentsOf: data)

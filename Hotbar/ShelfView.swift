@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import HotbarCore
 import QuartzCore
 
 /// Implicit actions are off; only animations added by name may run.
@@ -16,32 +17,51 @@ nonisolated final class NoActionTextLayer: CATextLayer {
     override func action(forKey event: String) -> (any CAAction)? { nil }
 }
 
+/// One page of icons under its title (Paper "1 Shelf"), with the pointer states of Paper "11 States".
 final class ShelfView: NSView {
-    static let size = NSSize(width: 624, height: 488)
-    private static let cell: CGFloat = 96
-    private static let tile: CGFloat = 72
-    private static let columns = 6
-    private static let rows = 4
+    enum PointerEvent {
+        case press(Int)
+        case label(Int)
+        case launch(Int)
+    }
+
     private static let radius: CGFloat = 24
     private static let opacity: CGFloat = 0.6
     private static let nearBlack = NSColor(srgbRed: 0.055, green: 0.055, blue: 0.063, alpha: 1)
-    private static var pitch: CGFloat { cell * CGFloat(rows) }
+    private static let titleFont = NSFont.systemFont(ofSize: 17, weight: .semibold)
+    private static let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+    private static let labelHeight: CGFloat = 24
+    private static let labelPadding: CGFloat = 10
+    private static let labelMaxWidth: CGFloat = 240
+    /// From the top of a 64 pt icon image to the top of the app's tile drawn inside it.
+    private static let iconInset: CGFloat = 6
+    /// From the top of the app's tile to the bottom of its name label.
+    private static let labelGap: CGFloat = 17
 
+    let layout: ShelfLayout
     var onEscape: (() -> Void)?
+    var onPointer: ((PointerEvent) -> Void)?
 
     private let stage = NSView()
     private let strip = NoActionLayer()
-    private let pages = 1
+    private let label = NoActionLayer()
+    private let labelText = NoActionTextLayer()
+    private var tiles: [NoActionLayer] = []
+    private var icons: [ShelfIcon?] = []
+    private var pointer = GridPointer()
+    private var labelTimer: Timer?
 
-    init(title: String) {
-        super.init(frame: NSRect(origin: .zero, size: Self.size))
+    init(page: Page, layout: ShelfLayout) {
+        self.layout = layout
+        super.init(frame: NSRect(origin: .zero, size: layout.size))
         wantsLayer = true
         addSubview(makeBackdrop())
         stage.frame = bounds
         stage.layer = NoActionLayer()
         stage.wantsLayer = true
         addSubview(stage)
-        buildStage(title: title)
+        buildStage(page: page)
+        addTrackingArea(NSTrackingArea(rect: layout.grid, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -49,13 +69,122 @@ final class ShelfView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Every click lands here, not on the backdrop or the stage.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
     override func keyDown(with event: NSEvent) {
         if event.keyCode == UInt16(kVK_Escape) { onEscape?() }
     }
 
     func setPage(_ page: Int) {
-        strip.position = CGPoint(x: 0, y: -Self.pitch * CGFloat(pages - 1 - page))
+        strip.position = CGPoint(x: 0, y: -layout.grid.height * CGFloat(page))
     }
+
+    /// Swaps the placeholders for real icons in place.
+    func setIcons(_ icons: [ShelfIcon?], scale: CGFloat) {
+        self.icons = icons
+        for (index, tile) in tiles.enumerated() {
+            guard let icon = icon(index) else { continue }
+            tile.contentsScale = scale
+            tile.contents = index == pointer.darkened ? icon.pressed : icon.plain
+        }
+        showLabel(pointer.named)
+    }
+
+    /// Back to rest for the next open: nothing pressed, no label.
+    func reset() {
+        update { $0 = GridPointer() }
+    }
+
+    // MARK: Pointer
+
+    override func mouseDown(with event: NSEvent) {
+        let icon = icon(at: event)
+        update { $0.down(on: icon) }
+        if let icon { onPointer?(.press(icon)) }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let icon = icon(at: event)
+        update { $0.drag(to: icon) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let icon = icon(at: event)
+        var launch: Int?
+        update { launch = $0.up(on: icon) }
+        if let launch { onPointer?(.launch(launch)) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let icon = icon(at: event)
+        update { $0.move(to: icon) }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        mouseMoved(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        update { $0.leave() }
+    }
+
+    private func icon(at event: NSEvent) -> Int? {
+        layout.index(at: convert(event.locationInWindow, from: nil)).flatMap { $0 < tiles.count ? $0 : nil }
+    }
+
+    private func icon(_ index: Int) -> ShelfIcon? {
+        index < icons.count ? icons[index] : nil
+    }
+
+    /// Applies one pointer change: the darkened tile, the label's timer, and the label.
+    private func update(_ change: (inout GridPointer) -> Void) {
+        let old = pointer
+        change(&pointer)
+        if old.darkened != pointer.darkened {
+            if let index = old.darkened, let icon = icon(index) { tiles[index].contents = icon.plain }
+            if let index = pointer.darkened, let icon = icon(index) { tiles[index].contents = icon.pressed }
+        }
+        if old.label != pointer.label {
+            labelTimer?.invalidate()
+            labelTimer = nil
+            if case let .due(index) = pointer.label { scheduleLabel(index) }
+        }
+        if old.named != pointer.named {
+            showLabel(pointer.named)
+            if let index = pointer.named { onPointer?(.label(index)) }
+        }
+    }
+
+    private func scheduleLabel(_ index: Int) {
+        let timer = Timer(timeInterval: GridPointer.labelDelay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update { $0.labelDelayPassed(on: index) } }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        labelTimer = timer
+    }
+
+    /// A Dock-style name label centred above the icon, kept inside the shelf.
+    private func showLabel(_ index: Int?) {
+        guard let index, let name = icon(index)?.name else {
+            label.isHidden = true
+            return
+        }
+        let text = ceil((name as NSString).size(withAttributes: [.font: Self.labelFont]).width)
+        let width = min(text + 2 * Self.labelPadding, Self.labelMaxWidth)
+        let icon = layout.icon(index)
+        let x = min(max(icon.midX - width / 2, 8), bounds.width - 8 - width)
+        label.frame = CGRect(x: x.rounded(), y: icon.maxY - Self.iconInset + Self.labelGap, width: width, height: Self.labelHeight)
+        let line = ceil(Self.labelFont.ascender - Self.labelFont.descender)
+        labelText.frame = CGRect(x: Self.labelPadding, y: ((Self.labelHeight - line) / 2).rounded(), width: width - 2 * Self.labelPadding, height: line)
+        labelText.contentsScale = window?.backingScaleFactor ?? 2
+        labelText.string = name
+        label.isHidden = false
+    }
+
+    // MARK: Build
 
     private func makeBackdrop() -> NSView {
         let blur = NSVisualEffectView(frame: bounds)
@@ -68,7 +197,7 @@ final class ShelfView: NSView {
         return blur
     }
 
-    private func buildStage(title text: String) {
+    private func buildStage(page: Page) {
         guard let s = stage.layer else { return }
         let b = bounds
 
@@ -79,46 +208,43 @@ final class ShelfView: NSView {
         tint.backgroundColor = Self.nearBlack.withAlphaComponent(Self.opacity).cgColor
         s.addSublayer(tint)
 
+        let font = Self.titleFont
+        let line = ceil(font.ascender - font.descender)
+        let top = ShelfLayout.header / 2 - (font.ascender - font.capHeight / 2)
         let title = NoActionTextLayer()
-        title.frame = CGRect(x: 28, y: b.height - 40, width: 300, height: 20)
-        title.string = text
-        title.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
-        title.fontSize = 15
+        title.frame = CGRect(x: ShelfLayout.gridLeft + (ShelfLayout.cell - ShelfLayout.icon) / 2, y: (b.height - top - line).rounded(),
+                             width: b.width / 2, height: line)
+        title.string = page.title
+        title.font = font
+        title.fontSize = font.pointSize
         title.foregroundColor = NSColor(white: 1, alpha: 0.85).cgColor
+        title.truncationMode = .end
         title.contentsScale = 2
         s.addSublayer(title)
 
+        let inset = title.frame.minX
+        let separator = NoActionLayer()
+        separator.frame = CGRect(x: inset, y: b.height - ShelfLayout.header, width: b.width - 2 * inset, height: 1)
+        separator.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
+        s.addSublayer(separator)
+
         let viewport = NoActionLayer()
-        viewport.frame = CGRect(x: 24, y: 52, width: Self.cell * CGFloat(Self.columns), height: Self.pitch)
+        viewport.frame = layout.grid
         viewport.masksToBounds = true
         s.addSublayer(viewport)
         strip.anchorPoint = .zero
-        strip.bounds = CGRect(x: 0, y: 0, width: viewport.bounds.width, height: Self.pitch * CGFloat(pages))
+        strip.bounds = CGRect(origin: .zero, size: layout.grid.size)
         setPage(0)
         viewport.addSublayer(strip)
 
-        let inset = (Self.cell - Self.tile) / 2
-        for page in 0..<pages {
-            for index in 0..<(Self.columns * Self.rows) {
-                let row = index / Self.columns, column = index % Self.columns
-                let tile = NoActionLayer()
-                tile.frame = CGRect(
-                    x: CGFloat(column) * Self.cell + inset,
-                    y: CGFloat(pages - 1 - page) * Self.pitch + CGFloat(Self.rows - 1 - row) * Self.cell + inset,
-                    width: Self.tile, height: Self.tile)
-                tile.cornerRadius = 16
-                tile.cornerCurve = .continuous
-                tile.backgroundColor = NSColor(white: 1, alpha: 0.08).cgColor
-                strip.addSublayer(tile)
-            }
-        }
-
-        for index in 0..<pages {
-            let dot = NoActionLayer()
-            dot.frame = CGRect(x: b.midX - CGFloat(pages) * 7 + CGFloat(index) * 14 + 4, y: 22, width: 6, height: 6)
-            dot.cornerRadius = 3
-            dot.backgroundColor = NSColor(white: 1, alpha: index == 0 ? 0.9 : 0.3).cgColor
-            s.addSublayer(dot)
+        let placeholder = Self.placeholderImage()
+        tiles = page.items.indices.map { index in
+            let tile = NoActionLayer()
+            tile.frame = layout.icon(index).offsetBy(dx: -layout.grid.minX, dy: -layout.grid.minY)
+            tile.contents = placeholder
+            tile.contentsScale = 2
+            strip.addSublayer(tile)
+            return tile
         }
 
         let border = NoActionLayer()
@@ -128,6 +254,35 @@ final class ShelfView: NSView {
         border.borderWidth = 0.5
         border.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
         s.addSublayer(border)
+
+        label.cornerRadius = 7
+        label.cornerCurve = .continuous
+        label.backgroundColor = NSColor(white: 0.17, alpha: 0.96).cgColor
+        label.borderWidth = 0.5
+        label.borderColor = NSColor(white: 1, alpha: 0.12).cgColor
+        label.isHidden = true
+        labelText.font = Self.labelFont
+        labelText.fontSize = Self.labelFont.pointSize
+        labelText.foregroundColor = NSColor.white.cgColor
+        labelText.alignmentMode = .center
+        labelText.truncationMode = .end
+        label.addSublayer(labelText)
+        s.addSublayer(label)
+    }
+
+    /// The tile an icon will fill, faint, shown until the icons are rasterized.
+    private static func placeholderImage() -> CGImage? {
+        let scale: CGFloat = 2
+        let side = Int(ShelfLayout.icon * scale)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let body = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: iconInset * scale, dy: iconInset * scale)
+        context.setFillColor(CGColor(gray: 1, alpha: 0.08))
+        context.addPath(CGPath(roundedRect: body, cornerWidth: body.width * 0.225, cornerHeight: body.width * 0.225, transform: nil))
+        context.fillPath()
+        return context.makeImage()
     }
 
     private static func maskImage() -> NSImage? {

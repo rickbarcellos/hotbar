@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bench: OpenBench?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let shelf = ShelfController(page: Page(title: "Everyday"))
+        let shelf = ShelfController(library: LibraryFile.load())
         self.shelf = shelf
         hotKeys = HotKeyCenter(shortcut: .defaultToggle) { [weak shelf] in shelf?.trigger(.hotkey) }
         bench = OpenBench(shelf: shelf)

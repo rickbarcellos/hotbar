@@ -2,14 +2,17 @@ import AppKit
 import HotbarCore
 import os
 
-/// Owns the shelf's panel and `ShelfState`. Triggers and dismissals come in here; the state decides, this applies it.
+/// Owns the shelf's panel and `ShelfState`. Triggers, dismissals and launches come in here; the state decides, this applies it.
 final class ShelfController {
+    nonisolated private static let log = Logger(subsystem: "app.hotbar.Hotbar", category: "launch")
+
     let panel: ShelfPanel
     private(set) var state = ShelfState.hidden(lastDismissal: nil)
     var placement = Placement.dock(.centre)
 
     private let view: ShelfView
     private let page: Page
+    private var iconScale: CGFloat = 0
     private let signposter = OSSignposter(subsystem: "app.hotbar.Hotbar", category: "open")
     private let stateLog: StateLog?
     private var dockPreferences = DockPreferences.read()
@@ -21,12 +24,15 @@ final class ShelfController {
     private var screenObserver: (any NSObjectProtocol)?
     private var anchors: [NSWindow] = []
 
-    init(page: Page) {
-        self.page = page
-        view = ShelfView(title: page.title)
+    /// Shows the library's first page. Pages and flips arrive in M3.
+    init(library: Library) {
+        page = library.pages[0]
+        view = ShelfView(page: page, layout: ShelfLayout(fullestPage: library.pages.map(\.items.count).max() ?? 0))
         panel = ShelfPanel(contentView: view)
         stateLog = StateLog.open(panel: panel)
         view.onEscape = { [weak self] in self?.dismiss(.esc) }
+        view.onPointer = { [weak self] in self?.pointer($0) }
+        prepareIcons()
         installCommitObserver()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -97,6 +103,7 @@ final class ShelfController {
             outsideClickMonitor = nil
         }
         panel.orderOut(nil)
+        view.reset()
         stateLog?.record(.hide, reason: reason.rawValue)
         hideAppIfNoOtherWindows()
     }
@@ -133,7 +140,7 @@ final class ShelfController {
         guard let screen = Self.screen(containing: pointer) else { return }
         let display = screen.displayID
         if savingDockAnchor { dockAnchors[display] = pointer }
-        let frame = band(on: screen).shelfFrame(size: ShelfView.size, placement: placement, dockAnchor: dockAnchors[display], freeOrigin: nil)
+        let frame = band(on: screen).shelfFrame(size: view.layout.size, placement: placement, dockAnchor: dockAnchors[display], freeOrigin: nil)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
     }
 
@@ -144,6 +151,7 @@ final class ShelfController {
     private func screensChanged() {
         dockPreferences = .read()
         placeAnchors()
+        prepareIcons()
         if state.isShown { place(savingDockAnchor: false) }
     }
 
@@ -151,7 +159,44 @@ final class ShelfController {
         NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
     }
 
-    // MARK: Launch
+    // MARK: Icons and launching
+
+    private func pointer(_ event: ShelfView.PointerEvent) {
+        switch event {
+        case let .press(index): stateLog?.record(.press, app: page.items[index].bundleID)
+        case let .label(index): stateLog?.record(.label, app: page.items[index].bundleID)
+        case let .launch(index): launch(page.items[index])
+        }
+    }
+
+    /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
+    /// The app opens from its saved path, never another copy that shares its bundle ID.
+    private func launch(_ app: AppRef) {
+        let interval = signposter.beginInterval("launch", id: signposter.makeSignpostID())
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSApp.yieldActivation(toApplicationWithBundleIdentifier: app.bundleID)
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: configuration) { _, error in
+            if let error { Self.log.error("Opening \(app.path) failed: \(error.localizedDescription)") }
+        }
+        signposter.endInterval("launch", interval)
+        stateLog?.record(.launch, app: app.bundleID)
+        dismiss(.launch)
+    }
+
+    /// Rasterizes the page's icons off the main actor at the sharpest screen's scale. Until they land, and if a shortcut
+    /// opens the shelf first, the tiles show placeholders that the icons replace in place.
+    private func prepareIcons() {
+        let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+        guard scale != iconScale else { return }
+        iconScale = scale
+        let apps = page.items
+        Task { [weak self] in
+            let icons = await ShelfIcon.render(apps, scale: scale)
+            guard let self, scale == iconScale else { return }
+            view.setIcons(icons, scale: scale)
+        }
+    }
 
     /// Orders the panel in off-screen once so the first real open finds the window server, material and text caches warm.
     private func warm() {
