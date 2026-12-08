@@ -105,7 +105,7 @@ final class ShelfController {
         panel.orderOut(nil)
         view.reset()
         stateLog?.record(.hide, reason: reason.rawValue)
-        hideAppIfNoOtherWindows()
+        if reason != .launch { hideAppIfNoOtherWindows() }
     }
 
     private func outsideClick(_ event: NSEvent) {
@@ -127,7 +127,8 @@ final class ShelfController {
         }
     }
 
-    /// A Dock click activated Hotbar; closing hands focus back unless another Hotbar window is open.
+    /// A Dock click activated Hotbar; closing hands focus back unless another Hotbar window is open. After a launch the
+    /// launched app takes focus instead, so this runs only if the launch fails.
     private func hideAppIfNoOtherWindows() {
         let otherWindowOpen = NSApp.windows.contains { $0 !== panel && !anchors.contains($0) && $0.isVisible }
         if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
@@ -176,8 +177,10 @@ final class ShelfController {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSApp.yieldActivation(toApplicationWithBundleIdentifier: app.bundleID)
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: configuration) { _, error in
-            if let error { Self.log.error("Opening \(app.path) failed: \(error.localizedDescription)") }
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: configuration) { [weak self] _, error in
+            guard let error else { return }
+            Self.log.error("Opening \(app.path) failed: \(error.localizedDescription)")
+            Task { @MainActor in self?.hideAppIfNoOtherWindows() }
         }
         signposter.endInterval("launch", interval)
         stateLog?.record(.launch, app: app.bundleID)

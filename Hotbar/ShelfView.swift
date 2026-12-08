@@ -152,9 +152,8 @@ final class ShelfView: NSView {
             labelTimer = nil
             if case let .due(index) = pointer.label { scheduleLabel(index) }
         }
-        if old.named != pointer.named {
-            showLabel(pointer.named)
-            if let index = pointer.named { onPointer?(.label(index)) }
+        if old.named != pointer.named, showLabel(pointer.named), let index = pointer.named {
+            onPointer?(.label(index))
         }
     }
 
@@ -166,11 +165,12 @@ final class ShelfView: NSView {
         labelTimer = timer
     }
 
-    /// A Dock-style name label centred above the icon, kept inside the shelf.
-    private func showLabel(_ index: Int?) {
+    /// A Dock-style name label centred above the icon, kept inside the shelf. Returns whether it shows.
+    @discardableResult
+    private func showLabel(_ index: Int?) -> Bool {
         guard let index, let name = icon(index)?.name else {
             label.isHidden = true
-            return
+            return false
         }
         let text = ceil((name as NSString).size(withAttributes: [.font: Self.labelFont]).width)
         let width = min(text + 2 * Self.labelPadding, Self.labelMaxWidth)
@@ -182,6 +182,7 @@ final class ShelfView: NSView {
         labelText.contentsScale = window?.backingScaleFactor ?? 2
         labelText.string = name
         label.isHidden = false
+        return true
     }
 
     // MARK: Build

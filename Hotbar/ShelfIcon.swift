@@ -14,8 +14,10 @@ nonisolated struct ShelfIcon: Sendable {
         return apps.map { render($0, pixels: pixels) }
     }
 
+    /// Follows a symlink first (macOS 27's /Applications/Safari.app is one), so the icon carries no alias arrow.
     private static func render(_ app: AppRef, pixels: Int) -> ShelfIcon? {
-        let image = NSWorkspace.shared.icon(forFile: app.path)
+        let path = URL(fileURLWithPath: app.path).resolvingSymlinksInPath().path
+        let image = NSWorkspace.shared.icon(forFile: path)
         guard let plain = draw(pixels: pixels, { context, rect in
                   NSGraphicsContext.saveGraphicsState()
                   NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
@@ -29,7 +31,8 @@ nonisolated struct ShelfIcon: Sendable {
                   context.fill(rect)
               })
         else { return nil }
-        return ShelfIcon(name: FileManager.default.displayName(atPath: app.path), plain: plain, pressed: pressed)
+        let name = FileManager.default.displayName(atPath: path)
+        return ShelfIcon(name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name, plain: plain, pressed: pressed)
     }
 
     private static func draw(pixels: Int, _ body: (CGContext, CGRect) -> Void) -> CGImage? {
