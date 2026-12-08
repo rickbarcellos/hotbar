@@ -19,6 +19,7 @@ final class ShelfController {
     private var finishShowPending = false
     private var commitObserver: CFRunLoopObserver?
     private var screenObserver: (any NSObjectProtocol)?
+    private var anchors: [NSWindow] = []
 
     init(page: Page) {
         self.page = page
@@ -33,6 +34,7 @@ final class ShelfController {
             MainActor.assumeIsolated { self?.screensChanged() }
         }
         warm()
+        placeAnchors()
     }
 
     // MARK: Triggers
@@ -120,7 +122,7 @@ final class ShelfController {
 
     /// A Dock click activated Hotbar; closing hands focus back unless another Hotbar window is open.
     private func hideAppIfNoOtherWindows() {
-        let otherWindowOpen = NSApp.windows.contains { $0 !== panel && $0.isVisible }
+        let otherWindowOpen = NSApp.windows.contains { $0 !== panel && !anchors.contains($0) && $0.isVisible }
         if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
     }
 
@@ -141,6 +143,7 @@ final class ShelfController {
 
     private func screensChanged() {
         dockPreferences = .read()
+        placeAnchors()
         if state.isShown { place(savingDockAnchor: false) }
     }
 
@@ -159,6 +162,23 @@ final class ShelfController {
                 guard let self, !self.state.isShown else { return }
                 self.panel.orderOut(nil)
             }
+        }
+    }
+
+    /// A Dock click activates Hotbar, and Stage Manager moves the current stage into the strip when the active app
+    /// has no window on it. One invisible, click-through window per display keeps Hotbar on every stage.
+    private func placeAnchors() {
+        anchors.forEach { $0.orderOut(nil) }
+        anchors = NSScreen.screens.map { screen in
+            let anchor = NSWindow(contentRect: NSRect(origin: screen.frame.origin, size: NSSize(width: 1, height: 1)), styleMask: .borderless, backing: .buffered, defer: false)
+            anchor.isOpaque = false
+            anchor.backgroundColor = .clear
+            anchor.ignoresMouseEvents = true
+            anchor.canHide = false
+            anchor.level = panel.level
+            anchor.collectionBehavior = panel.collectionBehavior
+            anchor.orderFrontRegardless()
+            return anchor
         }
     }
 
