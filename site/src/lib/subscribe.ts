@@ -1,7 +1,7 @@
 import { BodyError, RateLimiter, isEmail, json, readBody } from './http';
 import { sendEmail, subscribeContact, unsubscribeContact } from './resend';
 import { confirmEmail, downloadLinkEmail, onTheListEmail } from './emails';
-import { signToken, verifyToken, type Token } from './token';
+import { signToken, verifyToken } from './token';
 import { SITE_URL } from '../config';
 
 export type ListEnv = { RESEND_API_KEY?: string; RESEND_SEGMENT_ID?: string; CONFIRM_SECRET?: string };
@@ -57,7 +57,7 @@ export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000), now
 }
 
 function tokenHandler(
-  purpose: Token['purpose'],
+  purpose: 'confirm' | 'unsubscribe',
   needs: (keyof ListEnv)[],
   limiter: RateLimiter,
   now: () => number,
