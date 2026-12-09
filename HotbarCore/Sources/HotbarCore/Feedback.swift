@@ -23,7 +23,7 @@ public struct FeedbackForm: Hashable, Sendable {
         case idea, bug
     }
 
-    /// The endpoint's own limit.
+    /// The endpoint's own limit, in UTF-16 code units as JavaScript counts a string's length.
     public static let maxMessage = 5000
 
     public var kind: Kind
@@ -45,7 +45,7 @@ public struct FeedbackForm: Hashable, Sendable {
     public var emailIsValid: Bool {
         let email = trimmedEmail
         guard !email.isEmpty else { return true }
-        guard email.count <= 254, !email.contains(where: \.isWhitespace) else { return false }
+        guard email.utf16.count <= 254, !email.contains(where: \.isWhitespace) else { return false }
         let parts = email.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2, !parts[0].isEmpty else { return false }
         let domain = parts[1].split(separator: ".", omittingEmptySubsequences: false)
@@ -53,7 +53,7 @@ public struct FeedbackForm: Hashable, Sendable {
     }
 
     public var canSend: Bool {
-        !trimmedMessage.isEmpty && trimmedMessage.count <= Self.maxMessage && emailIsValid
+        !trimmedMessage.isEmpty && trimmedMessage.utf16.count <= Self.maxMessage && emailIsValid
     }
 
     /// The request body, or nil when the form can't be sent.

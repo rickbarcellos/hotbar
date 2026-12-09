@@ -8,8 +8,14 @@ public struct UseDay: Hashable, Comparable, Codable, Sendable {
         self.ordinal = ordinal
     }
 
+    /// The date's day in the calendar's time zone. `ordinality(of:in:for:)` counts days in GMT whatever the calendar's
+    /// zone, so this asks it about noon GMT on the same calendar date.
     public init(_ date: Date, calendar: Calendar = .current) {
-        ordinal = calendar.ordinality(of: .day, in: .era, for: date) ?? 0
+        var noon = calendar.dateComponents([.era, .year, .month, .day], from: date)
+        noon.hour = 12
+        var gmt = calendar
+        gmt.timeZone = .gmt
+        ordinal = gmt.date(from: noon).flatMap { gmt.ordinality(of: .day, in: .era, for: $0) } ?? 0
     }
 
     public static func < (a: UseDay, b: UseDay) -> Bool { a.ordinal < b.ordinal }

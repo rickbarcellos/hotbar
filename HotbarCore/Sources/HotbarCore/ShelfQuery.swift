@@ -229,8 +229,9 @@ public enum AppCategory {
     }
 }
 
-/// Keyboard focus on a grid of `count` cells, `columns` wide (Paper 14e). The first arrow lands on the first cell; moves
-/// stop at the edges, and down from a row above a short last row lands on the last cell.
+/// Keyboard focus on a grid of `count` cells, `columns` wide (Paper 14e). The first arrow, or one from a cell off the
+/// grid, lands on the first cell; moves stop at the edges, and down from a row above a short last row lands on the last
+/// cell.
 public enum GridFocus {
     public enum Arrow: Hashable, Sendable {
         case left, right, up, down
@@ -238,7 +239,7 @@ public enum GridFocus {
 
     public static func move(_ from: Int?, _ arrow: Arrow, count: Int, columns: Int = ShelfLayout.columns) -> Int? {
         guard count > 0 else { return nil }
-        guard let from, from < count else { return 0 }
+        guard let from, (0..<count).contains(from) else { return 0 }
         switch arrow {
         case .left: return max(from - 1, 0)
         case .right: return min(from + 1, count - 1)
