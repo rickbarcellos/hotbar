@@ -568,7 +568,7 @@ private let dockBandPressCase = Case("B7", "dock-click", "A middle-button press 
     try r.close()
 }
 
-let cases: [Case] = [
+private let checklistCases: [Case] = [
     Case("A1", "shortcut", "Shortcut opens with no focus theft") { r in
         let spaces = Spaces.current()
         let m = r.mark()
@@ -1448,3 +1448,5 @@ let cases: [Case] = [
         }
     },
 ]
+
+let cases = checklistCases + m5Cases
