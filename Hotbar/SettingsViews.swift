@@ -486,6 +486,7 @@ struct ShortcutsTab: View {
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
+                .help("Press 1–9 to launch the first nine apps on the open shelf.")
             }
         }
     }
