@@ -15,6 +15,9 @@ hotbar-drive: drive Hotbar (or a stand-in) on this Mac the way a user does, and 
   type TEXT
   click X Y [--double]                CG global points (top-left origin)
   click-dock [--app PATH]             reveal the Dock if hidden, then a real click on the app's Dock item
+  scroll --gesture DY [--steps N] [--dx DX] [--interval S]
+                                      trackpad swipe at the pointer: began, N changed events of DY (and DX) points, ended
+  scroll --wheel N [--interval S]     N mouse-wheel notches at the pointer, one line each; negative N moves toward later pages
   observe [--watch S]                 frontmost app, focus, the target's windows, Spaces, displays, Dock
   cases                               list the S2 cases
   screenshot PATH                     PATH_d1.png per display, only when screen capture is already granted (never prompts)
@@ -352,6 +355,17 @@ do {
         let input = try prepareInput(options)
         let c = try DockDriver.click(app, input: input)
         print(json(["clicked": point(c.point), "dock_list": rect(c.list), "edge": c.edge.rawValue, "host_display": c.host.map { Int($0.id) } ?? NSNull()]))
+        print("guard: \(json(Guard.stats))")
+    case "scroll":
+        let gesture = options.flags["gesture"].flatMap(Int32.init), notches = options.flags["wheel"].flatMap(Int.init)
+        guard (gesture == nil) != (notches == nil), notches != 0 else { throw DriveError.usage("scroll --gesture DY [--steps N] [--dx DX] [--interval S] | --wheel N [--interval S]") }
+        let input = try prepareInput(options)
+        print(json(["window_under_pointer": World.topWindow(at: Input.pointer()).map { $0.json as Any } ?? "desktop"]))
+        if let gesture {
+            try input.swipe(dy: gesture, dx: options.flags["dx"].flatMap(Int32.init) ?? 0, steps: options.int("steps", 12), interval: options.double("interval", 0.016))
+        } else if let notches {
+            try input.wheel(notches, interval: options.double("interval", 0.3))
+        }
         print("guard: \(json(Guard.stats))")
     case "observe":
         try observeCommand(options)

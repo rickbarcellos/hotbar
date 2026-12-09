@@ -13,8 +13,10 @@ struct StateEvent: Decodable, Equatable {
     let onActiveSpace: Bool
     let screen: UInt32
     let frame: [Double]
-    /// The icon's bundle ID on press, label and launch lines.
+    /// The icon's bundle ID on press, label and launch lines; on hand_back, the app Hotbar activated.
     let app: String?
+    /// The page id on show, hide, trigger and page lines.
+    let page: String?
 
     var cg: CGRect { World.cg(frame) }
 
@@ -23,6 +25,7 @@ struct StateEvent: Decodable, Equatable {
         if let trigger { s += " trigger=\(trigger)" }
         if let reason { s += " reason=\(reason)" }
         if let app { s += " app=\(app)" }
+        if let page { s += " page=\(page)" }
         return s + " visible=\(panelVisible) key=\(panelKey) active=\(appActive) front=\(frontmost) onActiveSpace=\(onActiveSpace) screen=\(screen) frame=\(frame.map { Int($0) })"
     }
 }
