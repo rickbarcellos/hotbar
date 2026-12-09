@@ -109,8 +109,11 @@ extension ShelfView {
         return [NSDragOperation.copy, .link, .generic].first { offered.contains($0) } ?? []
     }
 
-    func dragExited() {
+    /// AppKit also sends this when a drag it won't drop here is let go over the shelf; then the pointer is still inside
+    /// and the drag keeps its outcome, so the end callback can tell a refused release from a cancelled one.
+    func dragExited(_ info: (any NSDraggingInfo)?) {
         guard var drag else { return }
+        if let info, bounds.contains(convert(info.draggingLocation, from: nil)) { return }
         drag.zone = .outside
         drag.outcome = .nothing
         drag.dwell = DragDwell()

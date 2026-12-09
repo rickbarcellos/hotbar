@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage
 import HotbarCore
 
 /// One item's name for its label, and its icon rasterized at one backing scale: plain, 20% darker for mouse-down, and
@@ -15,12 +14,11 @@ nonisolated struct ShelfIcon: Sendable {
     @concurrent
     static func render(_ apps: [AppRef], scale: CGFloat) async -> [ShelfIcon?] {
         let pixels = Int((ShelfLayout.icon * scale).rounded())
-        let context = CIContext()
-        return apps.map { render($0, pixels: pixels, context: context) }
+        return apps.map { render($0, pixels: pixels) }
     }
 
     /// Follows a symlink first (macOS 27's /Applications/Safari.app is one), so the icon carries no alias arrow.
-    private static func render(_ app: AppRef, pixels: Int, context: CIContext) -> ShelfIcon? {
+    private static func render(_ app: AppRef, pixels: Int) -> ShelfIcon? {
         let path = URL(fileURLWithPath: app.path).resolvingSymlinksInPath().path
         let image = FileManager.default.fileExists(atPath: path) ? NSWorkspace.shared.icon(forFile: path) : NSWorkspace.shared.icon(for: .applicationBundle)
         guard let plain = draw(pixels: pixels, { context, rect in
@@ -35,11 +33,17 @@ nonisolated struct ShelfIcon: Sendable {
                   context.setFillColor(CGColor(gray: 0, alpha: 0.2))
                   context.fill(rect)
               }),
-              let grey = Optional(CIImage(cgImage: plain).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])),
-              let greyImage = context.createCGImage(grey, from: grey.extent),
+              let grey = draw(pixels: pixels, { context, rect in
+                  context.draw(plain, in: rect)
+                  context.setBlendMode(.saturation)
+                  context.setFillColor(CGColor(gray: 0.5, alpha: 1))
+                  context.fill(rect)
+                  context.setBlendMode(.destinationIn)
+                  context.draw(plain, in: rect)
+              }),
               let dimmed = draw(pixels: pixels, { context, rect in
                   context.setAlpha(0.35)
-                  context.draw(greyImage, in: rect)
+                  context.draw(grey, in: rect)
               })
         else { return nil }
         let name = FileManager.default.displayName(atPath: path)

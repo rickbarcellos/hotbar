@@ -161,7 +161,7 @@ final class ShelfView: NSView, NSDraggingSource {
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { dragEntered(sender) }
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { dragUpdated(sender) }
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragExited() }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragExited(sender) }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { performDrop(sender) }
     override func draggingEnded(_ sender: any NSDraggingInfo) { dragEnded() }
 
