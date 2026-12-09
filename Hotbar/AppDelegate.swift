@@ -11,12 +11,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let loaded = LibraryFile.load()
         let shelf = ShelfController(loaded: loaded)
         self.shelf = shelf
-        var bindings: [(shortcut: Shortcut, action: () -> Void)] = [(.defaultToggle, { [weak shelf] in shelf?.trigger(.hotkey) })]
-        for (page, shortcut) in loaded.library.pageShortcuts.enumerated() {
-            guard let shortcut else { continue }
-            bindings.append((shortcut, { [weak shelf] in shelf?.trigger(.pageShortcut, page: page) }))
+        let hotKeys = HotKeyCenter(stateLog: shelf.stateLog)
+        hotKeys.onPress = { [weak shelf] target in
+            guard let shelf else { return }
+            switch target {
+            case .toggle:
+                shelf.trigger(.hotkey)
+            case let .page(id):
+                guard let page = shelf.library.pages.firstIndex(where: { $0.id == id }) else { return }
+                shelf.trigger(.pageShortcut, page: page)
+            }
         }
-        hotKeys = HotKeyCenter(bindings)
+        hotKeys.reconcile(shelf.library)
+        self.hotKeys = hotKeys
+        shelf.onLibraryChange = { [weak self] library in self?.libraryChanged(library) }
         bench = OpenBench(shelf: shelf)
         flipBench = FlipBench(shelf: shelf)
     }
@@ -28,5 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         shelf?.reopen()
         return false
+    }
+
+    private func libraryChanged(_ library: Library) {
+        hotKeys?.reconcile(library)
     }
 }
