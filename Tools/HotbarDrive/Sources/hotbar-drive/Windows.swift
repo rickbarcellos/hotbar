@@ -32,7 +32,9 @@ struct HotbarWindow {
 
     func control(where match: (Control) -> Bool) -> Control? { controls.first(where: match) }
     func has(_ text: String) -> Bool { controls.contains { $0.names(text) } }
-    var texts: [String] { controls.map { $0.label.isEmpty ? $0.value : $0.label }.filter { !$0.isEmpty } }
+    /// What each control says: its label and, when different, its value (an alert's static text can carry an AX
+    /// identifier as its label and the words as its value).
+    var texts: [String] { controls.flatMap { $0.value == $0.label ? [$0.label] : [$0.label, $0.value] }.filter { !$0.isEmpty } }
 }
 
 /// The toolbar tabs that mark the Settings window (Paper 9a to 9c).

@@ -365,7 +365,7 @@ private let recorderReplace = Case("K5", "settings", "\u{2325}\u{2318}1 in Secon
 /// The delete confirmation: the Hotbar window (or Settings' sheet) showing the question and Delete.
 private func deleteAlert(_ r: Run, _ page: Fixture.Page) -> HotbarWindow? {
     let question = "Delete \u{201C}\(page.title)\u{201D}?"
-    return r.hotbarWindows.first { w in w.texts.contains { $0.contains(question) } && w.control("Delete", roles: [kAXButtonRole]) != nil }
+    return r.hotbarWindows.first { w in w.controls.contains { $0.label.contains(question) || $0.value.contains(question) } && w.control("Delete", roles: [kAXButtonRole]) != nil }
 }
 
 /// Selects page's row and clicks \u{2212}; expects the confirmation with its message, Cancel and Delete.
@@ -380,7 +380,7 @@ private func askToDelete(_ r: Run, _ page: Fixture.Page) throws -> HotbarWindow?
     var alert: HotbarWindow?
     let shown = r.dry ? nil : try waitUntil(1.5) { alert = deleteAlert(r, page); return alert != nil }
     r.check("AX: Delete \u{201C}\(page.title)\u{201D}? with Its apps stay on your Mac., Cancel and Delete", shown.map { $0 && alert.map { a in a.texts.contains { $0.contains("Its apps stay on your Mac.") } && a.control("Cancel", roles: [kAXButtonRole]) != nil } == true },
-            alert.map { $0.controls.filter { !$0.label.isEmpty || !$0.value.isEmpty }.prefix(20).map(\.summary).joined(separator: "; ") } ?? "AX windows \(r.hotbarWindows.map { "\($0.title.debugDescription) at \(rect($0.frame))" }), app children \(r.targetWindows.map { AX.role($0) })")
+            alert.map { $0.controls.filter { !$0.label.isEmpty || !$0.value.isEmpty }.prefix(20).map(\.summary).joined(separator: "; ") } ?? "AX windows \(r.hotbarWindows.map { "\($0.title.debugDescription) at \(rect($0.frame)): \($0.controls.prefix(12).map(\.summary).joined(separator: "; "))" })")
     r.observe("delete \(page.title)")
     return alert
 }
@@ -730,16 +730,20 @@ private let feedbackFromHelp = Case("M3", "feedback", "Help › Send Feedback…
         r.check("AX: Help lists Send Feedback\u{2026} and Hotbar Website", r.dry ? nil : ["Send Feedback\u{2026}", "Hotbar Website"].allSatisfy { t in items.contains { $0.title == t } }, "\(items.map(\.title))")
         r.observe("Help menu")
         let m = r.mark()
-        if let f = items.first(where: { $0.title == "Send Feedback\u{2026}" })?.frame {
-            let p = CGPoint(x: f.midX, y: f.midY)
-            try r.require(.menu, at: p, "the click on Send Feedback\u{2026}")
-            try r.input.move(to: p)
-            try pause(0.2)
-            r.record("menu-item", ["title": "Send Feedback\u{2026}", "highlighted": highlighted(r, "Help", "Send Feedback\u{2026}").map { $0 as Any } ?? NSNull()])
-            try r.input.click(at: p, glide: false)
-        } else if !r.dry {
-            try r.esc()
-            throw DriveError.setup("the Help menu has no Send Feedback\u{2026} item with a frame; items \(items.map(\.title))")
+        if r.dry || items.contains(where: { $0.title == "Send Feedback\u{2026}" }) {
+            var lit: Bool?
+            for _ in 0..<3 {
+                try r.panelKey("down")
+                try pause(0.2)
+                lit = r.dry ? nil : highlighted(r, "Help", "Send Feedback\u{2026}")
+                if lit != false { break }
+            }
+            r.record("menu-item", ["title": "Send Feedback\u{2026}", "highlighted": lit.map { $0 as Any } ?? NSNull()])
+            r.check("AX: Down from Help's search field highlights Send Feedback\u{2026}", lit, "AXSelected \(lit.map { "\($0)" } ?? "unreadable")")
+            try r.panelKey("return")
+        } else {
+            try r.panelKey("esc")
+            throw DriveError.setup("the Help menu has no Send Feedback\u{2026} item; items \(items.map(\.title))")
         }
         let w = try expectFeedbackOpened(r, "help", since: m)
         try cancelFeedback(r, w)
