@@ -51,6 +51,8 @@ final class ShelfController {
     var session = SearchSession()
     let macSearch = MacAppSearch()
     private var askCard = AskCardStore.load()
+    /// The day an open last showed the notice strip: the ask waits for the next day (Paper 20i).
+    private var noticeDay: UseDay?
     private var dayObserver: (any NSObjectProtocol)?
 
     /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another. A load that
@@ -539,14 +541,16 @@ final class ShelfController {
     // MARK: Ask card
 
     /// Whether the next open shows the ask: at launch, after every close, on a new day and on wake, never while opening,
-    /// so the strip is in place before the shelf orders in.
+    /// so the strip is in place before the shelf orders in. Not on a day the notice showed.
     private func decideAskCard() {
         guard !state.isShown else { return }
-        view.setAskCard(askCard != .done && askCard.shows(on: AskCardStore.today))
+        let today = AskCardStore.today
+        view.setAskCard(askCard != .done && askCard.shows(on: today) && noticeDay != today)
     }
 
     /// After the first frame: this open counts as a day of use, unless a notice strip took the top of the shelf.
     private func countAskDay() {
+        if view.notice != nil { noticeDay = AskCardStore.today }
         guard askCard != .done, view.notice == nil else { return }
         let next = askCard.opened(on: AskCardStore.today)
         if next != askCard {
