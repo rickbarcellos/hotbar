@@ -22,6 +22,21 @@ final class StateLog {
         case popoverOpened = "popover_opened"
         case popoverClosed = "popover_closed"
         case noticeClosed = "notice_closed"
+        case search
+        case searchClosed = "search_closed"
+        case filter
+        case filterCleared = "filter_cleared"
+        case focus
+        case askCard = "ask_card"
+        case settingsOpened = "settings_opened"
+        case settingsClosed = "settings_closed"
+        case settingChanged = "setting_changed"
+        case shortcutRecorded = "shortcut_recorded"
+        case hotkeys
+        case loginItem = "login_item"
+        case feedbackOpened = "feedback_opened"
+        case feedbackSent = "feedback_sent"
+        case feedbackClosed = "feedback_closed"
     }
 
     private struct Line: Encodable {

@@ -80,7 +80,10 @@ struct Env {
     var clickRevealsDesktop: Bool?
 }
 
-enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover }
+/// Where a press may land. window is Hotbar's Settings or Feedback window, menu any menu Hotbar shows (the filter menu,
+/// a menu-bar menu), menuBar an item of Hotbar's menu bar while Hotbar is the menu-bar app, and dockBand bare desktop or
+/// the Dock's own background beside its icons (B7).
+enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover, window, menu, menuBar, dockBand }
 
 /// One item of the page menu, read from the app's AX tree.
 struct PageMenuItem {
@@ -248,12 +251,18 @@ final class Run {
         return e
     }
 
+    /// The hide line, and the shelf's window gone from the screen 0.1 s later. within allows longer, for a close whose
+    /// run-loop turn goes on to build a window: the window server sees the order-out only once that turn ends.
     @discardableResult
-    func expectHide(_ reason: String?, since m: Int) throws -> StateEvent? {
+    func expectHide(_ reason: String?, since m: Int, within: Double = 0.1) throws -> StateEvent? {
         let e = try next("hide", since: m) { reason == nil || $0.reason == reason }
         check("app log: hide\(reason.map { ", reason \($0)" } ?? "")", e != nil, e?.summary ?? "no matching hide within 1.5 s; saw \(events(since: m).map(\.summary))")
+        let start = Date()
         try pause(0.1)
-        check("outside: shelf window gone", e != nil && shelfWindow(e) == nil, "target windows on screen: \(World.windows(pid: targetPID).map { rect($0.bounds) })")
+        var gone = e != nil && shelfWindow(e) == nil
+        if e != nil, !gone, within > 0.1 { gone = try waitUntil(within - 0.1) { shelfWindow(e) == nil } }
+        let waited = within > 0.1 && gone ? ", gone \(Int(Date().timeIntervalSince(start) * 1000)) ms after the hide line was read" : ""
+        check("outside: shelf window gone", gone, "target windows on screen: \(World.windows(pid: targetPID).map { rect($0.bounds) })\(waited)")
         return e
     }
 
@@ -313,12 +322,14 @@ final class Run {
         try input.press("esc")
     }
 
-    /// Teardown: closes the shelf with Esc if it is open and key. Not a check.
+    /// Teardown: closes the shelf with Esc if it is open and key, one Esc per layer (a popover, a search, a filter)
+    /// until it hides. Not a check.
     func close() throws {
-        guard !dry, let l = last, l.panelVisible else { return }
-        if l.panelKey {
+        guard !dry else { return }
+        for _ in 0..<4 {
+            guard let l = last, l.panelVisible, l.panelKey else { break }
             try input.press("esc")
-            _ = try waitUntil(1.5) { last?.panelVisible == false }
+            if try waitUntil(0.8, { last?.panelVisible == false }) { break }
         }
         try pause(0.4)
     }
@@ -342,16 +353,36 @@ final class Run {
         try input.type(text)
     }
 
-    /// Hotbar's open panel takes keys while Hotbar is the menu-bar app and keyboard focus is in it.
+    /// Hotbar's own windows (the open panel, Settings, Feedback) take keys while Hotbar is the menu-bar app and keyboard
+    /// focus is in it.
     private var panelFocused: Bool { World.frontmost()?.pid == targetPID && World.focusedPID() == targetPID }
 
-    /// A key press for Hotbar's open panel (\u{2318}\u{21E7}G, Return), refused unless Hotbar has the keyboard.
+    /// A key press for Hotbar while it has the keyboard: the open panel's \u{2318}\u{21E7}G and Return, \u{2318}, for its
+    /// menu, a combination for the shortcut recorder. Refused otherwise.
     func panelKey(_ combo: String) throws {
         guard dry || panelFocused else {
-            throw DriveError.refused("\(combo) only goes to Hotbar's open panel; frontmost is \(World.frontmost()?.bundle ?? "?"), focus \(World.focused())")
+            throw DriveError.refused("\(combo) only goes to Hotbar while it has the keyboard; frontmost is \(World.frontmost()?.bundle ?? "?"), focus \(World.focused())")
         }
         try input.press(combo)
     }
+
+    /// A key press for the open, key shelf (\u{2318}F, Return, a digit), refused otherwise.
+    func shelfKey(_ combo: String) throws {
+        guard dry || (last?.panelVisible == true && last?.panelKey == true) else {
+            throw DriveError.refused("\(combo) only goes to a visible, key shelf (last state: \(last?.summary ?? "none"))")
+        }
+        try input.press(combo)
+    }
+
+    /// Holds a key down on the open, key shelf (a digit), refused otherwise. releaseKey lets go.
+    func holdKey(_ key: String) throws {
+        guard dry || (last?.panelVisible == true && last?.panelKey == true) else {
+            throw DriveError.refused("\(key) only goes to a visible, key shelf (last state: \(last?.summary ?? "none"))")
+        }
+        try input.keyDown(key)
+    }
+
+    func releaseKey() throws { try input.keyUp() }
 
     func click(_ p: CGPoint, on target: ClickTarget, count: Int = 1) throws {
         try require(target, at: p, "a click")
@@ -361,6 +392,13 @@ final class Run {
     /// The click rule for any press or release at p: the window on top there must be the target's.
     func require(_ target: ClickTarget, at p: CGPoint, _ what: String) throws {
         guard !dry else { return }
+        if target == .menuBar {
+            let el = AX.element(at: p)
+            guard World.frontmost()?.pid == targetPID, let el, AX.pid(el) == targetPID, AX.role(el) == kAXMenuBarItemRole else {
+                throw DriveError.refused("\(what) at \(point(p)) would not land on Hotbar's menu bar (frontmost \(World.frontmost()?.bundle ?? "?"), element \(el.map { "\(AX.role($0)) of pid \(AX.pid($0))" } ?? "none"))")
+            }
+            return
+        }
         let w = World.topWindow(at: p)
         guard allows(target, w) else {
             throw DriveError.refused("\(what) at \(point(p)) would land on \(w?.owner ?? "the desktop") (layer \(w?.layer ?? 0)), not \(target.rawValue)")
@@ -376,6 +414,10 @@ final class Run {
         case .desktop: w == nil
         case .finder: w?.owner == "Finder"
         case .popover: w?.pid == targetPID && w?.id != shelfWindow(openState(since: launchMark))?.id
+        case .window: w.map { $0.pid == targetPID && $0.layer == 0 && $0.id != shelfWindow(openState(since: launchMark))?.id } ?? false
+        case .menu: w.map(isPageMenu) ?? false
+        case .menuBar: false
+        case .dockBand: w == nil || w?.pid == World.dockPID
         }
     }
 
@@ -399,8 +441,11 @@ final class Run {
 
     func clickTextEdit(avoiding shelf: CGRect?) throws {
         guard let w = textEditBounds() else { throw DriveError.setup("TextEdit has no window on screen") }
-        let candidates = [CGPoint(x: w.minX + 140, y: w.minY + 140), CGPoint(x: w.maxX - 140, y: w.minY + 140), CGPoint(x: w.midX, y: w.midY)]
-        let free = candidates.filter { c in shelf.map { !$0.insetBy(dx: -12, dy: -12).contains(c) } ?? true }
+        let preferred = [CGPoint(x: w.minX + 140, y: w.minY + 140), CGPoint(x: w.maxX - 140, y: w.minY + 140), CGPoint(x: w.midX, y: w.midY)]
+        let text = stride(from: w.minY + 100, through: w.maxY - 30, by: 20).flatMap { y in
+            stride(from: w.minX + 30, through: w.maxX - 30, by: 20).map { CGPoint(x: $0, y: y) }
+        }
+        let free = (preferred + text).filter { c in shelf.map { !$0.insetBy(dx: -12, dy: -12).contains(c) } ?? true }
         guard let p = free.first(where: { World.topWindow(at: $0)?.pid == textPID }) ?? free.first else {
             throw DriveError.setup("the shelf covers every TextEdit click point")
         }
@@ -701,28 +746,61 @@ final class Run {
     // MARK: Own libraries (filling cases)
 
     /// Writes this case's library into a fresh folder, <out>/libraries/<name>/ (write gets its library.json), relaunches
-    /// the app on it and converges to the case's environment again. The app keeps its backup and any file it sets
-    /// aside in the same folder, which the evidence keeps.
+    /// the app on it with any extra environment, on an empty preferences domain when freshDefaults, and converges to the
+    /// case's environment again. The app keeps its backup and any file it sets aside in the same folder, which the
+    /// evidence keeps.
     @discardableResult
-    func relaunch(_ name: String, _ write: (URL) throws -> Void) throws -> URL {
+    func relaunch(_ name: String, env extra: [String: String] = [:], freshDefaults: Bool = false, _ write: (URL) throws -> Void) throws -> URL {
         let file = URL(fileURLWithPath: s.out).appending(path: "libraries/\(name)/library.json")
         guard !dry else {
-            record("would-relaunch", ["library": file.path])
+            record("would-relaunch", ["library": file.path, "env": extra, "fresh_defaults": freshDefaults])
             return file
         }
         try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try write(file)
-        try relaunch(on: file)
+        try relaunch(on: file, env: extra, freshDefaults: freshDefaults)
         try baseline(env)
         return file
     }
 
-    private func relaunch(on library: URL) throws {
+    /// Like relaunch, and types letters one at a time into TextEdit from the moment the open is requested, as a user
+    /// typing through a login launch does. Each letter goes out only while TextEdit is the menu-bar app and holds keyboard
+    /// focus, so nothing is typed into Hotbar. Returns the letters it posted.
+    func relaunchTyping(_ name: String, letters: String, _ write: (URL) throws -> Void) throws -> String {
+        let file = URL(fileURLWithPath: s.out).appending(path: "libraries/\(name)/library.json")
+        guard !dry else {
+            record("would-relaunch-typing", ["library": file.path, "letters": letters])
+            try input.type(letters)
+            return letters
+        }
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try write(file)
+        var typed = ""
+        var stopped: [String: Any]?
+        let pid = textPID
+        let input: Input = self.input
+        try relaunch(on: file) {
+            for ch in letters {
+                guard World.frontmost()?.pid == pid, World.focusedPID() == pid else {
+                    stopped = ["after": typed, "frontmost": World.frontmost()?.bundle ?? "?", "focused": World.focused()]
+                    return
+                }
+                try input.type(String(ch))
+                typed.append(ch)
+            }
+        }
+        if let stopped { record("typing-stopped", stopped) }
+        try pause(0.3)
+        return typed
+    }
+
+    private func relaunch(on library: URL, env extra: [String: String] = [:], freshDefaults: Bool = false, whileOpening: () throws -> Void = {}) throws {
         let old = targetPID
-        let r = try Lifecycle.relaunch(&s, library: library)
+        let r = try Lifecycle.relaunch(&s, library: library, env: extra, freshDefaults: freshDefaults, whileOpening: whileOpening)
         launchMark = r.mark
-        record("relaunch", ["old_pid": old, "quit": r.quit, "pid": r.pid, "library": library.path, "state_log_line": r.mark])
+        record("relaunch", ["old_pid": old, "quit": r.quit, "pid": r.pid, "library": library.path, "state_log_line": r.mark, "env": extra, "fresh_defaults": freshDefaults])
     }
 
     /// Runs body, then relaunches the app on a fresh copy of the standard fixture whatever body did, so the cases after
@@ -830,7 +908,7 @@ final class Run {
     // MARK: Hotbar's own controls (AX)
 
     /// The target's AX windows, its menu bar left out: the shelf, the missing-app popover, the open panel.
-    private var targetWindows: [AXUIElement] { AX.children(AXUIElementCreateApplication(targetPID)).filter { AX.role($0) != kAXMenuBarRole } }
+    var targetWindows: [AXUIElement] { AX.children(AXUIElementCreateApplication(targetPID)).filter { AX.role($0) != kAXMenuBarRole } }
 
     /// The frame of a target button by its accessibility title (the notice strip's "Close"), inside area when given.
     func targetButton(_ title: String, inside area: CGRect?) -> CGRect? {

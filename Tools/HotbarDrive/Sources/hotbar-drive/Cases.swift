@@ -119,11 +119,16 @@ private func escStaysOnDesktop(_ r: Run, spaces: [String: Int]) throws {
             "before \(spaces) after \(Spaces.current()), frontmost \(World.frontmost()?.bundle ?? "?")")
 }
 
-/// C cases: a non-Dock reopen anchors like the shortcut (same frame) and never at the pointer.
-private func anchoredLikeShortcut(_ r: Run, _ e: StateEvent?) throws {
+/// C cases: a non-Dock reopen anchors like the shortcut (same frame) and never at the pointer. A reopen makes Hotbar
+/// active, so Esc hands focus back to app, the one in front before the reopen.
+private func anchoredLikeShortcut(_ r: Run, _ e: StateEvent?, handBackTo app: (bundle: String, name: String)) throws {
     let pointer = Input.pointer()
     r.check("not anchored at the pointer", e.map { abs($0.cg.midX - pointer.x) > 4 }, "shelf midX \(e?.cg.midX ?? 0), pointer x \(pointer.x)")
-    try r.close()
+    try pause(0.3)
+    let m0 = r.mark()
+    try r.esc()
+    try r.expectHide("esc", since: m0)
+    try expectHandBack(r, "Esc after the reopen", to: app, since: m0)
     let m = r.mark()
     try r.shortcut()
     let s = try r.expectShow("hotkey", since: m)
@@ -131,18 +136,22 @@ private func anchoredLikeShortcut(_ r: Run, _ e: StateEvent?) throws {
     try r.close()
 }
 
-/// A10 and F2: after a close of a shelf Hotbar was active for, Hotbar names TextEdit as the app it hands focus back to,
-/// TextEdit takes the menu bar and keyboard focus, and Finder never comes forward.
-private func expectHandBack(_ r: Run, _ when: String, since m: Int) throws {
+/// A10, F2, C1 and C4: after a close of a shelf Hotbar was active for, Hotbar names the app it hands focus back to (TextEdit
+/// unless given), that app takes the menu bar and keyboard focus, and Finder never comes forward unless it is that app.
+private func expectHandBack(_ r: Run, _ when: String, to app: (bundle: String, name: String) = (textEdit, "TextEdit"), since m: Int) throws {
     let back = try r.next("hand_back", since: m)
-    r.check("app log: \(when): hand_back to TextEdit", back.map { $0.app == textEdit }, back?.summary ?? "no hand_back within 1.5 s; saw \(r.events(since: m).map(\.summary))")
-    try r.expectFront(textEdit, "\(when): TextEdit in front")
-    r.check("outside: \(when): keyboard focus in TextEdit", r.dry ? nil : World.focusedPID() == r.textPID, "\(World.focused())")
+    r.check("app log: \(when): hand_back to \(app.name)", back.map { $0.app == app.bundle }, back?.summary ?? "no hand_back within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    try r.expectFront(app.bundle, "\(when): \(app.name) in front")
+    let pid = app.bundle == textEdit ? r.textPID : NSRunningApplication.runningApplications(withBundleIdentifier: app.bundle).first?.processIdentifier
+    r.check("outside: \(when): keyboard focus in \(app.name)", r.dry ? nil : World.focusedPID() == pid, "\(World.focused())")
+    guard app.bundle != finder else { return }
     r.check("app log: \(when): Finder never comes forward", try r.none("app_activated", since: m, for: 0.6) { $0.frontmost == finder },
             r.events(since: m).filter { $0.event == "app_activated" }.map(\.summary).joined(separator: " | "))
 }
 
 private let finder = "com.apple.finder"
+private let finderApp = (bundle: finder, name: "Finder")
+private let textEditApp = (bundle: textEdit, name: "TextEdit")
 
 private func noPages(_ r: Run) -> String? {
     if r.isStandIn { return "the stand-in has one page" }
@@ -278,6 +287,26 @@ private func checkDots(_ r: Run, _ e: StateEvent?, current: Int, of n: Int, labe
     let backing = NSScreen.screens.first { $0.frame.contains(CGPoint(x: e.frame[0] + 1, y: e.frame[1] + 1)) }?.backingScaleFactor ?? 0
     r.check(what, floor >= 140 && dark.allSatisfy { $0 <= floor - 60 },
             "luma \(parts.joined(separator: "; ")); bright needs >= 140 and background 60 below it; \(pixels.scale) px per pt (display backing \(backing)); \(file.lastPathComponent)")
+}
+
+/// B7: a point in the Dock's band beside its icon row, on bare desktop or the Dock's own background: 60 pt past either
+/// end, or the middle of the gap between that end and the display's edge when the row nearly fills the display (a
+/// 1024 pt runner display leaves about 30 pt each side).
+private func dockBandPoint(_ r: Run) throws -> CGPoint {
+    guard let dock = World.dock(), let host = dock.host else {
+        if r.dry { return .zero }
+        throw DriveError.setup("no Dock, or no display hosts it")
+    }
+    let l = dock.list, b = host.bounds
+    let spots: [CGPoint] = switch dock.edge {
+    case .bottom: [CGPoint(x: l.minX - 60, y: l.midY), CGPoint(x: l.maxX + 60, y: l.midY), CGPoint(x: (b.minX + l.minX) / 2, y: l.midY), CGPoint(x: (l.maxX + b.maxX) / 2, y: l.midY)]
+    case .left, .right: [CGPoint(x: l.midX, y: l.minY - 60), CGPoint(x: l.midX, y: l.maxY + 60), CGPoint(x: l.midX, y: (b.minY + l.minY) / 2), CGPoint(x: l.midX, y: (l.maxY + b.maxY) / 2)]
+    }
+    guard let p = spots.first(where: { host.bounds.insetBy(dx: 10, dy: 10).contains($0) && r.allows(.dockBand, World.topWindow(at: $0)) }) ?? (r.dry ? spots[0] : nil) else {
+        throw DriveError.setup("no point beside the Dock's icons is bare desktop or Dock background: \(spots.map { "\(point($0)) on \(World.topWindow(at: $0)?.owner ?? "nothing")" })")
+    }
+    r.record("dock-band-point", ["at": point(p), "dock_list": rect(l), "edge": dock.edge.rawValue])
+    return p
 }
 
 private func sideDock(_ id: String, _ edge: DockEdge) -> Case {
@@ -438,6 +467,15 @@ private func holdForTurn(_ r: Run, to page: Fixture.Page, on zone: String, since
     return r.dry || turn != nil
 }
 
+/// A drop a full page can't take: the shelf turns to the page that took it (page, reason drag) and nothing is refused.
+private func expectOverflowTurn(_ r: Run, to page: Fixture.Page, since m: Int) {
+    let turn = r.events(since: m).last { $0.event == "page" && $0.reason == "drag" }
+    r.check("app log: the shelf turns to \(page.title), where the drop landed", r.dry ? nil : turn?.page == page.id,
+            turn?.summary ?? "no page line; saw \(r.events(since: m).map(\.summary))")
+    r.check("app log: nothing is refused", r.dry ? nil : !r.events(since: m).contains { $0.event == "refused" },
+            r.events(since: m).filter { $0.event == "refused" }.map(\.summary).joined(separator: " | "))
+}
+
 private func expectOneTurn(_ r: Run, since m: Int) {
     let turns = r.events(since: m).filter { $0.event == "page" }
     r.check("app log: exactly one page turn in the drag", r.dry ? nil : turns.count == 1, turns.map(\.summary).joined(separator: " | "))
@@ -499,7 +537,49 @@ private func expectRelink(_ r: Run, _ app: Fixture.App, _ reason: String, on pag
             relink?.summary ?? "no relink within \(timeout) s; saw \(r.events(since: m).map(\.summary))")
 }
 
-let cases: [Case] = [
+private let warmUpCase = Case("A11", "shortcut", "Letters typed while Hotbar launches land in the app in front; the warm-up never takes key", blocked: { r in
+    r.isStandIn ? "the stand-in's warm-up makes its panel key by design" : nil
+}) { r in
+    try r.restoringFixture {
+        let before = r.text()
+        let letters = "typedwhilelaunching"
+        let typed = try r.relaunchTyping("A11", letters: letters) { try Fixture.write(to: $0) }
+        r.check("outside: every letter went out while TextEdit held focus", typed == letters, "posted \(typed.debugDescription) of \(letters.debugDescription); see typing-stopped in steps.jsonl")
+        r.check("outside: the letters land in TextEdit", r.text() == before + typed, "text ends with \(String(r.text().suffix(24)).debugDescription)")
+        let key = r.events(since: r.launchMark).filter { $0.event == "became_key" }
+        r.check("app log: the panel never became key during the launch", r.dry ? nil : key.isEmpty, key.map(\.summary).joined(separator: " | "))
+        r.expectFrontNow(textEdit, "TextEdit kept the menu bar through the launch")
+        let m = r.mark()
+        try r.shortcut()
+        try r.expectShow("hotkey", since: m)
+        try pause(0.3)
+        let open = r.openState(since: m)
+        r.check("app log: the first open after the launch is key", open.map(\.panelKey), open?.summary ?? "no open state")
+        try r.close()
+    }
+}
+
+private let dockBandPressCase = Case("B7", "dock-click", "A middle-button press in the Dock band closes the shelf and doesn't swallow the next Dock click", env: Env(autohide: false, clickRevealsDesktop: false)) { r in
+    let m = r.mark()
+    try r.shortcut()
+    try r.expectShow("hotkey", since: m)
+    try pause(0.3)
+    let p = try dockBandPoint(r)
+    let m2 = r.mark()
+    try r.require(.dockBand, at: p, "a middle-button press")
+    try r.input.otherClick(at: p, button: .center)
+    try r.expectHide("outside_click", since: m2)
+    try pause(0.6)
+    let m3 = r.mark()
+    _ = try r.clickDock()
+    let swallowed = try r.none("trigger", since: m3, for: 1.0) { $0.reason == "swallowed" }
+    r.check("app log: the Dock click's reopen isn't swallowed", swallowed, r.events(since: m3).filter { $0.event == "trigger" }.map(\.summary).joined(separator: " | "))
+    try r.expectShow("dock", since: m3)
+    try r.expectFront(r.s.bundleID, "the app takes the menu bar (expected after a Dock click)")
+    try r.close()
+}
+
+private let checklistCases: [Case] = [
     Case("A1", "shortcut", "Shortcut opens with no focus theft") { r in
         let spaces = Spaces.current()
         let m = r.mark()
@@ -658,6 +738,7 @@ let cases: [Case] = [
             try expectHandBack(r, "round \(round), Dock click", since: m4)
         }
     },
+    warmUpCase,
     Case("B1", "dock-click", "Reopen swallow: a Dock click while open closes and stays closed") { r in
         let m = r.mark()
         try r.shortcut()
@@ -717,6 +798,7 @@ let cases: [Case] = [
     },
     sideDock("B5", .left),
     sideDock("B6", .right),
+    dockBandPressCase,
     Case("C1", "reopen", "Finder: double-clicking the running app anchors like the shortcut") { r in
         let name = r.s.appURL.deletingPathExtension().lastPathComponent
         guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else {
@@ -750,7 +832,7 @@ let cases: [Case] = [
         let m = r.mark()
         try r.click(CGPoint(x: frame.midX, y: frame.midY), on: .finder, count: 2)
         let e = try r.expectShow("reopen_other", since: m)
-        try anchoredLikeShortcut(r, e)
+        try anchoredLikeShortcut(r, e, handBackTo: finderApp)
     },
     Case("C2", "reopen", "Spotlight reopen", blocked: { r in
         var why: [String] = []
@@ -767,7 +849,7 @@ let cases: [Case] = [
         r.record("action", ["open": "-a \(r.s.app)"])
         if !r.dry { _ = shell("/usr/bin/open", ["-a", r.s.app]) }
         let e = try r.expectShow("reopen_other", since: m)
-        try anchoredLikeShortcut(r, e)
+        try anchoredLikeShortcut(r, e, handBackTo: textEditApp)
     },
     Case("D1", "spaces", "Shortcut over a full-screen app: no Space switch, app keeps the menu bar", env: Env(fullScreen: true)) { r in
         let spaces = Spaces.current()
@@ -1138,7 +1220,7 @@ let cases: [Case] = [
             r.observe("after the drop")
         }
     },
-    Case("J2", "filling", "A drop the page can't take is refused: the same copy again, or any app on a full page", blocked: { noFinderDrag($0, full: true) }) { r in
+    Case("J2", "filling", "The same copy again is refused; a drop on a full page lands at the end of the next page with room", blocked: { noFinderDrag($0, full: true) }) { r in
         let fixture = Fixture.pages()
         try r.restoringFixture {
             var copy = try r.copyApp(chess)
@@ -1152,7 +1234,22 @@ let cases: [Case] = [
             try r.showInFinder(&copy)
             guard try refusedFinderDrop(r, copy, 2, pages[1], "duplicate", file: written) else { return }
             try closeOn(r, 2)
-            _ = try refusedFinderDrop(r, copy, 1, pages[0], "full", file: written)
+            let full = pages[0], landing = pages[2]
+            let m = r.mark()
+            try r.startFinderDrag(copy)
+            try r.pageShortcut(1)
+            guard let e = try r.expectShow("page_shortcut", since: m) else { return }
+            pageShown(r, e, full, "\u{2325}\u{2318}1 mid-drag")
+            let m2 = try letGo(r, at: r.shelfIconPoint(5, e), on: .shelf, rest: 0.4)
+            let add = try r.next("add", since: m2)
+            r.check("app log: add Chess from the copy at the end of \(landing.title), past \(pages[1].title), which has it",
+                    r.dry ? nil : add.map { $0.app == chessID && $0.page == landing.id && $0.index == landing.items.count && $0.path == copy.app.path },
+                    add?.summary ?? "no add within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+            expectOverflowTurn(r, to: landing, since: m)
+            try expectEnded(r, "dropped", since: m2)
+            let added = Fixture.App(bundleID: chessID, path: copy.app.path)
+            try expectSaved(r, since: m2, edited(pages, landing.id) { $0.append(added) }, "holds Chess at the end of \(landing.title)")
+            r.observe("dropped on a full page")
         }
     },
     Case("J3", "filling", "Dragging an icon to another cell of its page moves it there and saves; nothing launches", blocked: { noFilling($0) }) { r in
@@ -1171,7 +1268,7 @@ let cases: [Case] = [
             r.observe("after the reorder")
         }
     },
-    Case("J4", "filling", "Holding a drag under the header or on a page dot turns the page; the icon drops there, and a full page refuses it", blocked: { noFilling($0, full: true) }) { r in
+    Case("J4", "filling", "Holding a drag under the header or on a page dot turns the page; the icon drops there, and a full page passes it to the next page with room", blocked: { noFilling($0, full: true) }) { r in
         let pages = Fixture.pages(), app = pages[2].items[0]
         try r.restoringFixture {
             try r.relaunch("J4") { try Fixture.write(pages, to: $0) }
@@ -1192,18 +1289,16 @@ let cases: [Case] = [
             now = edited(edited(now, pages[1].id) { $0.removeAll { $0 == app } }, pages[2].id) { $0.insert(app, at: 2) }
             try expectMove(r, app, to: pages[2], from: second, index: 2, since: letGo(r, at: r.shelfIconPoint(2, e), on: .shelf), now)
             expectOneTurn(r, since: m2)
-            let third = now[2], before = r.libraryBytes
+            let third = now[2], moved = third.items[0], landing = now[1]
             let m3 = r.mark()
             try pickUp(r, 0, of: third, e, since: m3)
             try r.input.drag(to: Shelf.dot(0, current: 2, of: n, in: frame), duration: 0.1)
             guard try holdForTurn(r, to: pages[0], on: "\(pages[0].title)'s dot", since: m3) else { return }
-            try expectRefused(r, "full", over: pages[0], cell: 5, e, app: third.items[0].bundleID, since: m3)
-            let m4 = r.mark()
-            try r.input.mouseUp()
-            try expectEnded(r, "refused", since: m4)
-            r.check("app log: nothing moves or saves", try r.none("saved", since: m3, for: 0.5).map { $0 && !r.events(since: m3).contains { $0.event == "move" } },
-                    r.events(since: m3).filter { $0.event == "move" || $0.event == "saved" }.map(\.summary).joined(separator: " | "))
-            r.check("outside: the library file keeps its bytes", r.dry ? nil : r.libraryBytes == before, "\(r.libraryBytes?.count ?? 0) bytes, \(before?.count ?? 0) before")
+            let m4 = try letGo(r, at: r.shelfIconPoint(5, e), on: .shelf)
+            now = edited(edited(now, third.id) { $0.removeAll { $0 == moved } }, landing.id) { $0.append(moved) }
+            try expectMove(r, moved, to: landing, from: third, index: landing.items.count, since: m4, now)
+            expectOverflowTurn(r, to: landing, since: m4)
+            r.observe("dropped on a full page")
         }
     },
     Case("J5", "filling", "Dragging an icon off the shelf takes it off that page only; its app stays on disk and the shelf stays open", blocked: { noFilling($0) }) { r in
@@ -1377,3 +1472,5 @@ let cases: [Case] = [
         }
     },
 ]
+
+let cases = checklistCases + m5Cases

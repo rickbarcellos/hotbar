@@ -23,8 +23,8 @@ struct LibraryCodecTests {
     @Test func writesTheSchemaWithSortedKeys() throws {
         let json = try #require(String(data: LibraryCodec.encode(library), encoding: .utf8))
         let keys = json.split(separator: "\n").filter { $0.hasPrefix("  \"") }.map { $0.split(separator: "\"")[1] }
-        #expect(keys == ["pages", "schema", "toggleShortcut"])
-        #expect(json.contains("\"schema\" : 1"))
+        #expect(keys == ["pages", "schema", "settings", "toggleShortcut"])
+        #expect(json.contains("\"schema\" : 2"))
     }
 
     @Test func readsAHandWrittenFileAndIgnoresUnknownKeys() throws {
@@ -33,18 +33,38 @@ struct LibraryCodecTests {
             """
         let decoded = try LibraryCodec.decode(Data(json.utf8))
         #expect(decoded.library.pages.map(\.title) == ["Work"])
-        #expect(decoded.library.toggleShortcut == nil)
+        #expect(decoded.library.toggleShortcut == .legacyToggle)
+    }
+
+    @Test func aSchemaOneFileKeepsTheShortcutsItsPagesHadByPosition() throws {
+        let json = #"{"schema": 1, "pages": [{"id": "a", "title": "A", "items": []}, {"id": "b", "title": "B", "items": []}]}"#
+        let library = try LibraryCodec.decode(Data(json.utf8)).library
+        #expect(library.pageShortcuts == [Shortcut(keyCode: 0x12, modifiers: [.option, .command]),
+                                          Shortcut(keyCode: 0x13, modifiers: [.option, .command])])
+        let again = try LibraryCodec.decode(LibraryCodec.encode(library)).library
+        #expect(again == library)
+    }
+
+    @Test func aSchemaTwoPageWithoutAShortcutKeepsNone() throws {
+        let json = #"{"schema": 2, "pages": [{"id": "a", "title": "A", "items": []}]}"#
+        #expect(try LibraryCodec.decode(Data(json.utf8)).library.pageShortcuts == [nil])
+    }
+
+    @Test func pinnedRoundTrips() throws {
+        var library = Library(emptyPage: "A")
+        try library.apply(.setSettings(Settings(pinned: true)))
+        #expect(try LibraryCodec.decode(LibraryCodec.encode(library)).library.settings.pinned)
     }
 
     @Test func opensANewerSchemaReadOnly() throws {
-        let json = #"{"schema": 2, "pages": [{"id": "p", "title": "Work", "items": []}]}"#
+        let json = #"{"schema": 3, "pages": [{"id": "p", "title": "Work", "items": []}]}"#
         let decoded = try LibraryCodec.decode(Data(json.utf8))
         #expect(decoded.isReadOnly)
     }
 
     @Test func refusesANewerSchemaItCannotRead() {
-        let json = #"{"schema": 2, "pages": {"p": "moved"}}"#
-        #expect(throws: LibraryCodec.DecodeError.newerSchema(2)) { try LibraryCodec.decode(Data(json.utf8)) }
+        let json = #"{"schema": 3, "pages": {"p": "moved"}}"#
+        #expect(throws: LibraryCodec.DecodeError.newerSchema(3)) { try LibraryCodec.decode(Data(json.utf8)) }
     }
 
     @Test(arguments: [

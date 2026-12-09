@@ -4,7 +4,7 @@ import QuartzCore
 
 /// How the committed page changed, as the state log names it.
 enum PageChange: String {
-    case trackpad, wheel, menu, shortcut, drag
+    case trackpad, wheel, menu, shortcut, drag, key
 }
 
 /// Every page's tiles on one strip inside a masked viewport, with each page's title, the chevron and the page dots
@@ -99,6 +99,18 @@ final class PageStrip {
     /// Closing mid-flip ends it on the committed page.
     func settle() {
         show(page)
+    }
+
+    /// Search and filter put their own header over the committed page's title and chevron.
+    func setTitleHidden(_ hidden: Bool) {
+        titles[page].isHidden = hidden
+        chevron.isHidden = hidden
+    }
+
+    /// Results show in place of the pages and their dots.
+    func setPageHidden(_ hidden: Bool) {
+        viewport.isHidden = hidden
+        dots.forEach { $0.isHidden = hidden }
     }
 
     /// Where a press opens the page menu: the committed page's title and chevron, padded, inside the header.

@@ -1,6 +1,6 @@
 # Dock click
 
-Clicking Hotbar's Dock icon opens the shelf above that icon, or beside it for a side Dock. Hotbar becomes active, as any Dock click makes it. A second click, or Esc, closes it and hands focus back to the app that was in front before Hotbar became active, when that app has a window on the current Space; otherwise Hotbar hides and macOS picks. Nothing is handed back while another Hotbar window, such as Locate…'s open panel, is open. ⌃⌥⌘H, or the shown page's own shortcut, also closes a Dock-opened shelf (`same_trigger`) and hands focus back as Esc does, and no case covers it. With the missing-app popover open, Esc closes only the popover, while a Dock click closes both ([Filling pages](./filling.md)). A Dock open shows the page committed last. A Dock click while it's open closes it and keeps it closed: the mouse-down closes it as an outside click in the Dock band, and the reopen that follows within 500 ms of the mouse-up is swallowed.
+Clicking Hotbar's Dock icon opens the shelf above that icon, or beside it for a side Dock, with Settings › Placement on Dock icon and Alignment Centre (the defaults, and the fixture's); Left or Right offsets it from the icon, and Screen centre or Free ignore the icon ([Settings](./settings.md)). Hotbar becomes active, as any Dock click makes it. A second click, or Esc once no popover, search or filter is open, closes it and hands focus back to the app that was in front before Hotbar became active, when that app has a window on the current Space; otherwise Hotbar hides and macOS picks. Nothing is handed back while another Hotbar window, such as Locate…'s open panel, Settings or Feedback, is open. The Show shelf shortcut (⌃⌥⌘H by default), or the shown page's own shortcut, also closes a Dock-opened shelf (`same_trigger`) and hands focus back as Esc does, and no case covers it. With the missing-app popover open, Esc closes only the popover, while a Dock click closes both ([Filling pages](./filling.md)). A Dock open shows the page committed last. A Dock click while it's open closes it and keeps it closed: the mouse-down closes it as an outside click in the Dock band, and the reopen that follows within 500 ms of the mouse-up is swallowed. Only a left press arms the swallow. A pinned shelf ignores outside clicks, so there the Dock's reopen closes it as `same_trigger` with nothing swallowed ([Pin open](./pin.md)).
 
 ## Sub-features
 
@@ -13,6 +13,7 @@ Clicking Hotbar's Dock icon opens the shelf above that icon, or beside it for a 
 - `B3` keeps magnified Dock icons under the shelf.
 - `B4` sits above an auto-hidden Dock, and after the Dock hides the shortcut reuses that point.
 - `B5` and `B6` open beside a left or right Dock at the click height, and the shortcut reuses that point.
+- `B7` closes on a middle-button press in the Dock band, and the next Dock click still opens: only a left press arms the swallow (M5).
 
 ## How to get to it (user POV)
 
@@ -34,8 +35,12 @@ Preconditions:
 - **Auto-hide.** Run `run B4`. The Dock-click frame sits above the revealed Dock. After the pointer leaves, the AX list frame goes off screen, and a shortcut press logs the same frame.
 - **Side Docks.** Run `run B5` (left) and `run B6` (right). The runner sets the orientation through CoreDock. The shelf sits beside the Dock list, centred on the click y, and the shortcut logs the same frame. The next case's baseline, or cleanup, puts the Dock back.
 
+- **Another button in the band.** Run `run B7` (auto-hide and Click wallpaper to reveal desktop off). It opens with the shortcut, presses the middle button on bare desktop or the Dock's own background 60 pt past the end of the icon row, or in the middle of the gap between the row's end and the display's edge when the row nearly fills the display (`dock-band-point` in `steps.jsonl`), and expects `hide` `outside_click`. Then a real Dock click must log no `trigger` with reason `swallowed` and a `show` with trigger `dock`. Before the M5 fix the middle press armed a wait for the next left mouse-up, the Dock click's own mouse-up started the swallow window, and its reopen was swallowed.
+
 ## Gotchas
 
+- On the 1024 pt runner display (run 48408407899) the icon row ran from x 31 to 993, so both points 60 pt past its ends were off screen and B7 reported blocked. The gap's middle, about 15 pt in from the edge, is still inside the app's Dock band, which spans the display's full width.
+- B7 presses the middle button, not the right one. A right-click on bare desktop opens Finder's menu and one on the Dock opens the Dock's menu. Neither may take Esc under the run's rules, and a Dock click while either menu is open only closes the menu. Both buttons took the same path in the app before the fix.
 - With magnification on, icons move under the pointer. `click-dock` re-reads the item frame up to six times, until it moves less than 3 pt, before it clicks.
 - B2 turns auto-hide off for the case, because revealing a hidden Dock takes longer than the 500 ms window. On a Mac with no bare desktop on any display, B2 is blocked.
 - B2 also turns off **Click wallpaper to reveal desktop** (WindowManager's `EnableStandardClickToShowDesktop`, restored from the snapshot). With it on, the desktop click starts the reveal, and on the CI runner the Dock dropped a click made during the reveal in 3 of 6 tries: no `trigger` line at all. With it off, 4 of 4 tries reopened. A dropped click there is macOS, not Hotbar's swallow.

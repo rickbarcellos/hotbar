@@ -53,7 +53,8 @@ public struct Page: Identifiable, Hashable, Codable, Sendable {
     public let id: PageID
     public var title: String
     public var items: [AppRef]
-    /// Nil means the positional default from `Library.pageShortcuts` until the shortcut recorder (M5) can set one.
+    /// Nil means none (Settings › Pages shows Record). A new page gets `Library.nextFreePageShortcut`, and a schema 1
+    /// file's pages get the ⌥⌘N they had by position (`Library.positionalShortcuts`).
     public var shortcut: Shortcut?
     public var colorway: Colorway?
 
@@ -70,17 +71,20 @@ public struct Page: Identifiable, Hashable, Codable, Sendable {
 public struct Library: Hashable, Sendable {
     public private(set) var pages: [Page]
     public private(set) var toggleShortcut: Shortcut?
+    public private(set) var settings: Settings
 
-    public init(pages: [Page], toggleShortcut: Shortcut? = nil) throws(EditError) {
-        try Library.validate(pages: pages, toggleShortcut: toggleShortcut)
+    public init(pages: [Page], toggleShortcut: Shortcut? = nil, settings: Settings = Settings()) throws(EditError) {
+        try Library.validate(pages: pages, toggleShortcut: toggleShortcut, settings: settings)
         self.pages = pages
         self.toggleShortcut = toggleShortcut
+        self.settings = settings
     }
 
-    /// One empty page and no shortcut, which every invariant allows.
+    /// One empty page, no shortcut and default settings, which every invariant allows.
     public init(emptyPage title: String) {
         pages = [Page(title: title)]
         toggleShortcut = nil
+        settings = Settings()
     }
 
     public func page(_ id: PageID) -> Page? {
@@ -90,11 +94,23 @@ public struct Library: Hashable, Sendable {
     /// ⌥⌘1 to ⌥⌘9, the `kVK_ANSI_1` to `kVK_ANSI_9` key codes in key order.
     static let digitKeyCodes: [UInt16] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19]
 
-    /// Each page's shortcut, aligned with `pages`: its own, or else ⌥⌘N for the Nth of the first nine pages when no
-    /// other page and not the toggle has that combination. A page past the ninth without its own gets none.
+    /// Each page's shortcut, aligned with `pages`.
     public var pageShortcuts: [Shortcut?] {
+        pages.map(\.shortcut)
+    }
+
+    /// The lowest ⌥⌘1 to ⌥⌘9 nothing else uses, for a new page; none once all nine are taken.
+    public var nextFreePageShortcut: Shortcut? {
         var taken = Set(pages.compactMap(\.shortcut))
         if let toggleShortcut { taken.insert(toggleShortcut) }
+        return Self.digitKeyCodes.lazy.map { Shortcut(keyCode: $0, modifiers: [.option, .command]) }.first { !taken.contains($0) }
+    }
+
+    /// What schema 1 meant by a page without its own shortcut: ⌥⌘N for the Nth of the first nine pages when no other page
+    /// and not the toggle has that combination. A page past the ninth without its own got none.
+    public static func positionalShortcuts(_ pages: [Page], toggle: Shortcut?) -> [Shortcut?] {
+        var taken = Set(pages.compactMap(\.shortcut))
+        if let toggle { taken.insert(toggle) }
         return pages.enumerated().map { index, page in
             if let shortcut = page.shortcut { return shortcut }
             guard index < Self.digitKeyCodes.count else { return nil }
@@ -107,6 +123,7 @@ public struct Library: Hashable, Sendable {
     public mutating func apply(_ edit: Edit) throws(EditError) {
         var pages = pages
         var toggleShortcut = toggleShortcut
+        var settings = settings
         switch edit {
         case let .addPage(page, index):
             try insert(page, into: &pages, at: index ?? pages.count)
@@ -146,14 +163,18 @@ public struct Library: Hashable, Sendable {
             pages[try position(of: id, in: pages)].colorway = colorway
         case let .setToggleShortcut(shortcut):
             toggleShortcut = shortcut
+        case let .setSettings(new):
+            settings = new
         }
-        try Library.validate(pages: pages, toggleShortcut: toggleShortcut)
+        try Library.validate(pages: pages, toggleShortcut: toggleShortcut, settings: settings)
         self.pages = pages
         self.toggleShortcut = toggleShortcut
+        self.settings = settings
     }
 
-    static func validate(pages: [Page], toggleShortcut: Shortcut?) throws(EditError) {
+    static func validate(pages: [Page], toggleShortcut: Shortcut?, settings: Settings) throws(EditError) {
         guard !pages.isEmpty else { throw .noPages }
+        guard Settings.opacityRange.contains(settings.opacity) else { throw .opacityOutOfRange(settings.opacity) }
         var ids: Set<PageID> = []
         var shortcuts: Set<Shortcut> = []
         if let toggleShortcut { shortcuts.insert(toggleShortcut) }

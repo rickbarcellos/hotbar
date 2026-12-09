@@ -25,7 +25,9 @@ final class MissingPopover {
 
     /// Opens under `icon` (screen points), its arrow on the icon's centre, kept on the icon's screen. Where there is no
     /// room below, above the Dock, it opens above the icon instead.
-    func show(for app: AppRef, name: String, relink: Relink, below icon: NSRect, over parent: NSWindow, choose: @escaping (Choice) -> Void) {
+    /// A library this run can't save shows every choice disabled (Paper 19h).
+    func show(for app: AppRef, name: String, relink: Relink, enabled: Bool, below icon: NSRect, over parent: NSWindow,
+              choose: @escaping (Choice) -> Void) {
         close()
         self.app = app
         self.choose = choose
@@ -59,6 +61,9 @@ final class MissingPopover {
         pair.addSubview(locate)
         pair.addSubview(remove)
         rows.append(pair)
+        if !enabled {
+            for button in [rows.compactMap { $0 as? NSButton }, [locate, remove]].joined() { ShelfView.disable(button) }
+        }
 
         let box = rows.reduce(2 * Self.padding - Self.gap) { $0 + $1.frame.height + Self.gap }
         let size = NSSize(width: Self.width, height: box + Self.arrow)

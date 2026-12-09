@@ -3,9 +3,6 @@ import HotbarCore
 import os
 
 extension Shortcut {
-    /// ⌃⌥⌘H, until the shortcut recorder exists.
-    static let defaultToggle = Shortcut(keyCode: UInt16(kVK_ANSI_H), modifiers: [.control, .option, .command])
-
     var carbonModifiers: UInt32 {
         var flags = 0
         if modifiers.contains(.command) { flags |= cmdKey }
@@ -16,40 +13,102 @@ extension Shortcut {
     }
 }
 
-/// Registers the toggle and page shortcuts with Carbon, which needs no permission. Each registration's id is its
-/// binding's position plus one, so the handler knows which shortcut fired.
+/// Registers the toggle and page shortcuts with Carbon, which needs no permission. `reconcile` keeps the registrations in
+/// step with the library, touching only the combinations that changed; each registration's id maps to its target, so a
+/// press finds its page by id even after the pages move.
 final class HotKeyCenter {
     fileprivate static weak var current: HotKeyCenter?
     private static let log = Logger(subsystem: "app.hotbar.Hotbar", category: "hotkey")
 
-    private let actions: [() -> Void]
-    private var handler: EventHandlerRef?
-    private var registrations: [EventHotKeyRef] = []
+    private struct Registration {
+        let ref: EventHotKeyRef
+        let id: UInt32
+        var target: ShortcutTarget
+    }
 
-    /// A shortcut another app holds, or a repeat, is logged and skipped.
-    init(_ bindings: [(shortcut: Shortcut, action: () -> Void)]) {
-        actions = bindings.map(\.action)
+    var onPress: ((ShortcutTarget) -> Void)?
+    /// While the shortcut recorder listens, nothing is registered, so a press reaches the recorder.
+    var suspended = false {
+        didSet {
+            guard suspended != oldValue, let library else { return }
+            reconcile(library)
+        }
+    }
+
+    private let stateLog: StateLog?
+    private var handler: EventHandlerRef?
+    private var registrations: [Shortcut: Registration] = [:]
+    private var failed: [Shortcut] = []
+    private var nextID: UInt32 = 1
+    private var library: Library?
+    private var logged = false
+
+    init(stateLog: StateLog?) {
+        self.stateLog = stateLog
         HotKeyCenter.current = self
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let installed = InstallEventHandler(GetApplicationEventTarget(), hotKeyPressed, 1, &spec, nil, &handler)
         if installed != noErr { Self.log.error("InstallEventHandler failed: \(installed)") }
-        for (index, binding) in bindings.enumerated() {
-            let shortcut = binding.shortcut
-            var registration: EventHotKeyRef?
-            let registered = RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers,
-                                                 EventHotKeyID(signature: hotKeySignature, id: UInt32(index + 1)),
-                                                 GetApplicationEventTarget(), 0, &registration)
-            if registered == noErr, let registration {
-                registrations.append(registration)
+    }
+
+    /// The toggle and every page's shortcut while Global shortcuts is on, none while it's off or the recorder listens.
+    /// A combination another app holds is logged and skipped, and tried again on the next reconcile.
+    func reconcile(_ library: Library) {
+        self.library = library
+        var wanted: [Shortcut: ShortcutTarget] = [:]
+        if library.settings.globalShortcuts, !suspended {
+            for (page, shortcut) in zip(library.pages, library.pageShortcuts) {
+                if let shortcut { wanted[shortcut] = .page(page.id) }
+            }
+            if let toggle = library.toggleShortcut { wanted[toggle] = .toggle }
+        }
+        var changed = !logged
+        for (shortcut, registration) in registrations where wanted[shortcut] == nil {
+            UnregisterEventHotKey(registration.ref)
+            registrations[shortcut] = nil
+            changed = true
+        }
+        var failed: [Shortcut] = []
+        for (shortcut, target) in wanted.sorted(by: { $0.key.display < $1.key.display }) {
+            if registrations[shortcut] != nil {
+                registrations[shortcut]?.target = target
+                continue
+            }
+            let id = nextID
+            nextID += 1
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers,
+                                             EventHotKeyID(signature: hotKeySignature, id: id), GetApplicationEventTarget(), 0, &ref)
+            if status == noErr, let ref {
+                registrations[shortcut] = Registration(ref: ref, id: id, target: target)
+                changed = true
             } else {
-                Self.log.error("RegisterEventHotKey \(shortcut.keyCode) with modifiers \(shortcut.modifiers.rawValue) failed: \(registered)")
+                Self.log.error("RegisterEventHotKey \(shortcut.display, privacy: .public) failed: \(status)")
+                failed.append(shortcut)
             }
         }
+        if failed != self.failed { changed = true }
+        self.failed = failed
+        guard changed else { return }
+        logged = true
+        stateLog?.record(.hotkeys, reason: failed.isEmpty ? nil : failed.map(\.display).joined(separator: ","),
+                         index: registrations.count)
+    }
+
+    /// Whether another app holds the combination: a test registration, released at once. Hotbar's own registrations
+    /// are off while the recorder listens, so they never count.
+    func isTaken(_ shortcut: Shortcut) -> Bool {
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers,
+                                         EventHotKeyID(signature: hotKeySignature, id: 0), GetApplicationEventTarget(),
+                                         OptionBits(kEventHotKeyExclusive), &ref)
+        if let ref { UnregisterEventHotKey(ref) }
+        return status == eventHotKeyExistsErr
     }
 
     fileprivate func pressed(_ id: UInt32) {
-        guard id >= 1, id <= actions.count else { return }
-        actions[Int(id) - 1]()
+        guard let target = registrations.values.first(where: { $0.id == id })?.target else { return }
+        onPress?(target)
     }
 }
 

@@ -122,6 +122,7 @@ final class Input {
     private let source = CGEventSource(stateID: .hidSystemState)
     private var heldKeys: [(CGKeyCode, CGEventFlags)] = []
     private var heldMouse: CGPoint?
+    private var heldOther: (point: CGPoint, button: CGMouseButton)?
     private var swiping = false
 
     init(dryRun: Bool, trace: @escaping (String, [String: Any]) -> Void) {
@@ -203,6 +204,35 @@ final class Input {
         }
     }
 
+    /// Holds one unmodified key down, typed as type() types it, for checks between key-down and key-up; keyUp lets go.
+    func keyDown(_ key: String) throws {
+        guard let code = keyCodes[key.lowercased()] else { throw DriveError.usage("unknown key \(key)") }
+        trace("key-down", ["key": key])
+        do {
+            var units = Array(key.utf16)
+            let e = self.key(code, down: true, flags: [])
+            e.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
+            try post(e)
+            heldKeys.append((code, []))
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
+    /// Lets go of the key keyDown holds.
+    func keyUp() throws {
+        guard let (code, flags) = heldKeys.last else { return }
+        trace("key-up", ["code": Int(code)])
+        do {
+            try post(key(code, down: false, flags: flags))
+            heldKeys.removeLast()
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
     private func mouse(_ type: CGEventType, _ p: CGPoint) -> CGEvent {
         CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!
     }
@@ -247,6 +277,28 @@ final class Input {
                 heldMouse = nil
                 try pause(count > 1 ? 0.07 : 0.02)
             }
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
+    /// A click of the right or middle button at p.
+    func otherClick(at p: CGPoint, button: CGMouseButton, glide: Bool = true) throws {
+        if glide { try move(to: p) }
+        trace("other-click", ["at": point(p), "button": button == .right ? "right" : "middle"])
+        let (downType, upType): (CGEventType, CGEventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.otherMouseDown, .otherMouseUp)
+        do {
+            let down = CGEvent(mouseEventSource: source, mouseType: downType, mouseCursorPosition: p, mouseButton: button)!
+            down.setIntegerValueField(.mouseEventClickState, value: 1)
+            try post(down)
+            heldOther = (p, button)
+            try pause(0.06)
+            let up = CGEvent(mouseEventSource: source, mouseType: upType, mouseCursorPosition: p, mouseButton: button)!
+            up.setIntegerValueField(.mouseEventClickState, value: 1)
+            try post(up)
+            heldOther = nil
+            try pause(0.02)
         } catch {
             releaseAll()
             throw error
@@ -359,6 +411,10 @@ final class Input {
         swiping = false
         if let p = heldMouse { try? post(mouse(.leftMouseUp, p), checked: false) }
         heldMouse = nil
+        if let (p, button) = heldOther {
+            try? post(CGEvent(mouseEventSource: source, mouseType: button == .right ? .rightMouseUp : .otherMouseUp, mouseCursorPosition: p, mouseButton: button)!, checked: false)
+        }
+        heldOther = nil
         for (code, flags) in heldKeys.reversed() {
             let modifier = modifierKeys.values.contains { $0.code == code }
             try? post(key(code, down: false, flags: modifier ? [] : flags, modifier: modifier), checked: false)

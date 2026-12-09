@@ -8,14 +8,20 @@ final class ShelfController {
 
     let panel: ShelfPanel
     private(set) var state = ShelfState.hidden(lastDismissal: nil)
-    var placement = Placement.dock(.centre)
+    var placement: Placement { library.settings.placement }
     /// The flip bench keeps the shelf open through outside clicks and hears about every other hide.
     var ignoresOutsideClicks = false
     var onHide: ((HideReason) -> Void)?
+    /// After every edit that applied, from the shelf or from another window.
+    var onLibraryChange: ((Library) -> Void)?
+    /// The header's Settings button; the shelf has already closed.
+    var onOpenSettings: (() -> Void)?
+    /// The ask card's Send feedback, with where it came from for the state log.
+    var onOpenFeedback: ((String) -> Void)?
 
-    private let view: ShelfView
-    private var library: Library
-    private var pages: [Page] { library.pages }
+    let view: ShelfView
+    private(set) var library: Library
+    var pages: [Page] { library.pages }
     /// Nil for a run that must never write the library: every edit is refused.
     private let writer: LibraryWriter?
     /// Where an unreadable library was moved aside, for the notice's Show File.
@@ -27,9 +33,11 @@ final class ShelfController {
     private var lastPage = 0
     private var iconScale: CGFloat = 0
     private let signposter = OSSignposter(subsystem: "app.hotbar.Hotbar", category: "open")
-    private let stateLog: StateLog?
+    let stateLog: StateLog?
     private var dockPreferences = DockPreferences.read()
     private var dockAnchors: [CGDirectDisplayID: CGPoint] = [:]
+    /// Free placement's origin per display, relative to the screen's bottom-left corner, saved when a drag ends.
+    private var freeOrigins = ShelfController.readFreeOrigins()
     private var outsideClickMonitor: Any?
     private var mouseUpMonitor: Any?
     private var finishShowPending = false
@@ -39,6 +47,13 @@ final class ShelfController {
     private var anchors: [NSWindow] = []
     /// The last app other than Hotbar to become active: where closing a Dock-opened shelf hands focus back.
     private var previousApp: NSRunningApplication?
+    /// The search or filter on the shelf now (ShelfControllerSearch.swift).
+    var session = SearchSession()
+    let macSearch = MacAppSearch()
+    private var askCard = AskCardStore.load()
+    /// The day an open last showed the notice strip: the ask waits for the next day (Paper 20i).
+    private var noticeDay: UseDay?
+    private var dayObserver: (any NSObjectProtocol)?
 
     /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another. A load that
     /// found a problem says so in the notice strip.
@@ -50,10 +65,12 @@ final class ShelfController {
         panel = ShelfPanel(contentView: view)
         stateLog = StateLog.open(panel: panel)
         view.onEvent = { [weak self] in self?.viewEvent($0) }
+        applySettings()
         if let notice = loaded.notice {
             view.setNotice(notice.strip(showsFile: loaded.kept != nil))
             stateLog?.record(.notice, reason: notice.reason)
         }
+        decideAskCard()
         prepareIcons()
         checkPresence()
         installCommitObserver()
@@ -65,7 +82,13 @@ final class ShelfController {
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkPresence() }
+            MainActor.assumeIsolated {
+                self?.checkPresence()
+                self?.decideAskCard()
+            }
+        }
+        dayObserver = NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.decideAskCard() }
         }
         trackPreviousApp()
         warm()
@@ -118,6 +141,7 @@ final class ShelfController {
 
     /// A page shortcut for another page while the shelf is open. Keys never animate.
     private func switchPage(to page: Int) {
+        endSession()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         view.switchPage(to: page, .shortcut)
@@ -128,8 +152,10 @@ final class ShelfController {
     private func finishShow() {
         guard state.isShown else { return }
         let interval = signposter.beginInterval("finishShow", id: signposter.makeSignpostID())
+        panel.warming = false
         panel.makeKey()
         view.syncMenu()
+        countAskDay()
         if outsideClickMonitor == nil {
             outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
                 [weak self] event in self?.outsideClick(event)
@@ -141,7 +167,9 @@ final class ShelfController {
     /// A launch lets the launched app take focus. An outside click away from the Dock already gave the clicked app
     /// focus, so Hotbar only steps aside. Everything else hands focus back. Presence is checked again once the shelf is
     /// gone, never on the way in.
-    private func hide(_ dismissal: Dismissal) {
+    /// `logged` names a close the dismissal doesn't, and `handsBack` false leaves focus alone for a Hotbar window that
+    /// opens next.
+    private func hide(_ dismissal: Dismissal, logged: String? = nil, handsBack: Bool = true) {
         finishShowPending = false
         if let monitor = outsideClickMonitor {
             NSEvent.removeMonitor(monitor)
@@ -149,10 +177,12 @@ final class ShelfController {
         }
         closePopover()
         panel.orderOut(nil)
+        endSession()
         view.reset()
-        stateLog?.record(.hide, reason: dismissal.reason.rawValue, page: pages[lastPage].id)
+        stateLog?.record(.hide, reason: logged ?? dismissal.reason.rawValue, page: pages[lastPage].id)
+        decideAskCard()
         switch dismissal {
-        case .launch: break
+        case _ where !handsBack, .launch: break
         case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
         case .esc, .sameTrigger, .outsideClick(inDockBand: true, _): handBack()
         }
@@ -160,14 +190,17 @@ final class ShelfController {
         onHide?(dismissal.reason)
     }
 
+    /// Only a left press in the Dock band can be a Dock click on Hotbar, so only it arms the swallow window. A right or
+    /// middle press there still hands focus back, but never waits for a left mouse-up that belongs to a later click.
+    /// A pinned shelf stays open (Paper 20l); a click on Hotbar's Dock icon then closes it as a trigger.
     private func outsideClick(_ event: NSEvent) {
-        guard !ignoresOutsideClicks else { return }
+        guard !ignoresOutsideClicks, !library.settings.pinned else { return }
         let pointer = NSEvent.mouseLocation
         let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
-        let dismissal = Dismissal.outsideClick(inDockBand: inDockBand, at: event.timestamp)
-        guard state.dismiss(dismissal) else { return }
-        if inDockBand { watchMouseUp() }
-        hide(dismissal)
+        let armed = inDockBand && event.type == .leftMouseDown
+        guard state.dismiss(.outsideClick(inDockBand: armed, at: event.timestamp)) else { return }
+        if armed { watchMouseUp() }
+        hide(.outsideClick(inDockBand: inDockBand, at: event.timestamp))
     }
 
     /// The Dock sends its reopen after the click's mouse-up, so the swallow window runs from there.
@@ -233,9 +266,28 @@ final class ShelfController {
         guard let screen = shown ?? Self.screen(containing: pointer) else { return }
         let display = screen.displayID
         if savingDockAnchor { dockAnchors[display] = pointer }
-        let strip = view.notice == nil ? 0 : ShelfView.noticeHeight
-        let frame = band(on: screen).shelfFrame(size: view.layout.size, strip: strip, placement: placement, dockAnchor: dockAnchors[display], freeOrigin: nil)
+        let placement = placement
+        let frame = band(on: screen).shelfFrame(size: view.layout.size, strip: view.stripHeight, placement: placement, dockAnchor: dockAnchors[display],
+                                                freeOrigin: placement == .free ? freeOrigins[display] : nil)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
+    }
+
+    /// A drag of the header let go: the shelf opens there on this display from now on.
+    private func saveFreeOrigin() {
+        guard let screen = panel.screen else { return }
+        freeOrigins[screen.displayID] = CGPoint(x: panel.frame.minX - screen.frame.minX, y: panel.frame.minY - screen.frame.minY)
+        let saved = freeOrigins.reduce(into: [String: [Double]]()) { $0[String($1.key)] = [$1.value.x, $1.value.y] }
+        UserDefaults.standard.set(saved, forKey: Self.freeOriginsKey)
+    }
+
+    private static let freeOriginsKey = "freeOrigins"
+
+    private static func readFreeOrigins() -> [CGDirectDisplayID: CGPoint] {
+        let saved = UserDefaults.standard.dictionary(forKey: freeOriginsKey) as? [String: [Double]] ?? [:]
+        return saved.reduce(into: [:]) { origins, entry in
+            guard let display = CGDirectDisplayID(entry.key), entry.value.count == 2 else { return }
+            origins[display] = CGPoint(x: entry.value[0], y: entry.value[1])
+        }
     }
 
     private func band(on screen: NSScreen) -> DockBand {
@@ -257,11 +309,11 @@ final class ShelfController {
 
     private func viewEvent(_ event: ShelfView.Event) {
         switch event {
-        case .escape: popover.isShown ? closePopover() : dismiss(.esc)
+        case .escape: escape()
         case .pointerDown: closePopover()
         case let .press(app): stateLog?.record(.press, app: app.bundleID)
         case let .label(app): stateLog?.record(.label, app: app.bundleID)
-        case let .launch(app): launch(app)
+        case let .launch(app, reason): launch(app, reason: reason)
         case let .missing(app, index): openPopover(app, index: index)
         case let .page(page, change): committed(page, change)
         case .menuOpened: stateLog?.record(.menuOpened)
@@ -269,6 +321,19 @@ final class ShelfController {
         case let .drag(drag): dragged(drag)
         case let .edit(edits, reason): apply(edits, reason: reason)
         case let .notice(action): closeNotice(showingFile: action == .showFile)
+        case .moved: saveFreeOrigin()
+        case let .search(text): searchChanged(text)
+        case .filterMenu: openFilterMenu()
+        case let .filterPicked(filter): pickFilter(filter)
+        case let .scopePicked(scope): pickScope(scope)
+        case .allPages: pickScope(.allPages)
+        case .clearFilter: clearFilter("x")
+        case .settings: openSettings()
+        case let .openResult(app, reason): launch(app, reason: reason)
+        case let .openMacApp(app, reason): launch(app.app, reason: reason)
+        case let .addMacApp(app): addFromMac(app)
+        case let .focus(index, reason): stateLog?.record(.focus, reason: reason, index: index)
+        case let .askCard(action): askCardPicked(action)
         }
     }
 
@@ -280,9 +345,15 @@ final class ShelfController {
         closePopover()
     }
 
-    /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
-    /// The app opens from its saved path, never another copy that shares its bundle ID.
-    private func launch(_ app: AppRef) {
+    /// The header's Settings button: the shelf closes without handing focus back, since the Settings window takes it.
+    private func openSettings() {
+        if state.dismiss(.esc) { hide(.esc, logged: "settings", handsBack: false) }
+        onOpenSettings?()
+    }
+
+    /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn, unless
+    /// it's pinned (Paper 20m). The app opens from its saved path, never another copy that shares its bundle ID.
+    func launch(_ app: AppRef, reason: String) {
         let interval = signposter.beginInterval("launch", id: signposter.makeSignpostID())
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
@@ -293,8 +364,8 @@ final class ShelfController {
             Task { @MainActor in self?.handBack() }
         }
         signposter.endInterval("launch", interval)
-        stateLog?.record(.launch, app: app.bundleID)
-        dismiss(.launch)
+        stateLog?.record(.launch, reason: reason, app: app.bundleID)
+        if !library.settings.pinned { dismiss(.launch) }
     }
 
     /// Rasterizes every page's icons off the main actor at the sharpest screen's scale, each app once however many pages
@@ -308,7 +379,7 @@ final class ShelfController {
     }
 
     /// Each app on any page, once.
-    private var allApps: [AppRef] {
+    var allApps: [AppRef] {
         var seen: Set<String> = []
         return pages.flatMap(\.items).filter { seen.insert($0.path).inserted }
     }
@@ -338,7 +409,7 @@ final class ShelfController {
 
     /// Applies a drop or a popover choice, then writes the file in the background. `reason` names a removal (drag_out,
     /// remove) or a relink (use, locate); `page` is the clicked tile's page for a relink. A run that can't save refuses.
-    private func apply(_ edits: [Edit], reason: String?, page: PageID? = nil) {
+    func apply(_ edits: [Edit], reason: String?, page: PageID? = nil) {
         guard let writer else {
             if let app = edits.lazy.compactMap(\.app).first {
                 stateLog?.record(.refused, reason: DropRefusal.readOnly.reason, app: app.bundleID, page: page ?? pages[view.strip.page].id)
@@ -356,14 +427,19 @@ final class ShelfController {
             Self.log.error("Edit refused: \(String(describing: error))")
             return
         }
+        let committed = pages[lastPage].id
         library = next
+        lastPage = pages.firstIndex { $0.id == committed } ?? min(lastPage, pages.count - 1)
         for line in lines {
             stateLog?.record(line.event, reason: line.reason, app: line.app.bundleID, page: line.page, index: line.index, from: line.from,
                              path: line.path)
         }
-        if view.update(library), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
+        applySettings()
+        if view.update(library, page: lastPage), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
+        if session.isActive { refreshResults() }
         renderIcons(view.unrendered(allApps))
         checkPresence()
+        onLibraryChange?(library)
         writer.save(library) { [weak self] error in
             if let error {
                 self?.stateLog?.record(.saveFailed, reason: error.localizedDescription)
@@ -371,6 +447,22 @@ final class ShelfController {
                 self?.stateLog?.record(.saved)
             }
         }
+    }
+
+    /// The settings the shelf draws or behaves by, from the library. Placement is read on the next open.
+    private func applySettings() {
+        panel.setPinned(library.settings.pinned)
+        view.setOpacity(library.settings.opacity)
+        view.movable = library.settings.placement == .free
+        view.numberKeys = library.settings.numberKeys
+    }
+
+    /// The committed page, for the search's Add to <page> and results.
+    var lastPageIndex: Int { lastPage }
+    var popoverShown: Bool { popover.isShown }
+
+    func dismissPopover() {
+        closePopover()
     }
 
     /// Waits for the last write, for quitting.
@@ -413,7 +505,7 @@ final class ShelfController {
         setMissing(missing)
         guard let icon = view.iconScreenFrame(index) else { return }
         let page = pages[view.strip.page].id
-        popover.show(for: app, name: view.name(of: app), relink: relink, below: icon, over: panel) { [weak self] choice in
+        popover.show(for: app, name: view.name(of: app), relink: relink, enabled: writer != nil, below: icon, over: panel) { [weak self] choice in
             guard let self else { return }
             stateLog?.record(.popoverClosed, app: app.bundleID)
             switch choice {
@@ -448,6 +540,66 @@ final class ShelfController {
         }
     }
 
+    // MARK: Ask card
+
+    /// Whether the next open shows the ask: at launch, after every close, on a new day and on wake, never while opening,
+    /// so the strip is in place before the shelf orders in. Not on a day the notice showed.
+    private func decideAskCard() {
+        guard !state.isShown else { return }
+        let today = AskCardStore.today
+        view.setAskCard(askCard != .done && askCard.shows(on: today) && noticeDay != today)
+    }
+
+    /// After the first frame: this open counts as a day of use, unless a notice strip took the top of the shelf.
+    private func countAskDay() {
+        if view.notice != nil { noticeDay = AskCardStore.today }
+        guard askCard != .done, view.notice == nil else { return }
+        let next = askCard.opened(on: AskCardStore.today)
+        if next != askCard {
+            askCard = next
+            AskCardStore.save(next)
+        }
+        if view.showsAskCard { stateLog?.record(.askCard, reason: "shown") }
+    }
+
+    /// Any button ends the ask for good, and the strip goes with the header, grid and dots staying put (Paper 18b). Star
+    /// opens the repository in the browser; Send feedback closes the shelf for the Feedback window, which would
+    /// otherwise open under it.
+    private func askCardPicked(_ action: AskCardStrip.Action) {
+        askCard = .done
+        AskCardStore.save(.done)
+        stateLog?.record(.askCard, reason: action.rawValue)
+        view.setAskCard(false)
+        if state.isShown { resizeKeepingHeader() }
+        switch action {
+        case .star:
+            if let url = URL(string: "https://github.com/rickbarcellos/hotbar") { NSWorkspace.shared.open(url) }
+        case .feedback:
+            if state.dismiss(.esc) { hide(.esc, logged: "feedback", handsBack: false) }
+            onOpenFeedback?("ask_card")
+        case .close:
+            break
+        }
+    }
+
+    /// The search field hides the ask while it's open.
+    func setAskHidden(_ hidden: Bool) {
+        let before = view.stripHeight
+        view.setAskHidden(hidden)
+        if state.isShown, view.stripHeight != before { resizeKeepingHeader() }
+    }
+
+    /// The strip above the header came or went: the header, grid and dots stay where they are, and a shelf that would
+    /// leave the screen moves down just enough.
+    private func resizeKeepingHeader() {
+        var frame = panel.frame
+        frame.size.height = view.frame.height
+        if let visible = panel.screen?.visibleFrame, frame.maxY > visible.maxY - DockBand.gap {
+            frame.origin.y = max(visible.minY, visible.maxY - DockBand.gap - frame.height)
+        }
+        panel.setFrame(frame, display: true)
+    }
+
     // MARK: Notice
 
     /// Show File reveals the kept file in Finder. Either button closes the strip and the shelf shrinks back at once.
@@ -459,12 +611,16 @@ final class ShelfController {
     }
 
     /// Orders the panel in off-screen once so the first real open finds the window server, material and text caches warm.
+    /// It refuses key meanwhile, so the launch activating Hotbar never makes it key.
     private func warm() {
+        panel.warming = true
         panel.setFrameOrigin(NSPoint(x: -30000, y: -30000))
         panel.orderFrontRegardless()
         Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.state.isShown else { return }
+                guard let self else { return }
+                self.panel.warming = false
+                guard !self.state.isShown else { return }
                 self.panel.orderOut(nil)
             }
         }
