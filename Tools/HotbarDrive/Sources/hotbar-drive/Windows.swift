@@ -50,9 +50,18 @@ extension Run {
         }
     }
 
-    /// Hotbar's AX windows (the shelf, popovers, Settings, Feedback), its menu bar left out.
+    /// Hotbar's AX windows (the shelf, popovers, Settings, Feedback) and their sheets (an alert over Settings), its
+    /// menu bar left out. A sheet can sit among the app's children, under its window, or only be the focused window.
     var hotbarWindows: [HotbarWindow] {
-        targetWindows.filter { AX.role($0) == kAXWindowRole }.compactMap { w in
+        let roles: Set<String> = [kAXWindowRole, kAXSheetRole]
+        let focused: AXUIElement? = AX.get(AXUIElementCreateApplication(targetPID), kAXFocusedWindowAttribute)
+        var found: [AXUIElement] = []
+        for w in targetWindows + (focused.map { [$0] } ?? []) where roles.contains(AX.role(w)) {
+            for e in [w] + AX.children(w).filter({ AX.role($0) == kAXSheetRole }) where !found.contains(where: { CFEqual($0, e) }) {
+                found.append(e)
+            }
+        }
+        return found.compactMap { w in
             AX.frame(w).map { HotbarWindow(ax: w, title: AX.get(w, kAXTitleAttribute) ?? "", frame: $0, controls: Self.controls(w)) }
         }
     }

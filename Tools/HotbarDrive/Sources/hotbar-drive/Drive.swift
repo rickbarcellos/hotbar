@@ -439,8 +439,11 @@ final class Run {
 
     func clickTextEdit(avoiding shelf: CGRect?) throws {
         guard let w = textEditBounds() else { throw DriveError.setup("TextEdit has no window on screen") }
-        let candidates = [CGPoint(x: w.minX + 140, y: w.minY + 140), CGPoint(x: w.maxX - 140, y: w.minY + 140), CGPoint(x: w.midX, y: w.midY)]
-        let free = candidates.filter { c in shelf.map { !$0.insetBy(dx: -12, dy: -12).contains(c) } ?? true }
+        let preferred = [CGPoint(x: w.minX + 140, y: w.minY + 140), CGPoint(x: w.maxX - 140, y: w.minY + 140), CGPoint(x: w.midX, y: w.midY)]
+        let text = stride(from: w.minY + 100, through: w.maxY - 30, by: 20).flatMap { y in
+            stride(from: w.minX + 30, through: w.maxX - 30, by: 20).map { CGPoint(x: $0, y: y) }
+        }
+        let free = (preferred + text).filter { c in shelf.map { !$0.insetBy(dx: -12, dy: -12).contains(c) } ?? true }
         guard let p = free.first(where: { World.topWindow(at: $0)?.pid == textPID }) ?? free.first else {
             throw DriveError.setup("the shelf covers every TextEdit click point")
         }

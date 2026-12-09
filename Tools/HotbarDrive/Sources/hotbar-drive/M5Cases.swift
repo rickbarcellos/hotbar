@@ -89,15 +89,17 @@ private func cancelFeedback(_ r: Run, _ w: HotbarWindow?) throws {
 private let placements = ["Dock icon", "Screen centre", "Free"]
 private let alignments = ["Left", "Centre", "Right"]
 
-/// A segmented control by its segments. It draws its own segments and gives VoiceOver a segmented picker in their place,
-/// whose group carries no name, so it is found by its radio buttons and spans their union.
+/// A segmented control by its segments: a group named for the setting with a button per segment, found by the
+/// segments and spanning their union.
+private let segmentRoles: Set<String> = [kAXRadioButtonRole, kAXButtonRole]
+
 private func segmented(_ w: HotbarWindow?, _ labels: [String]) -> CGRect? {
-    let frames = labels.compactMap { l in w?.control(l, roles: [kAXRadioButtonRole])?.frame }
+    let frames = labels.compactMap { l in w?.control(l, roles: segmentRoles)?.frame }
     return frames.count == labels.count ? frames.dropFirst().reduce(frames[0]) { $0.union($1) } : nil
 }
 
 private func segmentedSummary(_ w: HotbarWindow?) -> String {
-    w.map { $0.controls.filter { $0.role == kAXRadioButtonRole || $0.role == kAXRadioGroupRole }.map(\.summary).joined(separator: "; ") } ?? "no Settings window"
+    w.map { $0.controls.filter { segmentRoles.contains($0.role) && (placements + alignments).contains($0.label) }.map(\.summary).joined(separator: "; ") } ?? "no Settings window"
 }
 
 /// The shelf's frame is centred on the visible frame of the screen it opened on.
@@ -145,7 +147,7 @@ private let settingsFromGear = Case("K1", "settings", "The shelf's gear opens Se
         try pause(0.3)
         let after = r.dry ? nil : r.settingsWindow
         r.check("AX: the Alignment row is gone with Screen centre", r.dry ? nil : after.map { w in
-            segmented(w, placements) != nil && !alignments.contains { w.control($0, roles: [kAXRadioButtonRole]) != nil } && !w.has("Alignment")
+            segmented(w, placements) != nil && !alignments.contains { w.control($0, roles: segmentRoles) != nil } && !w.has("Alignment")
         }, segmentedSummary(after))
         r.observe("settings changed")
         try closeSettings(r, after ?? w)
@@ -378,7 +380,7 @@ private func askToDelete(_ r: Run, _ page: Fixture.Page) throws -> HotbarWindow?
     var alert: HotbarWindow?
     let shown = r.dry ? nil : try waitUntil(1.5) { alert = deleteAlert(r, page); return alert != nil }
     r.check("AX: Delete \u{201C}\(page.title)\u{201D}? with Its apps stay on your Mac., Cancel and Delete", shown.map { $0 && alert.map { a in a.texts.contains { $0.contains("Its apps stay on your Mac.") } && a.control("Cancel", roles: [kAXButtonRole]) != nil } == true },
-            alert.map { $0.controls.filter { !$0.label.isEmpty || !$0.value.isEmpty }.prefix(20).map(\.summary).joined(separator: "; ") } ?? "AX windows \(r.hotbarWindows.map { "\($0.title.debugDescription) at \(rect($0.frame))" })")
+            alert.map { $0.controls.filter { !$0.label.isEmpty || !$0.value.isEmpty }.prefix(20).map(\.summary).joined(separator: "; ") } ?? "AX windows \(r.hotbarWindows.map { "\($0.title.debugDescription) at \(rect($0.frame))" }), app children \(r.targetWindows.map { AX.role($0) })")
     r.observe("delete \(page.title)")
     return alert
 }
@@ -718,29 +720,26 @@ private let feedbackFromHelp = Case("M3", "feedback", "Help › Send Feedback…
         let settings = try openSettingsFromGear(r, e)
         let help = r.dry ? nil : r.menuBarItem("Help")
         if let f = help?.frame {
-            let p = CGPoint(x: f.midX, y: f.midY)
-            try r.require(.menuBar, at: p, "the press on Help")
-            try r.input.move(to: p)
-            try r.input.mouseDown(at: p)
+            try r.click(CGPoint(x: f.midX, y: f.midY), on: .menuBar)
         } else if !r.dry {
             throw DriveError.setup("Hotbar's menu bar has no Help item while Hotbar is in front")
         }
         let open = r.dry ? nil : try waitUntil(1.5) { r.pageMenuWindow() != nil }
-        r.check("outside: the Help menu is on screen while the button is held", open, "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+        r.check("outside: the Help menu is on screen after the click on Help", open, "target windows \(World.windows(pid: r.targetPID).map(\.json))")
         let items = r.dry ? [] : r.menuBarMenu("Help")
         r.check("AX: Help lists Send Feedback\u{2026} and Hotbar Website", r.dry ? nil : ["Send Feedback\u{2026}", "Hotbar Website"].allSatisfy { t in items.contains { $0.title == t } }, "\(items.map(\.title))")
         r.observe("Help menu")
         let m = r.mark()
         if let f = items.first(where: { $0.title == "Send Feedback\u{2026}" })?.frame {
             let p = CGPoint(x: f.midX, y: f.midY)
-            try r.require(.menu, at: p, "letting go on Send Feedback\u{2026}")
-            try r.input.drag(to: p, duration: 0.2)
+            try r.require(.menu, at: p, "the click on Send Feedback\u{2026}")
+            try r.input.move(to: p)
             try pause(0.2)
             r.record("menu-item", ["title": "Send Feedback\u{2026}", "highlighted": highlighted(r, "Help", "Send Feedback\u{2026}").map { $0 as Any } ?? NSNull()])
-            try r.input.mouseUp()
-        } else {
-            try r.input.mouseUp()
-            if !r.dry { throw DriveError.setup("the Help menu has no Send Feedback\u{2026} item with a frame; items \(items.map(\.title))") }
+            try r.input.click(at: p, glide: false)
+        } else if !r.dry {
+            try r.esc()
+            throw DriveError.setup("the Help menu has no Send Feedback\u{2026} item with a frame; items \(items.map(\.title))")
         }
         let w = try expectFeedbackOpened(r, "help", since: m)
         try cancelFeedback(r, w)
