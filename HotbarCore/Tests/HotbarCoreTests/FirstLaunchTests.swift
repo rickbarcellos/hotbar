@@ -32,7 +32,7 @@ struct FirstLaunchTests {
         #expect(library.pages.count == 1)
         #expect(library.pages[0].title == "Everyday")
         #expect(library.pages[0].items == Array(apps.prefix(Page.capacity)))
-        #expect(library.toggleShortcut == nil)
+        #expect(library.toggleShortcut == .legacyToggle)
     }
 
     @Test func anEmptyDockGivesOneEmptyPage() {
