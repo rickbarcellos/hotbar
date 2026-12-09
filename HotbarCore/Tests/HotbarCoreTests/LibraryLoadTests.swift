@@ -3,7 +3,7 @@ import Testing
 import HotbarCore
 
 private let current = try! LibraryCodec.decode(LibraryCodec.encode(Library(emptyPage: "Now")))
-private let newer = try! LibraryCodec.decode(Data(#"{"schema": 2, "pages": [{"id": "p", "title": "Later", "items": []}]}"#.utf8))
+private let newer = try! LibraryCodec.decode(Data(#"{"schema": 3, "pages": [{"id": "p", "title": "Later", "items": []}]}"#.utf8))
 
 struct LibraryLoadPlanTests {
     struct Case: Sendable, CustomTestStringConvertible {
@@ -39,9 +39,9 @@ struct LibraryLoadPlanTests {
              source: .firstLaunch, renamePrimary: true, renameBackup: false, readOnly: false, notice: .startedOver),
         Case(name: "a corrupt library and a corrupt backup", primary: .failed(.malformed), backup: .failed(.malformed),
              source: .firstLaunch, renamePrimary: true, renameBackup: true, readOnly: false, notice: .startedOver),
-        Case(name: "a newer library it can't read, with a backup", primary: .failed(.newerSchema(2)), backup: .decoded(current),
+        Case(name: "a newer library it can't read, with a backup", primary: .failed(.newerSchema(3)), backup: .decoded(current),
              source: .backup, renamePrimary: false, renameBackup: false, readOnly: true, notice: .readOnly),
-        Case(name: "a newer library it can't read, no backup", primary: .failed(.newerSchema(2)), backup: .failed(.malformed),
+        Case(name: "a newer library it can't read, no backup", primary: .failed(.newerSchema(3)), backup: .failed(.malformed),
              source: .firstLaunch, renamePrimary: false, renameBackup: false, readOnly: true, notice: .readOnly),
     ])
     func decides(_ c: Case) {

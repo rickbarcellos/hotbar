@@ -65,6 +65,19 @@ nonisolated enum AX {
 
     @discardableResult
     static func press(_ e: AXUIElement) -> Bool { AXUIElementPerformAction(e, kAXPressAction as CFString) == .success }
+
+    /// The element a click at p (CG points) would hit, from the system-wide hit test.
+    static func element(at p: CGPoint) -> AXUIElement? {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit) == .success else { return nil }
+        return hit
+    }
+
+    static func pid(_ e: AXUIElement) -> pid_t {
+        var pid: pid_t = 0
+        AXUIElementGetPid(e, &pid)
+        return pid
+    }
 }
 
 struct Display {

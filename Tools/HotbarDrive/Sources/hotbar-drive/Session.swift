@@ -20,6 +20,8 @@ struct Session: Codable {
     var addedDesktop: Int?
     /// The HOTBAR_LIBRARY the target runs with after a case relaunched it; nil is the fixture launch wrote.
     var library: String?
+    /// The app's own preferences domain when the run started, as a binary plist, put back at cleanup.
+    var appDefaults: Data?
 
     func pid(_ role: String) -> Int32 { started.first { $0.role == role }?.pid ?? 0 }
     var appURL: URL { URL(fileURLWithPath: app) }
@@ -125,7 +127,9 @@ enum Lifecycle {
         let stateLog = out.appending(path: "state.jsonl")
         var s = Session(out: out.path, app: app.path, bundleID: bundleID, stateLog: stateLog.path, snapshot: Settings.read(),
                         dockHost: World.dock()?.host?.uuid, spaces: Spaces.current())
+        s.appDefaults = AppDefaults.take(bundleID)
         Store.save(s)
+        AppDefaults.clear(bundleID)
         let te = try open(textEdit, args: ["-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO", "-ApplePersistenceIgnoreState", "YES"], env: [:])
         s.started.append(Started(pid: te, bundleID: "com.apple.TextEdit", role: "textedit"))
         Store.save(s)
@@ -149,28 +153,48 @@ enum Lifecycle {
         return s
     }
 
-    /// Quits the recorded target and opens the same app again with the same state log and HOTBAR_LIBRARY=library, records
-    /// the new pid as the target, then waits for its off-screen warm-up (became_key) and its Dock item. Posts nothing and
-    /// never waits on the guard, so it also runs after a trip. Returns the state-log line count before the open.
-    static func relaunch(_ s: inout Session, library: URL) throws -> (pid: Int32, mark: Int, quit: String) {
+    /// Quits the recorded target and opens the same app again with the same state log, HOTBAR_LIBRARY=library and any
+    /// extra environment (HOTBAR_TODAY_OFFSET, HOTBAR_FEEDBACK_URL), on an empty preferences domain when freshDefaults,
+    /// and records the new pid as the target. whileOpening runs as soon as the open is requested, before the app has
+    /// started. Then it waits until the app is ready: the launch's `hotkeys` line (M5 builds, whose warm-up never takes
+    /// key) or the off-screen warm-up's became_key (builds before M5), then the Dock item. Posts nothing itself and never
+    /// waits on the guard, so it also runs after a trip. Returns the state-log line count before the open.
+    static func relaunch(_ s: inout Session, library: URL, env: [String: String] = [:], freshDefaults: Bool = false,
+                         whileOpening: () throws -> Void = {}) throws -> (pid: Int32, mark: Int, quit: String) {
         let old = s.pid("target")
         let quit = World.alive(old) ? terminate(old) : "already gone"
+        if freshDefaults { AppDefaults.clear(s.bundleID) }
         let log = StateLog(path: s.stateLog)
         let mark = log.events().count
-        let pid = try open(s.appURL, args: [], env: ["HOTBAR_STATE_LOG": s.stateLog, "HOTBAR_LIBRARY": library.path], newInstance: true)
+        let opening = request(s.appURL, args: [], env: env.merging(["HOTBAR_STATE_LOG": s.stateLog, "HOTBAR_LIBRARY": library.path]) { $1 }, newInstance: true)
+        try whileOpening()
+        let pid = try opened(s.appURL, opening)
         s.started.removeAll { $0.role == "target" }
         s.started.append(Started(pid: pid, bundleID: s.bundleID, role: "target"))
         s.library = library.path == s.fixtureURL.path ? nil : library.path
         Store.save(s)
-        guard poll(10, { log.events().dropFirst(mark).contains { $0.event == "became_key" } }) else {
-            throw DriveError.setup("the relaunched app (pid \(pid)) logged no warm-up became_key within 10 s")
+        var ready: String?
+        guard poll(10, {
+            ready = log.events().dropFirst(mark).first { $0.event == "hotkeys" || $0.event == "became_key" }?.event
+            return ready != nil
+        }) else {
+            throw DriveError.setup("the relaunched app (pid \(pid)) logged neither its launch hotkeys line nor a warm-up became_key within 10 s")
         }
-        _ = poll(2) { log.events().dropFirst(mark).contains { $0.event == "resigned_key" } }
+        if ready == "became_key" {
+            _ = poll(2) { log.events().dropFirst(mark).contains { $0.event == "resigned_key" } }
+        } else {
+            idle(0.6)
+        }
         guard poll(10, { World.dockItem(s.appURL) != nil }) else { throw DriveError.setup("no Dock item for \(s.app) after the relaunch") }
         return (pid, mark, quit)
     }
 
     private static func open(_ app: URL, args: [String], env: [String: String], newInstance: Bool = false) throws -> Int32 {
+        try opened(app, request(app, args: args, env: env, newInstance: newInstance))
+    }
+
+    /// Asks LaunchServices to open the app and returns at once; opened waits for the pid.
+    private static func request(_ app: URL, args: [String], env: [String: String], newInstance: Bool) -> (pid: Box<Int32>, failure: Box<String>) {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         config.addsToRecentItems = false
@@ -182,8 +206,12 @@ enum Lifecycle {
         NSWorkspace.shared.openApplication(at: app, configuration: config) { running, error in
             if let running { box.set(running.processIdentifier) } else { failure.set(error?.localizedDescription ?? "unknown error") }
         }
-        guard poll(20, { box.value != nil || failure.value != nil }), let pid = box.value else {
-            throw DriveError.setup("could not open \(app.path): \(failure.value ?? "timed out")")
+        return (box, failure)
+    }
+
+    private static func opened(_ app: URL, _ opening: (pid: Box<Int32>, failure: Box<String>)) throws -> Int32 {
+        guard poll(20, { opening.pid.value != nil || opening.failure.value != nil }), let pid = opening.pid.value else {
+            throw DriveError.setup("could not open \(app.path): \(opening.failure.value ?? "timed out")")
         }
         return pid
     }
@@ -214,6 +242,7 @@ enum Lifecycle {
             terminated.append(["pid": p.pid, "bundle": p.bundleID, "role": p.role, "how": terminate(p.pid)])
         }
         report["terminated"] = terminated
+        if let defaults = s.appDefaults { report["app_defaults_restored"] = AppDefaults.restore(s.bundleID, defaults) }
         if let id = s.addedDesktop { report["desktop_removed"] = MissionControl.removeDesktop(id) }
         report["settings_changed_back"] = Settings.apply(s.snapshot)
         var now = Settings.read()

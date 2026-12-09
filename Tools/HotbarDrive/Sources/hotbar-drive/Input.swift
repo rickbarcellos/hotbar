@@ -122,6 +122,7 @@ final class Input {
     private let source = CGEventSource(stateID: .hidSystemState)
     private var heldKeys: [(CGKeyCode, CGEventFlags)] = []
     private var heldMouse: CGPoint?
+    private var heldOther: (point: CGPoint, button: CGMouseButton)?
     private var swiping = false
 
     init(dryRun: Bool, trace: @escaping (String, [String: Any]) -> Void) {
@@ -253,6 +254,28 @@ final class Input {
         }
     }
 
+    /// A click of the right or middle button at p.
+    func otherClick(at p: CGPoint, button: CGMouseButton, glide: Bool = true) throws {
+        if glide { try move(to: p) }
+        trace("other-click", ["at": point(p), "button": button == .right ? "right" : "middle"])
+        let (downType, upType): (CGEventType, CGEventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.otherMouseDown, .otherMouseUp)
+        do {
+            let down = CGEvent(mouseEventSource: source, mouseType: downType, mouseCursorPosition: p, mouseButton: button)!
+            down.setIntegerValueField(.mouseEventClickState, value: 1)
+            try post(down)
+            heldOther = (p, button)
+            try pause(0.06)
+            let up = CGEvent(mouseEventSource: source, mouseType: upType, mouseCursorPosition: p, mouseButton: button)!
+            up.setIntegerValueField(.mouseEventClickState, value: 1)
+            try post(up)
+            heldOther = nil
+            try pause(0.02)
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
     /// Presses the button at p and holds it, for checks that run between mouse-down and mouse-up.
     func mouseDown(at p: CGPoint) throws {
         trace("mouse-down", ["at": point(p)])
@@ -359,6 +382,10 @@ final class Input {
         swiping = false
         if let p = heldMouse { try? post(mouse(.leftMouseUp, p), checked: false) }
         heldMouse = nil
+        if let (p, button) = heldOther {
+            try? post(CGEvent(mouseEventSource: source, mouseType: button == .right ? .rightMouseUp : .otherMouseUp, mouseCursorPosition: p, mouseButton: button)!, checked: false)
+        }
+        heldOther = nil
         for (code, flags) in heldKeys.reversed() {
             let modifier = modifierKeys.values.contains { $0.code == code }
             try? post(key(code, down: false, flags: modifier ? [] : flags, modifier: modifier), checked: false)

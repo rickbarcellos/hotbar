@@ -165,3 +165,38 @@ nonisolated enum StageManager {
         return out
     }
 }
+
+/// The target app's own preferences domain (its bundle ID): the ask card's state, the filter scope, the free origins.
+/// A run starts the app on an empty domain, as on a fresh Mac, and puts the domain back at cleanup.
+nonisolated enum AppDefaults {
+    private static func keys(_ id: String) -> [String] {
+        (CFPreferencesCopyKeyList(id as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String]) ?? []
+    }
+
+    /// Every key of the domain as a binary plist dictionary, empty when the domain is.
+    static func take(_ id: String) -> Data? {
+        CFPreferencesAppSynchronize(id as CFString)
+        let k = keys(id)
+        let values = k.isEmpty ? [:] : (CFPreferencesCopyMultiple(k as CFArray, id as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any]) ?? [:]
+        return try? PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
+    }
+
+    /// Removes every key of the domain.
+    static func clear(_ id: String) {
+        let k = keys(id)
+        guard !k.isEmpty else { return }
+        CFPreferencesSetMultiple(nil, k as CFArray, id as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        CFPreferencesSynchronize(id as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+    }
+
+    /// Replaces the domain with what take returned. Returns the keys it holds afterwards.
+    @discardableResult
+    static func restore(_ id: String, _ data: Data) -> [String] {
+        clear(id)
+        if let values = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any], !values.isEmpty {
+            CFPreferencesSetMultiple(values as CFDictionary, nil, id as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            CFPreferencesSynchronize(id as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        }
+        return keys(id).sorted()
+    }
+}
