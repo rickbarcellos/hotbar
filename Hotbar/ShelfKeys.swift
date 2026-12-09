@@ -6,9 +6,15 @@ import HotbarCore
 /// Page Up/Down, number keys, and a letter that starts a search. The panel hands every key-down here first, so they
 /// work while the search field has the keys too. Keys never animate.
 extension ShelfView {
-    /// Returns true when the key was the shelf's; false leaves it to the search field or the system.
+    /// Returns true when the key was the shelf's; false leaves it to the search field or the system. A number key acts on
+    /// its key-up, and any other key going down while it's held cancels it.
     func handleKey(_ event: NSEvent) -> Bool {
+        if event.type == .keyUp { return releaseDigit(event) }
         guard event.type == .keyDown else { return false }
+        if let held = heldDigit {
+            if event.keyCode == held.keyCode, event.isARepeat { return true }
+            setHeldDigit(nil)
+        }
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let code = Int(event.keyCode)
         if code == kVK_Escape, flags.isEmpty {
@@ -39,7 +45,7 @@ extension ShelfView {
         }
         guard let characters = event.characters, let scalar = characters.unicodeScalars.first else { return false }
         if numberKeys, flags.isEmpty, characters.count == 1, let digit = Int(characters), (1...9).contains(digit) {
-            number(digit)
+            pressDigit(digit, keyCode: event.keyCode)
             return true
         }
         guard display?.searching != true else { return false }
@@ -147,15 +153,29 @@ extension ShelfView {
         onEvent?(.openResult(resultsView.shown[index], reason: "return"))
     }
 
-    /// 1 to 9: that tile of the committed page, or that result.
-    private func number(_ digit: Int) {
+    /// 1 to 9 going down: like a mouse-down on that tile of the committed page, or on that result.
+    private func pressDigit(_ digit: Int, keyCode: UInt16) {
         let index = digit - 1
         if pageShows {
-            if index < pages[strip.page].items.count { openPageTile(index, reason: "number") }
+            guard index < pages[strip.page].items.count else { return }
+            setHeldDigit(HeldDigit(keyCode: keyCode, index: index, onPage: true))
             return
         }
         guard !resultsView.showsRows, index < resultsView.shown.count else { return }
-        onEvent?(.openResult(resultsView.shown[index], reason: "number"))
+        setHeldDigit(HeldDigit(keyCode: keyCode, index: index, onPage: false))
+        if case .sections = resultsView.content { resultsView.setHighlight(index, ring: false) }
+    }
+
+    /// The held number key coming up: like a mouse-up on what it pressed.
+    private func releaseDigit(_ event: NSEvent) -> Bool {
+        guard let held = heldDigit, event.keyCode == held.keyCode else { return false }
+        setHeldDigit(nil)
+        if held.onPage {
+            if pageShows, held.index < pages[strip.page].items.count { openPageTile(held.index, reason: "number") }
+        } else if !pageShows, !resultsView.showsRows, held.index < resultsView.shown.count {
+            onEvent?(.openResult(resultsView.shown[held.index], reason: "number"))
+        }
+        return true
     }
 
     /// Like a mouse-up on the tile: a launch, or the missing-app popover.

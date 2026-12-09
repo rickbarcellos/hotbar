@@ -113,11 +113,6 @@ final class PageStrip {
         dots.forEach { $0.isHidden = hidden }
     }
 
-    /// A page's layer on the strip, in which its tiles sit.
-    func pageLayer(_ index: Int) -> CALayer {
-        pages[index]
-    }
-
     /// Where a press opens the page menu: the committed page's title and chevron, padded, inside the header.
     var titleArea: CGRect {
         titleAreas[page]

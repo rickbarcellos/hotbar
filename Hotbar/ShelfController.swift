@@ -51,6 +51,8 @@ final class ShelfController {
     var session = SearchSession()
     let macSearch = MacAppSearch()
     private var askCard = AskCardStore.load()
+    /// The day an open last showed the notice strip: the ask waits for the next day (Paper 20i).
+    private var noticeDay: UseDay?
     private var dayObserver: (any NSObjectProtocol)?
 
     /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another. A load that
@@ -190,8 +192,9 @@ final class ShelfController {
 
     /// Only a left press in the Dock band can be a Dock click on Hotbar, so only it arms the swallow window. A right or
     /// middle press there still hands focus back, but never waits for a left mouse-up that belongs to a later click.
+    /// A pinned shelf stays open (Paper 20l); a click on Hotbar's Dock icon then closes it as a trigger.
     private func outsideClick(_ event: NSEvent) {
-        guard !ignoresOutsideClicks else { return }
+        guard !ignoresOutsideClicks, !library.settings.pinned else { return }
         let pointer = NSEvent.mouseLocation
         let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
         let armed = inDockBand && event.type == .leftMouseDown
@@ -348,8 +351,8 @@ final class ShelfController {
         onOpenSettings?()
     }
 
-    /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
-    /// The app opens from its saved path, never another copy that shares its bundle ID.
+    /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn, unless
+    /// it's pinned (Paper 20m). The app opens from its saved path, never another copy that shares its bundle ID.
     func launch(_ app: AppRef, reason: String) {
         let interval = signposter.beginInterval("launch", id: signposter.makeSignpostID())
         let configuration = NSWorkspace.OpenConfiguration()
@@ -362,7 +365,7 @@ final class ShelfController {
         }
         signposter.endInterval("launch", interval)
         stateLog?.record(.launch, reason: reason, app: app.bundleID)
-        dismiss(.launch)
+        if !library.settings.pinned { dismiss(.launch) }
     }
 
     /// Rasterizes every page's icons off the main actor at the sharpest screen's scale, each app once however many pages
@@ -448,6 +451,7 @@ final class ShelfController {
 
     /// The settings the shelf draws or behaves by, from the library. Placement is read on the next open.
     private func applySettings() {
+        panel.setPinned(library.settings.pinned)
         view.setOpacity(library.settings.opacity)
         view.movable = library.settings.placement == .free
         view.numberKeys = library.settings.numberKeys
@@ -539,14 +543,16 @@ final class ShelfController {
     // MARK: Ask card
 
     /// Whether the next open shows the ask: at launch, after every close, on a new day and on wake, never while opening,
-    /// so the strip is in place before the shelf orders in.
+    /// so the strip is in place before the shelf orders in. Not on a day the notice showed.
     private func decideAskCard() {
         guard !state.isShown else { return }
-        view.setAskCard(askCard != .done && askCard.shows(on: AskCardStore.today))
+        let today = AskCardStore.today
+        view.setAskCard(askCard != .done && askCard.shows(on: today) && noticeDay != today)
     }
 
     /// After the first frame: this open counts as a day of use, unless a notice strip took the top of the shelf.
     private func countAskDay() {
+        if view.notice != nil { noticeDay = AskCardStore.today }
         guard askCard != .done, view.notice == nil else { return }
         let next = askCard.opened(on: AskCardStore.today)
         if next != askCard {
