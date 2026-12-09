@@ -70,7 +70,8 @@ struct RowDivider: View {
     }
 }
 
-/// Paper's segmented control: the chosen segment filled with the accent colour. VoiceOver sees a standard picker.
+/// Paper's segmented control: the chosen segment filled with the accent colour. VoiceOver sees a group named for the
+/// setting holding a button per segment, the chosen one selected, each where it's drawn.
 struct Segmented<Value: Hashable>: View {
     let title: String
     let options: [(value: Value, label: String)]
@@ -80,26 +81,22 @@ struct Segmented<Value: Hashable>: View {
         HStack(spacing: 2) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 let selected = option.value == selection
-                Text(option.label)
-                    .fontWeight(selected ? .medium : .regular)
-                    .foregroundStyle(selected ? Color.white : Color.primary)
-                    .frame(width: 100, height: 20)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(selected ? Color.accentColor : .clear)
-                        .shadow(color: .black.opacity(selected ? 0.25 : 0), radius: 0.5, y: 0.5))
-                    .contentShape(Rectangle())
-                    .onTapGesture { selection = option.value }
+                Button { selection = option.value } label: {
+                    Text(option.label)
+                        .fontWeight(selected ? .medium : .regular)
+                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        .frame(width: 100, height: 20)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(selected ? Color.accentColor : .clear)
+                            .shadow(color: .black.opacity(selected ? 0.25 : 0), radius: 0.5, y: 0.5))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 7).fill(SettingsStyle.control))
-        .accessibilityRepresentation {
-            Picker(title, selection: $selection) {
-                ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                    Text(option.label).tag(option.value)
-                }
-            }
-            .pickerStyle(.segmented)
-        }
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
 }
@@ -590,12 +587,33 @@ struct RecorderPill: View {
             .opacity(off ? 0.4 : 1)
             .disabled(off)
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { recorder.frames[target] = $0 }
+        .background(RecorderArea(recorder: recorder, target: target))
     }
 
     private func value(recording: Bool, line: String?) -> String {
         guard recording else { return current?.display ?? "None" }
         guard let attempt = model.recorder.attempt, let line else { return "Recording" }
         return "Recording, \(attempt.display), \(line)"
+    }
+}
+
+/// An empty view sized to a recorder's controls, so a click is tested against them in the window's own geometry. It
+/// never takes a click itself.
+struct RecorderArea: NSViewRepresentable {
+    let recorder: ShortcutRecorder
+    let target: ShortcutTarget
+
+    final class Area: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Area {
+        let area = Area()
+        recorder.areas[target] = area
+        return area
+    }
+
+    func updateNSView(_ area: Area, context: Context) {
+        recorder.areas[target] = area
     }
 }

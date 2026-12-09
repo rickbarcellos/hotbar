@@ -18,10 +18,9 @@ final class ShortcutRecorder {
     @ObservationIgnored private let hotKeys: HotKeyCenter
     @ObservationIgnored private var system: [Shortcut: String] = [:]
     @ObservationIgnored private var monitors: [Any] = []
-    /// The window holding the recorders, and each recorder's controls in its content view's top-left coordinates: a
-    /// click there is the recorder's own (the pill, Replace) and doesn't end recording.
-    @ObservationIgnored weak var window: NSWindow?
-    @ObservationIgnored var frames: [ShortcutTarget: CGRect] = [:]
+    /// The view behind each recorder's controls (the pill, its verdict line, Replace): a click inside it is the
+    /// recorder's own and doesn't end recording.
+    @ObservationIgnored var areas: [ShortcutTarget: NSView] = [:]
 
     init(shelf: ShelfController, hotKeys: HotKeyCenter) {
         self.shelf = shelf
@@ -62,11 +61,8 @@ final class ShortcutRecorder {
     }
 
     private func isOwnClick(_ event: NSEvent) -> Bool {
-        guard let target, let frame = frames[target], let window, event.window === window,
-              let view = window.contentView else { return false }
-        var point = view.convert(event.locationInWindow, from: nil)
-        if !view.isFlipped { point.y = view.bounds.height - point.y }
-        return frame.contains(point)
+        guard let target, let area = areas[target], let window = area.window, event.window === window else { return false }
+        return area.bounds.contains(area.convert(event.locationInWindow, from: nil))
     }
 
     private func received(_ event: NSEvent) {
