@@ -251,12 +251,18 @@ final class Run {
         return e
     }
 
+    /// The hide line, and the shelf's window gone from the screen 0.1 s later. within allows longer, for a close whose
+    /// run-loop turn goes on to build a window: the window server sees the order-out only once that turn ends.
     @discardableResult
-    func expectHide(_ reason: String?, since m: Int) throws -> StateEvent? {
+    func expectHide(_ reason: String?, since m: Int, within: Double = 0.1) throws -> StateEvent? {
         let e = try next("hide", since: m) { reason == nil || $0.reason == reason }
         check("app log: hide\(reason.map { ", reason \($0)" } ?? "")", e != nil, e?.summary ?? "no matching hide within 1.5 s; saw \(events(since: m).map(\.summary))")
+        let start = Date()
         try pause(0.1)
-        check("outside: shelf window gone", e != nil && shelfWindow(e) == nil, "target windows on screen: \(World.windows(pid: targetPID).map { rect($0.bounds) })")
+        var gone = e != nil && shelfWindow(e) == nil
+        if e != nil, !gone, within > 0.1 { gone = try waitUntil(within - 0.1) { shelfWindow(e) == nil } }
+        let waited = within > 0.1 && gone ? ", gone \(Int(Date().timeIntervalSince(start) * 1000)) ms after the hide line was read" : ""
+        check("outside: shelf window gone", gone, "target windows on screen: \(World.windows(pid: targetPID).map { rect($0.bounds) })\(waited)")
         return e
     }
 

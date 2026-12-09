@@ -48,7 +48,7 @@ private func openSettingsFromGear(_ r: Run, _ e: StateEvent?) throws -> HotbarWi
     guard try r.click(shelf?.control("Settings", roles: [kAXButtonRole]), "the shelf's Settings button", in: shelf, on: .shelf) else { return nil }
     let opened = try r.next("settings_opened", since: m)
     r.check("app log: settings_opened, reason gear", opened.map { $0.reason == "gear" }, opened?.summary ?? "no settings_opened within 1.5 s; \(saw(r, m))")
-    try r.expectHide(nil, since: m)
+    try r.expectHide(nil, since: m, within: 1)
     let w = try r.expectWindow("Settings") { r.settingsWindow }
     try r.expectFront(r.s.bundleID, "Hotbar comes to the front with Settings")
     return w
@@ -86,6 +86,20 @@ private func cancelFeedback(_ r: Run, _ w: HotbarWindow?) throws {
     try r.expectWindowGone("Feedback", w) { r.feedbackWindow }
 }
 
+private let placements = ["Dock icon", "Screen centre", "Free"]
+private let alignments = ["Left", "Centre", "Right"]
+
+/// A segmented control by its segments. It draws its own segments and gives VoiceOver a segmented picker in their place,
+/// whose group carries no name, so it is found by its radio buttons and spans their union.
+private func segmented(_ w: HotbarWindow?, _ labels: [String]) -> CGRect? {
+    let frames = labels.compactMap { l in w?.control(l, roles: [kAXRadioButtonRole])?.frame }
+    return frames.count == labels.count ? frames.dropFirst().reduce(frames[0]) { $0.union($1) } : nil
+}
+
+private func segmentedSummary(_ w: HotbarWindow?) -> String {
+    w.map { $0.controls.filter { $0.role == kAXRadioButtonRole || $0.role == kAXRadioGroupRole }.map(\.summary).joined(separator: "; ") } ?? "no Settings window"
+}
+
 /// The shelf's frame is centred on the visible frame of the screen it opened on.
 private func centred(_ e: StateEvent?) -> (ok: Bool?, detail: String) {
     guard let e else { return (nil, "no show") }
@@ -103,8 +117,8 @@ private let settingsFromGear = Case("K1", "settings", "The shelf's gear opens Se
         let e = try openShelf(r)
         let w = try openSettingsFromGear(r, e)
         r.check("AX: General shows Opacity, Placement, Alignment (Dock icon) and Send feedback", r.dry ? nil : w.map { w in
-            w.control { $0.role == kAXSliderRole } != nil && w.control { $0.role == kAXRadioGroupRole && $0.label == "Placement" } != nil
-                && w.control { $0.role == kAXRadioGroupRole && $0.label == "Alignment" } != nil && w.control("Send feedback", roles: [kAXButtonRole]) != nil
+            w.control { $0.role == kAXSliderRole } != nil && segmented(w, placements) != nil && segmented(w, alignments) != nil
+                && w.control("Send feedback", roles: [kAXButtonRole]) != nil
         }, w.map { $0.controls.filter { !$0.label.isEmpty }.map(\.summary).joined(separator: "; ") } ?? "no Settings window")
         let m = r.mark()
         try r.click(w?.control { $0.role == kAXSliderRole }, "the Opacity slider, 80% along", in: w, on: .window, x: 0.8)
@@ -116,7 +130,13 @@ private let settingsFromGear = Case("K1", "settings", "The shelf's gear opens Se
         let saved = librarySettings(r)["opacity"] as? Double
         r.check("outside: the library file holds that opacity", r.dry ? nil : saved.flatMap { s in value.map { abs(s - $0) < 0.006 } }, "file \(saved.map { "\($0)" } ?? "none"), log \(value.map { "\($0)" } ?? "none")")
         let m2 = r.mark()
-        try r.click(w?.control { $0.role == kAXRadioGroupRole && $0.label == "Placement" }, "Placement's middle segment, Screen centre", in: w, on: .window)
+        let placement = segmented(w, placements)
+        r.record("control", ["control": "Placement, by its segments", "frame": placement.map(rect) ?? [], "segments": segmentedSummary(w)])
+        if let placement {
+            try r.click(CGPoint(x: placement.midX, y: placement.midY), on: .window)
+        } else {
+            try r.click(nil, "Placement's middle segment, Screen centre", in: w, on: .window)
+        }
         let placed = try r.next("setting_changed", since: m2) { $0.reason?.hasPrefix("placement=") == true }
         r.check("app log: setting_changed placement=screen_centre", placed.map { $0.reason == "placement=screen_centre" }, placed?.summary ?? "no setting_changed placement within 1.5 s; \(saw(r, m2))")
         _ = try r.next("saved", since: m2)
@@ -124,8 +144,9 @@ private let settingsFromGear = Case("K1", "settings", "The shelf's gear opens Se
         r.check("outside: the library file's placement is screenCentre", r.dry ? nil : kind == "screenCentre", "placement \(librarySettings(r)["placement"].map { "\($0)" } ?? "none")")
         try pause(0.3)
         let after = r.dry ? nil : r.settingsWindow
-        r.check("AX: the Alignment row is gone with Screen centre", r.dry ? nil : after.map { w in !w.controls.contains { $0.role == kAXRadioGroupRole && $0.label == "Alignment" } },
-                after.map { $0.controls.filter { $0.role == kAXRadioGroupRole }.map(\.summary).joined(separator: "; ") } ?? "no Settings window")
+        r.check("AX: the Alignment row is gone with Screen centre", r.dry ? nil : after.map { w in
+            segmented(w, placements) != nil && !alignments.contains { w.control($0, roles: [kAXRadioButtonRole]) != nil } && !w.has("Alignment")
+        }, segmentedSummary(after))
         r.observe("settings changed")
         try closeSettings(r, after ?? w)
         let e2 = try openShelf(r)
