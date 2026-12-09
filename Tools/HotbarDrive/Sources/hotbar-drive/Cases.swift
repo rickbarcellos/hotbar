@@ -749,9 +749,10 @@ let cases: [Case] = [
             try pause(0.3)
             let pitch = Int32((e?.frame[3] ?? 488) - 56)
             let long = pitch * 3 / 2 / 24 + 1
+            let up = pitch * 9 / 20 / 12 + 1
             try expectNoFlip(r, "a short slow swipe (12 steps of 3 pt, 60 ms apart)", since: swipe(r, e, -3, steps: 12, interval: 0.06))
             try expectNoFlip(r, "a swipe toward earlier pages on page 1", since: swipe(r, e, long))
-            try expectNoFlip(r, "a mostly sideways swipe (12 steps of 40 pt across, 8 pt up)", since: swipe(r, e, -8, dx: -40, steps: 12))
+            try expectNoFlip(r, "a mostly sideways swipe (12 steps of \(4 * up) pt across, \(up) pt up)", since: swipe(r, e, -up, dx: -4 * up, steps: 12))
             try expectFlip(r, to: pages[1], reason: "trackpad", since: swipe(r, e, -long))
             try expectCellZero(r, pages[1], e)
             try expectFlip(r, to: pages[2], reason: "trackpad", since: swipe(r, e, -long))
