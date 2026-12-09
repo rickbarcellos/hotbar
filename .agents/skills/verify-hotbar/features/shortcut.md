@@ -1,6 +1,6 @@
 # Shortcut
 
-⌃⌥⌘H opens the shelf over whatever the user is doing without taking the menu bar. It opens on the page the user committed last. Keys go to the shelf while it is open, and Esc or the same shortcut closes it with focus where it was. It also closes a shelf a Dock click or a page shortcut opened.
+⌃⌥⌘H opens the shelf over whatever the user is doing without taking the menu bar. It opens on the page committed last since Hotbar launched (a flip, the page menu, a page shortcut or a held drag), which is page 1 after a launch. Keys go to the shelf while it is open, and Esc or the same shortcut closes it with focus where it was. With the missing-app popover open, the first Esc closes only the popover, and Esc or the shortcut while an icon is lifted cancels the drag instead of removing the app ([Filling pages](./filling.md)). The shortcut also closes a shelf a Dock click, a page shortcut or a reopen opened. After a Dock click or a reopen, that close hands focus back (`hand_back`) as Esc does, and no case covers it.
 
 ## Sub-features
 
@@ -28,8 +28,8 @@ Preconditions:
 
 - Another app holding ⌃⌥⌘H (another Hotbar build, S1 or S2) swallows the press. `doctor` lists `app.hotbar*` processes.
 - A2's TSV check (`typed`) exists only in the stand-in.
-- A shortcut open never makes Hotbar the active app, so its close logs no `hand_back` (A1 to A4 in run 48336257635).
+- A shortcut open never makes Hotbar frontmost (`app_active` is only the key-panel reading below), so its close logs no `hand_back` (A1 to A4 in run 48336257635). Locate… is the exception. It activates Hotbar, so the next close of that shelf logs `hand_back` ([Filling pages](./filling.md)).
 - The baseline page reset can add a ⌥⌘1 `show` and `hide` pair to the log just before a case.
 - `app_active` is true whenever the non-activating panel is key, in both the real app and the stand-in, while TextEdit keeps the menu bar. It is recorded as a note, not a pass condition. "No focus theft" means the front app and the menu bar.
 - The real app logs `show` before `makeKey`, so `panel_key` is false on the show line and true on `became_key` about 2 ms later. Read the open state, never the show line, for key or active state.
-- Inside `hd run`, typing refuses unless the shelf is key or this run's TextEdit has focus, and Esc refuses unless the shelf is visible and key. The standalone `hd type` and `hd key` have no such guard, so check focus yourself before using them.
+- Inside `hd run`, typing refuses unless the latest state-log line shows the shelf visible and key, this run's TextEdit is frontmost with keyboard focus, or Hotbar's open panel (Locate…) holds focus while Hotbar is frontmost. Esc refuses unless the shelf is visible and key. The standalone `hd type` and `hd key` have no such guard, so check focus yourself before using them.

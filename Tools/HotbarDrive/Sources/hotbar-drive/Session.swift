@@ -18,9 +18,14 @@ struct Session: Codable {
     var started: [Started] = []
     /// A desktop the run added in Mission Control (E cases), removed at cleanup.
     var addedDesktop: Int?
+    /// The HOTBAR_LIBRARY the target runs with after a case relaunched it; nil is the fixture launch wrote.
+    var library: String?
 
     func pid(_ role: String) -> Int32 { started.first { $0.role == role }?.pid ?? 0 }
     var appURL: URL { URL(fileURLWithPath: app) }
+    /// The fixture launch writes next to the state log, where every case outside the filling feature runs.
+    var fixtureURL: URL { URL(fileURLWithPath: out).appending(path: "library.json") }
+    var libraryURL: URL { library.map { URL(fileURLWithPath: $0) } ?? fixtureURL }
 }
 
 nonisolated final class Box<T: Sendable>: @unchecked Sendable {
@@ -144,10 +149,32 @@ enum Lifecycle {
         return s
     }
 
-    private static func open(_ app: URL, args: [String], env: [String: String]) throws -> Int32 {
+    /// Quits the recorded target and opens the same app again with the same state log and HOTBAR_LIBRARY=library, records
+    /// the new pid as the target, then waits for its off-screen warm-up (became_key) and its Dock item. Posts nothing and
+    /// never waits on the guard, so it also runs after a trip. Returns the state-log line count before the open.
+    static func relaunch(_ s: inout Session, library: URL) throws -> (pid: Int32, mark: Int, quit: String) {
+        let old = s.pid("target")
+        let quit = World.alive(old) ? terminate(old) : "already gone"
+        let log = StateLog(path: s.stateLog)
+        let mark = log.events().count
+        let pid = try open(s.appURL, args: [], env: ["HOTBAR_STATE_LOG": s.stateLog, "HOTBAR_LIBRARY": library.path], newInstance: true)
+        s.started.removeAll { $0.role == "target" }
+        s.started.append(Started(pid: pid, bundleID: s.bundleID, role: "target"))
+        s.library = library.path == s.fixtureURL.path ? nil : library.path
+        Store.save(s)
+        guard poll(10, { log.events().dropFirst(mark).contains { $0.event == "became_key" } }) else {
+            throw DriveError.setup("the relaunched app (pid \(pid)) logged no warm-up became_key within 10 s")
+        }
+        _ = poll(2) { log.events().dropFirst(mark).contains { $0.event == "resigned_key" } }
+        guard poll(10, { World.dockItem(s.appURL) != nil }) else { throw DriveError.setup("no Dock item for \(s.app) after the relaunch") }
+        return (pid, mark, quit)
+    }
+
+    private static func open(_ app: URL, args: [String], env: [String: String], newInstance: Bool = false) throws -> Int32 {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         config.addsToRecentItems = false
+        config.createsNewApplicationInstance = newInstance
         config.arguments = args
         config.environment = env
         let box = Box<Int32>()
@@ -155,10 +182,19 @@ enum Lifecycle {
         NSWorkspace.shared.openApplication(at: app, configuration: config) { running, error in
             if let running { box.set(running.processIdentifier) } else { failure.set(error?.localizedDescription ?? "unknown error") }
         }
-        guard try waitUntil(20, { box.value != nil || failure.value != nil }), let pid = box.value else {
+        guard poll(20, { box.value != nil || failure.value != nil }), let pid = box.value else {
             throw DriveError.setup("could not open \(app.path): \(failure.value ?? "timed out")")
         }
         return pid
+    }
+
+    private static func poll(_ timeout: Double, _ cond: () -> Bool) -> Bool {
+        let end = Date(timeIntervalSinceNow: timeout)
+        while !cond() {
+            if Date() >= end { return false }
+            idle(0.03)
+        }
+        return true
     }
 
     /// Closes TextEdit's documents without saving, terminates only the recorded pids, puts the settings

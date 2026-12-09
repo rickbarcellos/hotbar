@@ -59,6 +59,19 @@ struct DockBandTests {
 struct ShelfFrameTests {
     let bottom = DockBand(screen: laptop, visible: bottomDock, dock: hidden)
 
+    @Test func aStripGrowsTheShelfUpwardAndKeepsTheRestInPlace() {
+        let plain = bottom.shelfFrame(size: shelf, placement: .dock(.centre), dockAnchor: nil, freeOrigin: nil)
+        let tall = bottom.shelfFrame(size: shelf, strip: 56, placement: .dock(.centre), dockAnchor: nil, freeOrigin: nil)
+        #expect(tall == CGRect(x: plain.minX, y: plain.minY, width: plain.width, height: plain.height + 56))
+    }
+
+    @Test func aStripThatWouldLeaveTheScreenMovesTheShelfDownJustEnough() {
+        let left = DockBand(screen: laptop, visible: CGRect(x: 64, y: 0, width: 1448, height: 949), dock: hidden)
+        let tall = left.shelfFrame(size: shelf, strip: 56, placement: .dock(.centre), dockAnchor: CGPoint(x: 30, y: 960), freeOrigin: nil)
+        #expect(tall.maxY == 941)
+        #expect(tall.height == 544)
+    }
+
     @Test func centresOnTheEdgeMidpointWithNoAnchor() {
         #expect(bottom.shelfFrame(size: shelf, placement: .dock(.centre), dockAnchor: nil, freeOrigin: nil) == CGRect(x: 444, y: 78, width: 624, height: 488))
     }
