@@ -61,7 +61,7 @@ final class ShelfController {
     func trigger(_ trigger: Trigger, page: Int? = nil) {
         let page = page ?? lastPage
         let outcome = state.trigger(trigger, page: pages[page].id, at: ProcessInfo.processInfo.systemUptime)
-        stateLog?.record(.trigger, trigger: trigger, reason: outcome == .swallow ? "swallowed" : nil)
+        stateLog?.record(.trigger, trigger: trigger, reason: outcome == .swallow ? "swallowed" : nil, page: pages[page].id)
         switch outcome {
         case .show: show(trigger, page: page)
         case .hide: hide(.sameTrigger)
@@ -89,7 +89,7 @@ final class ShelfController {
         finishShowPending = true
         lastPage = page
         signposter.endInterval("show", interval)
-        stateLog?.record(.show, trigger: trigger)
+        stateLog?.record(.show, trigger: trigger, page: pages[page].id)
     }
 
     /// A page shortcut for another page while the shelf is open. Keys never animate.
@@ -124,7 +124,7 @@ final class ShelfController {
         }
         panel.orderOut(nil)
         view.reset()
-        stateLog?.record(.hide, reason: dismissal.reason.rawValue)
+        stateLog?.record(.hide, reason: dismissal.reason.rawValue, page: pages[lastPage].id)
         switch dismissal {
         case .launch: break
         case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
@@ -159,9 +159,13 @@ final class ShelfController {
         guard NSApp.isActive, !otherWindowOpen else { return }
         if let app = previousApp, !app.isTerminated {
             NSApp.yieldActivation(to: app)
-            if app.activate(from: .current, options: []) { return }
+            if app.activate(from: .current, options: []) {
+                stateLog?.record(.handBack, app: app.bundleIdentifier)
+                return
+            }
         }
         NSApp.hide(nil)
+        stateLog?.record(.handBack, reason: "hide")
     }
 
     private var otherWindowOpen: Bool {
@@ -216,15 +220,17 @@ final class ShelfController {
         case let .press(app): stateLog?.record(.press, app: app.bundleID)
         case let .label(app): stateLog?.record(.label, app: app.bundleID)
         case let .launch(app): launch(app)
-        case let .page(page, _): committed(page)
-        case .menuOpened, .menuClosed: break
+        case let .page(page, change): committed(page, change)
+        case .menuOpened: stateLog?.record(.menuOpened)
+        case .menuClosed: stateLog?.record(.menuClosed)
         }
     }
 
     /// A flip, the page menu or a page shortcut committed another page.
-    private func committed(_ page: Int) {
+    private func committed(_ page: Int, _ change: PageChange) {
         _ = state.select(pages[page].id)
         lastPage = page
+        stateLog?.record(.page, reason: change.rawValue, page: pages[page].id)
     }
 
     /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
