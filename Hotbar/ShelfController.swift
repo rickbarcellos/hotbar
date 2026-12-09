@@ -19,9 +19,9 @@ final class ShelfController {
     /// The ask card's Send feedback, with where it came from for the state log.
     var onOpenFeedback: ((String) -> Void)?
 
-    private let view: ShelfView
+    let view: ShelfView
     private(set) var library: Library
-    private var pages: [Page] { library.pages }
+    var pages: [Page] { library.pages }
     /// Nil for a run that must never write the library: every edit is refused.
     private let writer: LibraryWriter?
     /// Where an unreadable library was moved aside, for the notice's Show File.
@@ -47,6 +47,9 @@ final class ShelfController {
     private var anchors: [NSWindow] = []
     /// The last app other than Hotbar to become active: where closing a Dock-opened shelf hands focus back.
     private var previousApp: NSRunningApplication?
+    /// The search or filter on the shelf now (ShelfControllerSearch.swift).
+    var session = SearchSession()
+    let macSearch = MacAppSearch()
 
     /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another. A load that
     /// found a problem says so in the notice strip.
@@ -127,6 +130,7 @@ final class ShelfController {
 
     /// A page shortcut for another page while the shelf is open. Keys never animate.
     private func switchPage(to page: Int) {
+        endSession()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         view.switchPage(to: page, .shortcut)
@@ -151,7 +155,9 @@ final class ShelfController {
     /// A launch lets the launched app take focus. An outside click away from the Dock already gave the clicked app
     /// focus, so Hotbar only steps aside. Everything else hands focus back. Presence is checked again once the shelf is
     /// gone, never on the way in.
-    private func hide(_ dismissal: Dismissal) {
+    /// `logged` names a close the dismissal doesn't, and `handsBack` false leaves focus alone for a Hotbar window that
+    /// opens next.
+    private func hide(_ dismissal: Dismissal, logged: String? = nil, handsBack: Bool = true) {
         finishShowPending = false
         if let monitor = outsideClickMonitor {
             NSEvent.removeMonitor(monitor)
@@ -159,10 +165,11 @@ final class ShelfController {
         }
         closePopover()
         panel.orderOut(nil)
+        endSession()
         view.reset()
-        stateLog?.record(.hide, reason: dismissal.reason.rawValue, page: pages[lastPage].id)
+        stateLog?.record(.hide, reason: logged ?? dismissal.reason.rawValue, page: pages[lastPage].id)
         switch dismissal {
-        case .launch: break
+        case _ where !handsBack, .launch: break
         case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
         case .esc, .sameTrigger, .outsideClick(inDockBand: true, _): handBack()
         }
@@ -288,11 +295,11 @@ final class ShelfController {
 
     private func viewEvent(_ event: ShelfView.Event) {
         switch event {
-        case .escape: popover.isShown ? closePopover() : dismiss(.esc)
+        case .escape: escape()
         case .pointerDown: closePopover()
         case let .press(app): stateLog?.record(.press, app: app.bundleID)
         case let .label(app): stateLog?.record(.label, app: app.bundleID)
-        case let .launch(app): launch(app)
+        case let .launch(app, reason): launch(app, reason: reason)
         case let .missing(app, index): openPopover(app, index: index)
         case let .page(page, change): committed(page, change)
         case .menuOpened: stateLog?.record(.menuOpened)
@@ -301,6 +308,17 @@ final class ShelfController {
         case let .edit(edits, reason): apply(edits, reason: reason)
         case let .notice(action): closeNotice(showingFile: action == .showFile)
         case .moved: saveFreeOrigin()
+        case let .search(text): searchChanged(text)
+        case .filterMenu: openFilterMenu()
+        case let .filterPicked(filter): pickFilter(filter)
+        case let .scopePicked(scope): pickScope(scope)
+        case .allPages: pickScope(.allPages)
+        case .clearFilter: clearFilter("x")
+        case .settings: openSettings()
+        case let .openResult(app, reason): launch(app, reason: reason)
+        case let .openMacApp(app, reason): launch(app.app, reason: reason)
+        case let .addMacApp(app): addFromMac(app)
+        case let .focus(index, reason): stateLog?.record(.focus, reason: reason, index: index)
         }
     }
 
@@ -312,9 +330,15 @@ final class ShelfController {
         closePopover()
     }
 
+    /// The header's Settings button: the shelf closes without handing focus back, since the Settings window takes it.
+    private func openSettings() {
+        if state.dismiss(.esc) { hide(.esc, logged: "settings", handsBack: false) }
+        onOpenSettings?()
+    }
+
     /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
     /// The app opens from its saved path, never another copy that shares its bundle ID.
-    private func launch(_ app: AppRef) {
+    func launch(_ app: AppRef, reason: String) {
         let interval = signposter.beginInterval("launch", id: signposter.makeSignpostID())
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
@@ -325,7 +349,7 @@ final class ShelfController {
             Task { @MainActor in self?.handBack() }
         }
         signposter.endInterval("launch", interval)
-        stateLog?.record(.launch, app: app.bundleID)
+        stateLog?.record(.launch, reason: reason, app: app.bundleID)
         dismiss(.launch)
     }
 
@@ -340,7 +364,7 @@ final class ShelfController {
     }
 
     /// Each app on any page, once.
-    private var allApps: [AppRef] {
+    var allApps: [AppRef] {
         var seen: Set<String> = []
         return pages.flatMap(\.items).filter { seen.insert($0.path).inserted }
     }
@@ -397,6 +421,7 @@ final class ShelfController {
         }
         applySettings()
         if view.update(library, page: lastPage), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
+        if session.isActive { refreshResults() }
         renderIcons(view.unrendered(allApps))
         checkPresence()
         onLibraryChange?(library)
@@ -413,6 +438,15 @@ final class ShelfController {
     private func applySettings() {
         view.setOpacity(library.settings.opacity)
         view.movable = library.settings.placement == .free
+        view.numberKeys = library.settings.numberKeys
+    }
+
+    /// The committed page, for the search's Add to <page> and results.
+    var lastPageIndex: Int { lastPage }
+    var popoverShown: Bool { popover.isShown }
+
+    func dismissPopover() {
+        closePopover()
     }
 
     /// Waits for the last write, for quitting.

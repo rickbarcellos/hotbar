@@ -22,5 +22,11 @@ final class ShelfPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { !warming }
+
+    /// The shelf sees every key first, so Esc, arrows, Return and number keys work while the search field has the keys.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, let shelf = contentView as? ShelfView, shelf.handleKey(event) { return }
+        super.sendEvent(event)
+    }
     override var canBecomeMain: Bool { false }
 }

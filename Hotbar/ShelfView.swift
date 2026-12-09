@@ -42,7 +42,8 @@ final class ShelfView: NSView, NSDraggingSource {
         case pointerDown
         case press(AppRef)
         case label(AppRef)
-        case launch(AppRef)
+        /// `reason` is click, number or return.
+        case launch(AppRef, reason: String)
         /// Mouse-up on an icon whose app isn't on disk: never a launch.
         case missing(AppRef, index: Int)
         /// A flip, the page menu, a page shortcut or a held drag committed the page.
@@ -55,7 +56,34 @@ final class ShelfView: NSView, NSDraggingSource {
         case notice(NoticeAction)
         /// A drag of the header let go, with free placement.
         case moved
+        /// The search field opened or its text changed.
+        case search(String)
+        case filterMenu
+        case filterPicked(ShelfFilter?)
+        case scopePicked(FilterScope)
+        /// The filter title's or token's ×.
+        case clearFilter
+        case settings
+        /// A result opened; `reason` is click, number or return.
+        case openResult(AppRef, reason: String)
+        case openMacApp(MacApp, reason: String)
+        case addMacApp(MacApp)
+        case allPages
+        /// The keyboard moved the focus ring; `reason` is arrow or page.
+        case focus(Int, reason: String)
     }
+
+    /// What a search or a filter shows instead of the plain page.
+    struct Display {
+        var searching = false
+        var filter: ShelfFilter?
+        var scope = FilterScope.thisPage
+        var results = ShelfResults.page
+        var macApps: [MacApp] = []
+    }
+
+    /// Number-key badges on the plain shelf's first nine tiles: an open pick, off until Rick chooses.
+    static let pageBadges = false
 
     enum DragEvent {
         case entered(AppRef)
@@ -106,6 +134,31 @@ final class ShelfView: NSView, NSDraggingSource {
     var movable = false
     /// Where a header drag started: the pointer and the window's origin, in screen points.
     private var move: (pointer: NSPoint, origin: NSPoint)?
+    let header: ShelfHeader
+    let resultsView: ShelfResultsView
+    let filterMenu = NSMenu()
+    var filterCategories: [String] = []
+    /// A trackpad swipe's travel over the filter's grid, until it ends.
+    var resultsSwipe: CGFloat?
+    /// Nil on the plain page.
+    var display: Display?
+    /// The filter's grid shows one shelf of results at a time; Page Up/Down and the wheel or trackpad page through them.
+    var resultsPage = 0
+    /// 1 to 9 open the matching tile or result (Settings › Shortcuts).
+    var numberKeys = true {
+        didSet { if numberKeys != oldValue { refreshPageBadges() } }
+    }
+    /// The keyboard's cell on the plain page, shown with the ring until the pointer moves.
+    var focus: Int?
+    let focusFill = NoActionLayer()
+    let focusRing = NoActionLayer()
+    /// The result under a mouse-down, opened if the mouse-up lands on it too.
+    var resultsPress: ResultsPress?
+    var pageBadgeLayers: [CALayer] = []
+
+    enum ResultsPress {
+        case tile(Int), row(Int)
+    }
     private let tint = NoActionLayer()
     private let border = NoActionLayer()
     private let pageMenu = NSMenu()
@@ -114,10 +167,10 @@ final class ShelfView: NSView, NSDraggingSource {
     /// Where an app dragged in from outside will land (Paper 66I-1): a dashed 64 pt tile in the page's accent.
     let marker = NoActionShapeLayer()
     /// Rasterized icons by app path, so an app on several pages is drawn once.
-    private var icons: [String: ShelfIcon] = [:]
+    private(set) var icons: [String: ShelfIcon] = [:]
     /// Apps not on disk, by path, with what the popover offers.
     private(set) var missing: [String: Relink] = [:]
-    private var iconScale: CGFloat = 2
+    private(set) var iconScale: CGFloat = 2
     private var pointer = GridPointer()
     private var wheel = PageWheel()
     private var labelTimer: Timer?
@@ -138,6 +191,8 @@ final class ShelfView: NSView, NSDraggingSource {
         layout = ShelfLayout(fullestPage: library.pages.map(\.items.count).max() ?? 0)
         let stageLayer = NoActionLayer()
         strip = PageStrip(pages: library.pages, layout: layout, on: stageLayer, placeholder: Self.placeholder)
+        header = ShelfHeader(frame: NSRect(x: 0, y: layout.size.height - ShelfLayout.header, width: layout.size.width, height: ShelfLayout.header))
+        resultsView = ShelfResultsView(frame: NSRect(origin: .zero, size: layout.viewport.size))
         super.init(frame: NSRect(origin: .zero, size: layout.size))
         wantsLayer = true
         let blur = makeBackdrop()
@@ -151,6 +206,11 @@ final class ShelfView: NSView, NSDraggingSource {
         buildStage()
         buildMenu()
         attachStrip()
+        addSubview(resultsView)
+        resultsView.isHidden = true
+        addSubview(header)
+        wireHeader()
+        refreshPageBadges()
         registerForDraggedTypes([.fileURL, .hotbarTile])
     }
 
@@ -159,18 +219,25 @@ final class ShelfView: NSView, NSDraggingSource {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// Every click lands here, not on the backdrop or the stage, except the notice strip's buttons.
+    /// Every click lands here, not on the backdrop or the stage, except buttons and the search field.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        return hit is NSButton ? hit : self
+        return hit is NSButton || hit === header.field || hit is NSTextView ? hit : self
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == UInt16(kVK_Escape) { onEvent?(.escape) }
+        if !handleKey(event) { super.keyDown(with: event) }
     }
 
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { dragEntered(sender) }
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { dragUpdated(sender) }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard isFilterShortcut(event) else { return super.performKeyEquivalent(with: event) }
+        onEvent?(.filterMenu)
+        return true
+    }
+
+    /// A search or a filter shows results, not pages, so nothing drops while either shows.
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { showsResults ? [] : dragEntered(sender) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { showsResults ? [] : dragUpdated(sender) }
     override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragExited(sender) }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { performDrop(sender) }
     override func draggingEnded(_ sender: any NSDraggingInfo) { dragEnded() }
@@ -202,6 +269,7 @@ final class ShelfView: NSView, NSDraggingSource {
         iconScale = scale
         refreshTiles()
         showLabel(pointer.named)
+        if !resultsView.isHidden { resultsView.refreshIcons({ [icons] in icons[$0]?.plain }, scale: scale) }
     }
 
     /// Paths whose icon hasn't been rasterized at the current scale.
@@ -232,6 +300,7 @@ final class ShelfView: NSView, NSDraggingSource {
         pressPoint = nil
         move = nil
         strip.settle()
+        show(nil)
     }
 
     /// After an edit: changed pages' tiles move to their new cells. A new fullest page height, or pages added, removed,
@@ -256,6 +325,7 @@ final class ShelfView: NSView, NSDraggingSource {
         for (index, page) in library.pages.enumerated() where page.items != old.pages[index].items {
             strip.setItems(page.items, on: index, placeholder: Self.placeholder)
         }
+        refreshPageBadges()
         refreshTiles()
         if let landing {
             strip.land(landing.page, index: landing.index, from: strip.pagePoint(landing.point))
@@ -313,6 +383,8 @@ final class ShelfView: NSView, NSDraggingSource {
     /// wheel.
     override func scrollWheel(with event: NSEvent) {
         guard event.momentumPhase.isEmpty else { return }
+        hideFocus()
+        guard display == nil else { return scrollResults(event) }
         let time = event.timestamp
         switch event.phase {
         case .began:
@@ -361,7 +433,8 @@ final class ShelfView: NSView, NSDraggingSource {
     override func mouseDown(with event: NSEvent) {
         onEvent?(.pointerDown)
         let point = convert(event.locationInWindow, from: nil)
-        if strip.titleArea.contains(point) { return popUpPageMenu() }
+        if !resultsView.isHidden, resultsView.frame.contains(point) { return resultsDown(at: point) }
+        if display == nil, strip.titleArea.contains(point) { return popUpPageMenu() }
         if movable, headerArea.contains(point), let window {
             move = (NSEvent.mouseLocation, window.frame.origin)
             return
@@ -396,6 +469,10 @@ final class ShelfView: NSView, NSDraggingSource {
             onEvent?(.moved)
             return
         }
+        if let pressed = resultsPress {
+            resultsPress = nil
+            return resultsUp(at: convert(event.locationInWindow, from: nil), pressed: pressed)
+        }
         pressPoint = nil
         let icon = icon(at: event)
         var launch: Int?
@@ -403,13 +480,14 @@ final class ShelfView: NSView, NSDraggingSource {
         guard let launch else { return }
         let app = app(launch)
         if FileManager.default.fileExists(atPath: app.path) {
-            onEvent?(.launch(app))
+            onEvent?(.launch(app, reason: "click"))
         } else {
             onEvent?(.missing(app, index: launch))
         }
     }
 
     override func mouseMoved(with event: NSEvent) {
+        hideFocus()
         let icon = icon(at: event)
         update { $0.move(to: icon) }
     }
@@ -587,20 +665,21 @@ final class ShelfView: NSView, NSDraggingSource {
         onEvent?(.notice(.showFile))
     }
 
-    /// A 24 pt rounded button with 12 pt sides, white at 12% (Paper 16's secondary button).
-    static func pillButton(_ title: String, primary: Bool = false) -> ShelfButton {
+    /// A 24 pt rounded button with 12 pt sides, white at 12% (Paper 16's secondary button), or Paper 15's 22 pt Add button
+    /// with the other sizes.
+    static func pillButton(_ title: String, primary: Bool = false, height: CGFloat = 24, radius: CGFloat = 7, fontSize: CGFloat = 13,
+                           padding: CGFloat = 12) -> ShelfButton {
         let button = ShelfButton(frame: .zero)
         button.isBordered = false
         button.wantsLayer = true
-        button.layer?.cornerRadius = 7
+        button.layer?.cornerRadius = radius
         button.layer?.cornerCurve = .continuous
         button.layer?.backgroundColor = primary ? NSColor(srgbRed: 0.04, green: 0.52, blue: 1, alpha: 1).cgColor : NSColor(white: 1, alpha: 0.12).cgColor
-        button.attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white,
-        ])
+        let font = NSFont.systemFont(ofSize: fontSize)
+        button.attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white])
         button.setAccessibilityTitle(title)
-        let width = ceil((title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 24
-        button.frame.size = NSSize(width: width, height: 24)
+        let width = ceil((title as NSString).size(withAttributes: [.font: font]).width) + 2 * padding
+        button.frame.size = NSSize(width: width, height: height)
         return button
     }
 
@@ -685,6 +764,17 @@ final class ShelfView: NSView, NSDraggingSource {
         marker.isHidden = true
         s.addSublayer(marker)
         s.addSublayer(label)
+
+        focusFill.cornerRadius = 14
+        focusFill.cornerCurve = .continuous
+        focusFill.backgroundColor = NSColor(white: 1, alpha: 0.14).cgColor
+        focusFill.isHidden = true
+        s.insertSublayer(focusFill, above: tint)
+        focusRing.cornerRadius = 17.5
+        focusRing.cornerCurve = .continuous
+        focusRing.borderWidth = 3.5
+        focusRing.isHidden = true
+        s.addSublayer(focusRing)
     }
 
     /// The drop marker takes the committed page's accent when a drag starts.
@@ -711,8 +801,13 @@ final class ShelfView: NSView, NSDraggingSource {
         buildStage()
         attachStrip()
         if let notice { setNotice(notice) }
+        header.frame.origin.y = layout.size.height - ShelfLayout.header
+        resultsView.frame = NSRect(origin: .zero, size: layout.viewport.size)
+        focus = nil
         refreshTiles()
+        refreshPageBadges()
         syncMenu()
+        if let display { show(display, force: true) }
     }
 
     /// The tile an icon will fill, faint, shown until the icons are rasterized.
