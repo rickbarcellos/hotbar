@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shelf: ShelfController?
     private var hotKeys: HotKeyCenter?
     private var bench: OpenBench?
+    private var flipBench: FlipBench?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let library = LibraryFile.load()
@@ -17,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hotKeys = HotKeyCenter(bindings)
         bench = OpenBench(shelf: shelf)
+        flipBench = FlipBench(shelf: shelf)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

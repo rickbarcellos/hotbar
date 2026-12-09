@@ -130,6 +130,11 @@ final class ShelfView: NSView {
         showLabel(pointer.named)
     }
 
+    /// Whether any icon has landed, for the flip bench.
+    var hasIcons: Bool {
+        icons.contains { $0.contains { $0 != nil } }
+    }
+
     /// Back to rest for the next open: nothing pressed, no label, and a flip in flight ended on its page.
     func reset() {
         update { $0 = GridPointer() }
