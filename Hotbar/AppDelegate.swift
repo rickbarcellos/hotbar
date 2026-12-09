@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var flipBench: FlipBench?
     private var settings: SettingsWindow?
     private var feedback: FeedbackWindow?
+    private var dockIcon = Colorway.original
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainMenu.install(target: self)
@@ -30,6 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shelf.onLibraryChange = { [weak self] library in self?.libraryChanged(library) }
         shelf.onOpenSettings = { [weak self] in self?.openSettings(reason: "gear") }
         shelf.onOpenFeedback = { [weak self] reason in self?.openFeedback(reason: reason) }
+        if shelf.library.settings.icon != .original {
+            DispatchQueue.main.async { [weak self] in self?.updateDockIcon(shelf.library.settings.icon) }
+        }
         bench = OpenBench(shelf: shelf)
         flipBench = FlipBench(shelf: shelf)
     }
@@ -58,6 +62,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func libraryChanged(_ library: Library) {
         hotKeys?.reconcile(library)
         settings?.model.libraryChanged(library)
+        updateDockIcon(library.settings.icon)
+    }
+
+    /// Off the open path: after launch and on a change of the setting only.
+    private func updateDockIcon(_ colorway: Colorway) {
+        guard colorway != dockIcon else { return }
+        dockIcon = colorway
+        IconColorway.applyToDock(colorway)
     }
 
     /// Built on first use, never at launch.
