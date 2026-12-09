@@ -16,6 +16,7 @@ public enum Edit: Hashable, Sendable {
     case setPageShortcut(PageID, Shortcut?)
     case setColorway(PageID, Colorway?)
     case setToggleShortcut(Shortcut?)
+    case setSettings(Settings)
 }
 
 public enum EditError: Error, Hashable, Sendable {
@@ -27,4 +28,5 @@ public enum EditError: Error, Hashable, Sendable {
     case pageNotFound(PageID)
     case appNotFound(AppRef)
     case indexOutOfRange(Int)
+    case opacityOutOfRange(Double)
 }

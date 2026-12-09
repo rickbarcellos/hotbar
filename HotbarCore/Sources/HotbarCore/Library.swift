@@ -70,17 +70,20 @@ public struct Page: Identifiable, Hashable, Codable, Sendable {
 public struct Library: Hashable, Sendable {
     public private(set) var pages: [Page]
     public private(set) var toggleShortcut: Shortcut?
+    public private(set) var settings: Settings
 
-    public init(pages: [Page], toggleShortcut: Shortcut? = nil) throws(EditError) {
-        try Library.validate(pages: pages, toggleShortcut: toggleShortcut)
+    public init(pages: [Page], toggleShortcut: Shortcut? = nil, settings: Settings = Settings()) throws(EditError) {
+        try Library.validate(pages: pages, toggleShortcut: toggleShortcut, settings: settings)
         self.pages = pages
         self.toggleShortcut = toggleShortcut
+        self.settings = settings
     }
 
-    /// One empty page and no shortcut, which every invariant allows.
+    /// One empty page, no shortcut and default settings, which every invariant allows.
     public init(emptyPage title: String) {
         pages = [Page(title: title)]
         toggleShortcut = nil
+        settings = Settings()
     }
 
     public func page(_ id: PageID) -> Page? {
@@ -107,6 +110,7 @@ public struct Library: Hashable, Sendable {
     public mutating func apply(_ edit: Edit) throws(EditError) {
         var pages = pages
         var toggleShortcut = toggleShortcut
+        var settings = settings
         switch edit {
         case let .addPage(page, index):
             try insert(page, into: &pages, at: index ?? pages.count)
@@ -146,14 +150,18 @@ public struct Library: Hashable, Sendable {
             pages[try position(of: id, in: pages)].colorway = colorway
         case let .setToggleShortcut(shortcut):
             toggleShortcut = shortcut
+        case let .setSettings(new):
+            settings = new
         }
-        try Library.validate(pages: pages, toggleShortcut: toggleShortcut)
+        try Library.validate(pages: pages, toggleShortcut: toggleShortcut, settings: settings)
         self.pages = pages
         self.toggleShortcut = toggleShortcut
+        self.settings = settings
     }
 
-    static func validate(pages: [Page], toggleShortcut: Shortcut?) throws(EditError) {
+    static func validate(pages: [Page], toggleShortcut: Shortcut?, settings: Settings) throws(EditError) {
         guard !pages.isEmpty else { throw .noPages }
+        guard Settings.opacityRange.contains(settings.opacity) else { throw .opacityOutOfRange(settings.opacity) }
         var ids: Set<PageID> = []
         var shortcuts: Set<Shortcut> = []
         if let toggleShortcut { shortcuts.insert(toggleShortcut) }

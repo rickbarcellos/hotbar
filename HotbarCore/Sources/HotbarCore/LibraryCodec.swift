@@ -1,7 +1,8 @@
 import Foundation
 
 public enum LibraryCodec {
-    public static let schema = 1
+    /// 2 added `settings`. A schema 1 file had no toggle setting and always used ⌃⌥⌘H, so it migrates to that.
+    public static let schema = 2
 
     public struct Decoded: Hashable, Sendable {
         public let library: Library
@@ -21,7 +22,7 @@ public enum LibraryCodec {
     public static func encode(_ library: Library) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let file = File(schema: schema, pages: library.pages, toggleShortcut: library.toggleShortcut)
+        let file = File(schema: schema, pages: library.pages, toggleShortcut: library.toggleShortcut, settings: library.settings)
         return try encoder.encode(file)
     }
 
@@ -32,8 +33,10 @@ public enum LibraryCodec {
         guard let file = try? decoder.decode(File.self, from: data) else {
             throw version.schema > schema ? .newerSchema(version.schema) : .malformed
         }
+        let legacy = version.schema == 1 && file.toggleShortcut == nil && !file.pages.contains { $0.shortcut == .legacyToggle }
+        let toggle = legacy ? .legacyToggle : file.toggleShortcut
         do {
-            let library = try Library(pages: file.pages, toggleShortcut: file.toggleShortcut)
+            let library = try Library(pages: file.pages, toggleShortcut: toggle, settings: file.settings ?? Settings())
             return Decoded(library: library, schema: version.schema)
         } catch {
             throw .invalid(error)
@@ -48,5 +51,6 @@ public enum LibraryCodec {
         let schema: Int
         let pages: [Page]
         let toggleShortcut: Shortcut?
+        let settings: Settings?
     }
 }
