@@ -81,6 +81,7 @@ extension ShelfView {
             let apps = Self.apps(on: info.draggingPasteboard)
             guard let first = apps.first else { return [] }
             update { $0.leave() }
+            setMarkerAccent(pages[strip.page].accent)
             drag = ShelfDragState(source: .outside(apps), sequence: info.draggingSequenceNumber)
             onEvent?(.drag(.entered(first)))
         }
@@ -123,11 +124,17 @@ extension ShelfView {
         label.isHidden = true
     }
 
+    /// A drop on a full page lands at the end of the next page with room, which the shelf switches to at once (Paper 7b).
     func performDrop(_ info: NSDraggingInfo) -> Bool {
         guard let drag, case let .apply(edits) = drag.outcome, case let .cell(cell) = drag.zone else { return false }
-        let page = pages[strip.page]
         let point = convert(info.draggingLocation, from: nil)
-        landing = (strip.page, library.dropIndex(of: drag.source, cell: cell, on: page), CGPoint(x: point.x - drag.grab.x, y: point.y - drag.grab.y))
+        let from = CGPoint(x: point.x - drag.grab.x, y: point.y - drag.grab.y)
+        if let target = pages.firstIndex(where: { $0.id == edits.first?.destination }), target != strip.page {
+            switchPage(to: target, .drag)
+            landing = (target, pages[target].items.count, from)
+        } else {
+            landing = (strip.page, library.dropIndex(of: drag.source, cell: cell, on: pages[strip.page]), from)
+        }
         finishDrag("dropped", applying: edits, reason: nil)
         return true
     }

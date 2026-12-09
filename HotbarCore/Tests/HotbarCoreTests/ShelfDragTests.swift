@@ -94,9 +94,41 @@ struct DropOutcomeTests {
             == .apply([.moveApp(app(0), from: a, to: c, at: 2)]))
     }
 
-    @Test func refusesAFullPageAndAnAppAlreadyThere() throws {
-        #expect(library.dropOutcome(of: .shelf(app(0), page: a), at: .cell(0), on: b, writable: true) == .refused(.full))
-        #expect(library.dropOutcome(of: .outside([app(99)]), at: .cell(0), on: b, writable: true) == .refused(.full))
+    @Test func aDropOnAFullPageLandsAtTheEndOfTheNextPageWithRoom() {
+        #expect(library.dropOutcome(of: .shelf(app(0), page: a), at: .cell(0), on: b, writable: true)
+            == .apply([.moveApp(app(0), from: a, to: c, at: 2)]))
+        #expect(library.dropOutcome(of: .outside([app(99)]), at: .cell(0), on: b, writable: true)
+            == .apply([.addApp(app(99), page: c, at: 2)]))
+    }
+
+    @Test func theNextPageWithRoomWrapsToTheFirstAndSkipsTheIconsOwnPage() throws {
+        let full = try Library(pages: [
+            Page(id: a, title: "A", items: [app(1)]),
+            Page(id: b, title: "B", items: (10...33).map(app)),
+            Page(id: c, title: "C", items: (40...63).map(app)),
+        ])
+        #expect(full.dropOutcome(of: .outside([app(90), app(91)]), at: .cell(3), on: b, writable: true)
+            == .apply([.addApp(app(90), page: a, at: 1), .addApp(app(91), page: a, at: 2)]))
+        #expect(full.dropOutcome(of: .shelf(app(1), page: a), at: .cell(3), on: b, writable: true) == .refused(.full))
+    }
+
+    @Test func aFullPageRefusesOnlyWhenNoPageHasRoomForTheWholeDrop() throws {
+        let nearly = try Library(pages: [
+            Page(id: a, title: "A", items: (0..<24).map(app)),
+            Page(id: b, title: "B", items: (30..<53).map(app)),
+        ])
+        #expect(nearly.dropOutcome(of: .outside([app(90), app(91)]), at: .cell(0), on: a, writable: true) == .refused(.full))
+        #expect(nearly.dropOutcome(of: .outside([app(90)]), at: .cell(0), on: a, writable: true)
+            == .apply([.addApp(app(90), page: b, at: 23)]))
+    }
+
+    @Test func aDropThatLandsElsewhereOpensNoGapOnTheFullPage() {
+        let source = DragSource.outside([app(99)])
+        let outcome = library.dropOutcome(of: source, at: .cell(4), on: b, writable: true)
+        #expect(library.dropPreview(of: source, at: .cell(4), on: library.pages[1], outcome: outcome) == library.pages[1].items)
+    }
+
+    @Test func refusesAnAppAlreadyThere() throws {
         #expect(library.dropOutcome(of: .outside([app(40)]), at: .cell(0), on: c, writable: true) == .refused(.duplicate))
         var both = library
         try both.apply(.addApp(app(0), page: c))

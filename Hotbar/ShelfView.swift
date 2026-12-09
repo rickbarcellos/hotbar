@@ -111,7 +111,7 @@ final class ShelfView: NSView, NSDraggingSource {
     private let pageMenu = NSMenu()
     let label = NoActionLayer()
     private let labelText = NoActionTextLayer()
-    /// Where an app dragged in from outside will land (Paper 66I-1): a dashed 64 pt tile in Hotbar yellow.
+    /// Where an app dragged in from outside will land (Paper 66I-1): a dashed 64 pt tile in the page's accent.
     let marker = NoActionShapeLayer()
     /// Rasterized icons by app path, so an app on several pages is drawn once.
     private var icons: [String: ShelfIcon] = [:]
@@ -604,6 +604,15 @@ final class ShelfView: NSView, NSDraggingSource {
         return button
     }
 
+    /// Paper 19h's disabled pill: white at 6%, its title at 30%.
+    static func disable(_ button: NSButton) {
+        button.isEnabled = false
+        button.layer?.backgroundColor = NSColor(white: 1, alpha: 0.06).cgColor
+        let title = NSMutableAttributedString(attributedString: button.attributedTitle)
+        title.addAttribute(.foregroundColor, value: NSColor(white: 1, alpha: 0.3), range: NSRange(location: 0, length: title.length))
+        button.attributedTitle = title
+    }
+
     // MARK: Build
 
     private func makeBackdrop() -> NSVisualEffectView {
@@ -668,16 +677,20 @@ final class ShelfView: NSView, NSDraggingSource {
         labelText.truncationMode = .end
         label.addSublayer(labelText)
 
-        let yellow = NSColor(srgbRed: 1, green: 0.839, blue: 0.039, alpha: 1)
         marker.path = CGPath(roundedRect: CGRect(x: 0.75, y: 0.75, width: ShelfLayout.icon - 1.5, height: ShelfLayout.icon - 1.5),
                              cornerWidth: 16, cornerHeight: 16, transform: nil)
-        marker.fillColor = yellow.withAlphaComponent(0.08).cgColor
-        marker.strokeColor = yellow.cgColor
+        setMarkerAccent(Colorway.original.accent)
         marker.lineWidth = 1.5
         marker.lineDashPattern = [4, 3]
         marker.isHidden = true
         s.addSublayer(marker)
         s.addSublayer(label)
+    }
+
+    /// The drop marker takes the committed page's accent when a drag starts.
+    func setMarkerAccent(_ accent: NSColor) {
+        marker.fillColor = accent.withAlphaComponent(0.08).cgColor
+        marker.strokeColor = accent.cgColor
     }
 
     private func attachStrip() {

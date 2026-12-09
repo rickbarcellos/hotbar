@@ -84,26 +84,58 @@ extension Library {
             return .nothing
         }
         guard writable else { return .refused(.readOnly) }
-        var trial = self
-        do {
-            for edit in edits { try trial.apply(edit) }
-        } catch .pageFull {
-            return .refused(.full)
-        } catch .duplicateApp {
-            return .refused(.duplicate)
-        } catch {
-            return .nothing
+        switch trial(edits) {
+        case nil: return .apply(edits)
+        case .pageFull?:
+            guard case .cell = zone, let overflow = overflow(of: source, from: pageID) else { return .refused(.full) }
+            return .apply(overflow)
+        case .duplicateApp?: return .refused(.duplicate)
+        case _?: return .nothing
         }
-        return .apply(edits)
+    }
+
+    /// A drop on a full page lands at the end of the next page with room, after it and then from the first page
+    /// (Paper 7b, architecture.md Page capacity). An icon from the shelf never lands back on its own page. Nil when no
+    /// page has room for the whole drop.
+    private func overflow(of source: DragSource, from full: PageID) -> [Edit]? {
+        guard let start = pages.firstIndex(where: { $0.id == full }) else { return nil }
+        let order = pages[(start + 1)...] + pages[..<start]
+        for page in order {
+            let edits: [Edit]
+            switch source {
+            case let .shelf(app, from):
+                guard page.id != from else { continue }
+                edits = [.moveApp(app, from: from, to: page.id, at: page.items.count)]
+            case let .outside(apps):
+                edits = apps.enumerated().map { .addApp($1, page: page.id, at: page.items.count + $0) }
+            }
+            if trial(edits) == nil { return edits }
+        }
+        return nil
+    }
+
+    /// The error applying the edits to a copy would throw, or nil when they all apply.
+    private func trial(_ edits: [Edit]) -> EditError? {
+        var copy = self
+        do {
+            for edit in edits { try copy.apply(edit) }
+        } catch {
+            return error
+        }
+        return nil
     }
 
     /// The shown page's cells during the drag, nil marking each gap where the drop lands. An icon picked up from this
-    /// page leaves its cell at once; a refused drop opens no gap.
+    /// page leaves its cell at once; a refused drop, or one that lands on another page, opens no gap.
     public func dropPreview(of source: DragSource, at zone: DragZone, on page: Page, outcome: DropOutcome) -> [AppRef?] {
         var cells: [AppRef?] = page.items
         if case let .shelf(app, from) = source, from == page.id { cells.removeAll { $0 == app } }
         guard case let .cell(cell) = zone else { return cells }
-        if case .refused = outcome { return cells }
+        switch outcome {
+        case .refused: return cells
+        case let .apply(edits) where edits.first?.destination != page.id: return cells
+        default: break
+        }
         let gaps = if case let .outside(apps) = source { apps.count } else { 1 }
         let index = min(dropIndex(of: source, cell: cell, on: page), cells.count)
         cells.insert(contentsOf: [AppRef?](repeating: nil, count: gaps), at: index)
@@ -135,5 +167,16 @@ public struct DragDwell: Hashable, Sendable {
         guard time - since >= Self.flipDelay else { return nil }
         self.zone = nil
         return page
+    }
+}
+
+extension Edit {
+    /// The page an app edit adds to or moves into; nil for every other edit.
+    public var destination: PageID? {
+        switch self {
+        case let .addApp(_, page, _): page
+        case let .moveApp(_, _, to, _): to
+        default: nil
+        }
     }
 }

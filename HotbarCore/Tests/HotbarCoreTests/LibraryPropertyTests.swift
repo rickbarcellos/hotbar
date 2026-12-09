@@ -103,7 +103,12 @@ struct LibraryPropertyTests {
                 var after = library
                 for edit in edits { try after.apply(edit) }
                 #expect(invariantViolation(after) == nil)
-                if case let .cell(cell) = zone {
+                if case .cell = zone, edits.first?.destination != page.id {
+                    let dropped = if case let .outside(apps) = source { apps.count } else { 1 }
+                    #expect(page.items.count + dropped > Page.capacity, "seed \(seed) step \(step): only a page without room sends a drop on")
+                    #expect(library.dropPreview(of: source, at: zone, on: page, outcome: outcome).allSatisfy { $0 != nil })
+                    library = after
+                } else if case let .cell(cell) = zone {
                     let preview = library.dropPreview(of: source, at: zone, on: page, outcome: outcome)
                     let gap = try #require(preview.firstIndex(where: { $0 == nil }), "seed \(seed) step \(step)")
                     #expect(gap <= cell, "seed \(seed) step \(step): the gap sits past the hovered cell")

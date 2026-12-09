@@ -455,7 +455,7 @@ final class ShelfController {
         setMissing(missing)
         guard let icon = view.iconScreenFrame(index) else { return }
         let page = pages[view.strip.page].id
-        popover.show(for: app, name: view.name(of: app), relink: relink, below: icon, over: panel) { [weak self] choice in
+        popover.show(for: app, name: view.name(of: app), relink: relink, enabled: writer != nil, below: icon, over: panel) { [weak self] choice in
             guard let self else { return }
             stateLog?.record(.popoverClosed, app: app.bundleID)
             switch choice {
