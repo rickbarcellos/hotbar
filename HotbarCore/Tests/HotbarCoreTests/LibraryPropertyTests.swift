@@ -16,7 +16,7 @@ struct LibraryPropertyTests {
         let id = Bool.random(using: &g) ? page.id : PageID(rawValue: "p\(Int.random(in: 0..<12, using: &g))")
         let app = page.items.randomElement(using: &g).flatMap { Int.random(in: 0..<4, using: &g) > 0 ? $0 : nil } ?? apps.randomElement(using: &g)!
         let index = Int.random(in: -1...26, using: &g)
-        switch Int.random(in: 0..<20, using: &g) {
+        switch Int.random(in: 0..<21, using: &g) {
         case 0: return .addPage(Page(id: PageID(rawValue: "p\(Int.random(in: 0..<12, using: &g))"), title: "Page"), at: Bool.random(using: &g) ? nil : index % 5)
         case 1: return .removePage(id)
         case 2: return .renamePage(id, title: String(UUID().uuidString.prefix(Int.random(in: 0...8, using: &g))))
@@ -28,6 +28,7 @@ struct LibraryPropertyTests {
         case 16: return .setPageShortcut(id, Bool.random(using: &g) ? shortcuts.randomElement(using: &g) : nil)
         case 17: return .setColorway(id, Colorway.allCases.randomElement(using: &g))
         case 18: return .setToggleShortcut(Bool.random(using: &g) ? shortcuts.randomElement(using: &g) : nil)
+        case 19: return .setSettings(Settings(opacity: Double.random(in: 0.2...1.2, using: &g), numberKeys: Bool.random(using: &g)))
         default: return .addApp(apps.randomElement(using: &g)!, page: page.id)
         }
     }
@@ -61,7 +62,7 @@ struct LibraryPropertyTests {
             }
             let count = (before: before.pages.reduce(0) { $0 + $1.items.count }, after: library.pages.reduce(0) { $0 + $1.items.count })
             switch edit {
-            case .moveApp, .renamePage, .movePage, .setPageShortcut, .setColorway, .setToggleShortcut:
+            case .moveApp, .renamePage, .movePage, .setPageShortcut, .setColorway, .setToggleShortcut, .setSettings:
                 #expect(count.after == count.before, "seed \(seed) step \(step): \(edit) changed the app count")
             case .addApp where library != before:
                 #expect(count.after == count.before + 1, "seed \(seed) step \(step)")

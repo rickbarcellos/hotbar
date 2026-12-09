@@ -7,6 +7,8 @@ import HotbarCore
 struct LibraryCodecFuzzTests {
     private static let titles = ["Everyday", "", "Work \"quoted\"", "Ünïcødé 🚀", "line\nbreak", "tab\there", "\\back", "</script>", String(repeating: "x", count: 300)]
 
+    private static let placements: [Placement] = [.dock(.start), .dock(.centre), .dock(.end), .screenCentre, .free]
+
     private static func randomLibrary(_ g: inout SeededGenerator) -> Library {
         var library = Library(emptyPage: titles.randomElement(using: &g)!)
         for _ in 0..<Int.random(in: 0...60, using: &g) {
@@ -19,6 +21,9 @@ struct LibraryCodecFuzzTests {
             case 1: .setPageShortcut(page, shortcut)
             case 2: .setToggleShortcut(Bool.random(using: &g) ? shortcut : nil)
             case 3: .setColorway(page, Colorway.allCases.randomElement(using: &g))
+            case 4: .setSettings(Settings(opacity: Double.random(in: 0.4...1, using: &g), placement: placements.randomElement(using: &g)!,
+                                          globalShortcuts: Bool.random(using: &g), numberKeys: Bool.random(using: &g),
+                                          icon: Colorway.allCases.randomElement(using: &g)!))
             default: .addApp(app, page: page)
             }
             try? library.apply(edit)
@@ -73,6 +78,10 @@ struct LibraryCodecFuzzTests {
         assertTotal(Data(#"{"schema": 9223372036854775808, "pages": []}"#.utf8), seed: 0)
         assertTotal(Data(#"{"schema": 1, "pages": [{"id": "p", "title": "A", "items": [{"bundleID": "x", "path": "/A.app"}], "shortcut": {"keyCode": 70000, "modifiers": 1}}]}"#.utf8), seed: 0)
         assertTotal(Data(#"{"schema": 1, "pages": [{"id": "p", "title": "A", "items": [], "colorway": "chalk"}]}"#.utf8), seed: 0)
+        for settings in [#"{"opacity": -5}"#, #"{"opacity": 1e400}"#, #"{"opacity": "high"}"#, #"{"placement": {"kind": 3}}"#,
+                         #"{"globalShortcuts": "yes"}"#, #"[]"#, #"null"#] {
+            assertTotal(Data(#"{"schema": 2, "pages": [{"id": "p", "title": "A", "items": []}], "settings": \#(settings)}"#.utf8), seed: 0)
+        }
     }
 
     private func assertTotal(_ data: Data, seed: UInt64) {

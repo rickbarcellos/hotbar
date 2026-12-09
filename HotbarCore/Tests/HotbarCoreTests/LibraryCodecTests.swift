@@ -23,8 +23,8 @@ struct LibraryCodecTests {
     @Test func writesTheSchemaWithSortedKeys() throws {
         let json = try #require(String(data: LibraryCodec.encode(library), encoding: .utf8))
         let keys = json.split(separator: "\n").filter { $0.hasPrefix("  \"") }.map { $0.split(separator: "\"")[1] }
-        #expect(keys == ["pages", "schema", "toggleShortcut"])
-        #expect(json.contains("\"schema\" : 1"))
+        #expect(keys == ["pages", "schema", "settings", "toggleShortcut"])
+        #expect(json.contains("\"schema\" : 2"))
     }
 
     @Test func readsAHandWrittenFileAndIgnoresUnknownKeys() throws {
@@ -33,18 +33,18 @@ struct LibraryCodecTests {
             """
         let decoded = try LibraryCodec.decode(Data(json.utf8))
         #expect(decoded.library.pages.map(\.title) == ["Work"])
-        #expect(decoded.library.toggleShortcut == nil)
+        #expect(decoded.library.toggleShortcut == .legacyToggle)
     }
 
     @Test func opensANewerSchemaReadOnly() throws {
-        let json = #"{"schema": 2, "pages": [{"id": "p", "title": "Work", "items": []}]}"#
+        let json = #"{"schema": 3, "pages": [{"id": "p", "title": "Work", "items": []}]}"#
         let decoded = try LibraryCodec.decode(Data(json.utf8))
         #expect(decoded.isReadOnly)
     }
 
     @Test func refusesANewerSchemaItCannotRead() {
-        let json = #"{"schema": 2, "pages": {"p": "moved"}}"#
-        #expect(throws: LibraryCodec.DecodeError.newerSchema(2)) { try LibraryCodec.decode(Data(json.utf8)) }
+        let json = #"{"schema": 3, "pages": {"p": "moved"}}"#
+        #expect(throws: LibraryCodec.DecodeError.newerSchema(3)) { try LibraryCodec.decode(Data(json.utf8)) }
     }
 
     @Test(arguments: [
