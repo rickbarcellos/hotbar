@@ -9,7 +9,8 @@ final class ShelfController {
     let panel: ShelfPanel
     private(set) var state = ShelfState.hidden(lastDismissal: nil)
     var placement = Placement.dock(.centre)
-    /// The flip bench hears about every hide.
+    /// The flip bench keeps the shelf open through outside clicks and hears about every other hide.
+    var ignoresOutsideClicks = false
     var onHide: ((HideReason) -> Void)?
 
     private let view: ShelfView
@@ -136,6 +137,7 @@ final class ShelfController {
     }
 
     private func outsideClick(_ event: NSEvent) {
+        guard !ignoresOutsideClicks else { return }
         let pointer = NSEvent.mouseLocation
         let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
         let dismissal = Dismissal.outsideClick(inDockBand: inDockBand, at: event.timestamp)

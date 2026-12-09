@@ -1,8 +1,8 @@
 #!/bin/bash
 # Builds Release, writes a 6-page fixture, then opens Hotbar with the flip bench on the display under the pointer:
 # the shelf opens and flips 100 times (50 trackpad-style, 50 wheel notches) for about a minute, and the CSV is checked.
-# Keep the pointer on one display and leave the shelf alone until Hotbar quits. A close or a
-# stalled run makes Hotbar quit with an error row, and Hotbar is stopped if it is still running after 200 s.
+# Keep the pointer on one display and leave the shelf alone until Hotbar quits. Outside clicks don't close it; any other
+# close or a stalled run makes Hotbar quit with an error row, and Hotbar is stopped if it is still running after 200 s.
 # Usage: Tools/Bench/flip_bench.sh [out.csv]
 set -euo pipefail
 cd "$(dirname "$0")/../.."

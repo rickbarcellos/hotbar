@@ -6,8 +6,8 @@ import QuartzCore
 /// as a trackpad gesture and odd flips as one wheel notch, ping-ponging between the first and last page, and records
 /// every display-link tick. Writes the CSV and quits; `Tools/Bench/analyze_flips.py` checks it for hitches. Pages
 /// aren't visited before, so each one's first flip is measured too. The only place Hotbar runs a display link.
-/// A hide, missing icons, a stalled display link or the hard cap (`BenchWatchdog`) ends the run early: the CSV keeps
-/// the ticks so far and ends with an `error` row.
+/// Outside clicks don't close the shelf during the run. Any other hide, missing icons, a stalled display link or the
+/// hard cap (`BenchWatchdog`) ends the run early: the CSV keeps the ticks so far and ends with an `error` row.
 final class FlipBench: NSObject {
     static let flips = 100
     /// S3's gesture: 3.5% of the pitch on each of 10 frames, 35% at about 1.6 pt/ms on a 120 Hz display.
@@ -71,6 +71,7 @@ final class FlipBench: NSObject {
             return
         }
         view.strip.forcesSprings = true
+        shelf.ignoresOutsideClicks = true
         shelf.onHide = { [weak self] reason in self?.finish(failure: "shelf hidden by \(reason.rawValue)") }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
