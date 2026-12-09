@@ -127,6 +127,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: SettingsView(model: model))
+        model.recorder.window = window
         let toolbar = NSToolbar(identifier: "Settings")
         toolbar.delegate = self
         toolbar.displayMode = .iconAndLabel

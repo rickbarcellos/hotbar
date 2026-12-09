@@ -13,7 +13,7 @@ enum SettingsStyle {
     static let grey400 = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
     static let grey500 = Color(red: 0x6E / 255, green: 0x6E / 255, blue: 0x73 / 255)
     static let warning = Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255)
-    static let recording = Color(red: 1, green: 0x45 / 255, blue: 0x3A / 255)
+    static let recordingFill = Color.white.opacity(0.06)
 }
 
 struct SettingsView: View {
@@ -50,11 +50,12 @@ struct SettingsGroup<Content: View>: View {
 struct SettingsRow<Control: View>: View {
     let title: String
     var height: CGFloat = 44
+    var dimmed = false
     @ViewBuilder let control: Control
 
     var body: some View {
         HStack {
-            Text(title).accessibilityHidden(true)
+            Text(title).opacity(dimmed ? 0.4 : 1).accessibilityHidden(true)
             Spacer(minLength: 12)
             control
         }
@@ -475,7 +476,7 @@ struct ShortcutsTab: View {
                         .labelsHidden()
                 }
                 RowDivider()
-                SettingsRow(title: "Show shelf") {
+                SettingsRow(title: "Show shelf", dimmed: !settings.globalShortcuts) {
                     RecorderPill(model: model, target: .toggle, label: "Show shelf", current: model.library.toggleShortcut)
                 }
             }
@@ -503,9 +504,9 @@ struct ShortcutsTab: View {
 
 // MARK: Recorder
 
-/// The key-cap pill on Paper 9b and 9c, with 2a's and 2b's recording states: the shortcut, or Record when there's
-/// none; a click listens ("Press a shortcut" with the red dot, an accent edge); a refused combination stays in the
-/// pill with an amber edge and its verdict line beside it.
+/// The key-cap pill on Paper 9b and 9c, with 20c–e's states: the shortcut, or Record when there's none; a click
+/// listens ("Type shortcut" in an accent ring); a refused combination stays in the pill in an orange ring with its
+/// verdict line beside it, and Replace when another of Hotbar's shortcuts has it. Global shortcuts off dims it.
 struct RecorderPill: View {
     let model: SettingsModel
     let target: ShortcutTarget
@@ -516,16 +517,21 @@ struct RecorderPill: View {
         let recorder = model.recorder
         let recording = recorder.target == target
         let line = recording ? recorder.message(recorder.verdict) : nil
-        HStack(spacing: 8) {
+        let off = !model.library.settings.globalShortcuts
+        HStack(spacing: 10) {
             if let line {
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle")
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
                     Text(line)
                 }
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12))
                 .foregroundStyle(SettingsStyle.warning)
                 .lineLimit(1)
                 .accessibilityHidden(true)
+            }
+            if recording, recorder.canReplace {
+                Button("Replace") { recorder.replace() }
+                    .accessibilityLabel("Replace")
             }
             Button {
                 if recording { recorder.stop() } else { recorder.start(target) }
@@ -534,8 +540,7 @@ struct RecorderPill: View {
                     if recording, let attempt = recorder.attempt {
                         Text(attempt.display)
                     } else if recording {
-                        Circle().fill(SettingsStyle.recording).frame(width: 6, height: 6)
-                        Text("Press a shortcut").foregroundStyle(SettingsStyle.grey300)
+                        Text("Type shortcut").tracking(0).foregroundStyle(SettingsStyle.grey400)
                     } else if let current {
                         Text(current.display)
                     } else {
@@ -547,7 +552,8 @@ struct RecorderPill: View {
                 .padding(.horizontal, 10)
                 .frame(minWidth: 92)
                 .frame(height: 24)
-                .background(RoundedRectangle(cornerRadius: 7).fill(SettingsStyle.control))
+                .background(RoundedRectangle(cornerRadius: 7)
+                    .fill(recording && recorder.attempt == nil ? SettingsStyle.recordingFill : SettingsStyle.control))
                 .overlay {
                     if recording {
                         RoundedRectangle(cornerRadius: 7)
@@ -559,7 +565,10 @@ struct RecorderPill: View {
             .buttonStyle(.plain)
             .accessibilityLabel(label)
             .accessibilityValue(value(recording: recording, line: line))
+            .opacity(off ? 0.4 : 1)
+            .disabled(off)
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { recorder.frames[target] = $0 }
     }
 
     private func value(recording: Bool, line: String?) -> String {
