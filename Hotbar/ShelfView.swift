@@ -53,6 +53,8 @@ final class ShelfView: NSView, NSDraggingSource {
         /// A drop to apply; reason is the remove line's reason.
         case edit([Edit], reason: String?)
         case notice(NoticeAction)
+        /// A drag of the header let go, with free placement.
+        case moved
     }
 
     enum DragEvent {
@@ -73,7 +75,6 @@ final class ShelfView: NSView, NSDraggingSource {
 
     static let radius: CGFloat = 24
     static let noticeHeight: CGFloat = 56
-    private static let opacity: CGFloat = 0.6
     private static let nearBlack = NSColor(srgbRed: 0.055, green: 0.055, blue: 0.063, alpha: 1)
     static let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
     private static let labelHeight: CGFloat = 24
@@ -96,8 +97,15 @@ final class ShelfView: NSView, NSDraggingSource {
     /// False for a library this run must not save: every drop is refused.
     let writable: Bool
     var pages: [Page] { library.pages }
-    private let shortcuts: [Shortcut?]
+    private var shortcuts: [Shortcut?]
     private let stage = NSView()
+    private var blur: NSVisualEffectView?
+    /// The tint's alpha, from Settings: 40% to 100%. At 100% the blur under it is hidden.
+    private var opacity: CGFloat = CGFloat(Settings().opacity)
+    /// Free placement: the header's empty area drags the shelf (DESIGN.md, Placement).
+    var movable = false
+    /// Where a header drag started: the pointer and the window's origin, in screen points.
+    private var move: (pointer: NSPoint, origin: NSPoint)?
     private let tint = NoActionLayer()
     private let border = NoActionLayer()
     private let pageMenu = NSMenu()
@@ -132,7 +140,9 @@ final class ShelfView: NSView, NSDraggingSource {
         strip = PageStrip(pages: library.pages, layout: layout, on: stageLayer, placeholder: Self.placeholder)
         super.init(frame: NSRect(origin: .zero, size: layout.size))
         wantsLayer = true
-        addSubview(makeBackdrop())
+        let blur = makeBackdrop()
+        self.blur = blur
+        addSubview(blur)
         stage.frame = bounds
         stage.autoresizingMask = [.width, .height]
         stage.layer = stageLayer
@@ -220,20 +230,27 @@ final class ShelfView: NSView, NSDraggingSource {
         if let drag, case .outside = drag.source { finishDrag("cancelled") }
         update { $0 = GridPointer() }
         pressPoint = nil
+        move = nil
         strip.settle()
     }
 
-    /// After an edit: changed pages' tiles move to their new cells, and a new fullest page height rebuilds the shelf.
-    /// Returns true when the shelf's size changed.
+    /// After an edit: changed pages' tiles move to their new cells. A new fullest page height, or pages added, removed,
+    /// moved or renamed, rebuild the shelf on `page`, the committed page's new index. Returns true when it rebuilt.
     @discardableResult
-    func update(_ library: Library) -> Bool {
+    func update(_ library: Library, page: Int) -> Bool {
         let old = self.library
         self.library = library
         defer { landing = nil }
+        let samePages = old.pages.map(\.id) == library.pages.map(\.id) && old.pages.map(\.title) == library.pages.map(\.title)
+        if !samePages || shortcuts != library.pageShortcuts {
+            shortcuts = library.pageShortcuts
+            pageMenu.removeAllItems()
+            buildMenu()
+        }
         let fits = ShelfLayout(fullestPage: library.pages.map(\.items.count).max() ?? 0)
-        guard fits == layout, old.pages.count == library.pages.count else {
+        guard fits == layout, samePages else {
             layout = fits
-            rebuild()
+            rebuild(on: page)
             return true
         }
         for (index, page) in library.pages.enumerated() where page.items != old.pages[index].items {
@@ -345,6 +362,10 @@ final class ShelfView: NSView, NSDraggingSource {
         onEvent?(.pointerDown)
         let point = convert(event.locationInWindow, from: nil)
         if strip.titleArea.contains(point) { return popUpPageMenu() }
+        if movable, headerArea.contains(point), let window {
+            move = (NSEvent.mouseLocation, window.frame.origin)
+            return
+        }
         let icon = icon(at: event)
         pressPoint = icon == nil ? nil : point
         update { $0.down(on: icon) }
@@ -353,6 +374,11 @@ final class ShelfView: NSView, NSDraggingSource {
 
     /// Within the threshold the press holds (and dragging off and back restores it); past it the icon lifts into a drag.
     override func mouseDragged(with event: NSEvent) {
+        if let move, let window {
+            let pointer = NSEvent.mouseLocation
+            window.setFrameOrigin(NSPoint(x: move.origin.x + pointer.x - move.pointer.x, y: move.origin.y + pointer.y - move.pointer.y))
+            return
+        }
         let point = convert(event.locationInWindow, from: nil)
         if let start = pressPoint, let index = pointer.pressed, hypot(point.x - start.x, point.y - start.y) > Self.dragThreshold,
            index < pages[strip.page].items.count {
@@ -365,6 +391,11 @@ final class ShelfView: NSView, NSDraggingSource {
 
     /// A launch opens the app from its saved path. An app that isn't there opens the missing-app popover instead.
     override func mouseUp(with event: NSEvent) {
+        if move != nil {
+            move = nil
+            onEvent?(.moved)
+            return
+        }
         pressPoint = nil
         let icon = icon(at: event)
         var launch: Int?
@@ -389,6 +420,11 @@ final class ShelfView: NSView, NSDraggingSource {
 
     override func mouseExited(with event: NSEvent) {
         update { $0.leave() }
+    }
+
+    /// The header row under any strip above it.
+    var headerArea: CGRect {
+        CGRect(x: 0, y: layout.size.height - ShelfLayout.header, width: layout.size.width, height: ShelfLayout.header)
     }
 
     private func icon(at event: NSEvent) -> Int? {
@@ -494,12 +530,17 @@ final class ShelfView: NSView, NSDraggingSource {
 
     // MARK: Notice
 
+    /// The strip above the header, when one shows.
+    var stripHeight: CGFloat {
+        notice == nil ? 0 : Self.noticeHeight
+    }
+
     /// One line above the header with Show File and ×. The shelf grows 56 pt upward for it and shrinks back without it.
     func setNotice(_ notice: Notice?) {
         self.notice = notice
         noticeView?.removeFromSuperview()
         noticeView = nil
-        setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + (notice == nil ? 0 : Self.noticeHeight)))
+        setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + stripHeight))
         layoutChrome()
         guard let notice else { return }
         let height = Self.noticeHeight
@@ -565,7 +606,7 @@ final class ShelfView: NSView, NSDraggingSource {
 
     // MARK: Build
 
-    private func makeBackdrop() -> NSView {
+    private func makeBackdrop() -> NSVisualEffectView {
         let blur = NSVisualEffectView(frame: bounds)
         blur.material = .hudWindow
         blur.blendingMode = .behindWindow
@@ -574,6 +615,15 @@ final class ShelfView: NSView, NSDraggingSource {
         blur.maskImage = Self.maskImage()
         blur.autoresizingMask = [.width, .height]
         return blur
+    }
+
+    /// Settings' opacity: the tint's alpha, with the blur hidden at 100% (architecture.md, Opacity).
+    func setOpacity(_ value: Double) {
+        let value = CGFloat(value)
+        guard value != opacity else { return }
+        opacity = value
+        tint.backgroundColor = Self.nearBlack.withAlphaComponent(value).cgColor
+        blur?.isHidden = value >= 1
     }
 
     /// The tint and border follow the whole view, notice strip included.
@@ -589,7 +639,7 @@ final class ShelfView: NSView, NSDraggingSource {
 
         tint.cornerRadius = Self.radius
         tint.cornerCurve = .continuous
-        tint.backgroundColor = Self.nearBlack.withAlphaComponent(Self.opacity).cgColor
+        tint.backgroundColor = Self.nearBlack.withAlphaComponent(opacity).cgColor
         s.insertSublayer(tint, at: 0)
 
         let inset = ShelfLayout.gridLeft + (ShelfLayout.cell - ShelfLayout.icon) / 2
@@ -639,13 +689,12 @@ final class ShelfView: NSView, NSDraggingSource {
         gridArea = area
     }
 
-    /// A new fullest page height: the stage and strip are built again for the new layout on the same page, as at launch.
-    private func rebuild() {
-        let page = strip.page
+    /// A new fullest page height or new pages: the stage and strip are built again for the new layout, as at launch.
+    private func rebuild(on page: Int) {
         stage.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
         strip = PageStrip(pages: pages, layout: layout, on: stage.layer ?? NoActionLayer(), placeholder: Self.placeholder)
         strip.show(page)
-        setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + (notice == nil ? 0 : Self.noticeHeight)))
+        setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + stripHeight))
         buildStage()
         attachStrip()
         if let notice { setNotice(notice) }

@@ -8,7 +8,7 @@ final class ShelfController {
 
     let panel: ShelfPanel
     private(set) var state = ShelfState.hidden(lastDismissal: nil)
-    var placement = Placement.dock(.centre)
+    var placement: Placement { library.settings.placement }
     /// The flip bench keeps the shelf open through outside clicks and hears about every other hide.
     var ignoresOutsideClicks = false
     var onHide: ((HideReason) -> Void)?
@@ -36,6 +36,8 @@ final class ShelfController {
     let stateLog: StateLog?
     private var dockPreferences = DockPreferences.read()
     private var dockAnchors: [CGDirectDisplayID: CGPoint] = [:]
+    /// Free placement's origin per display, relative to the screen's bottom-left corner, saved when a drag ends.
+    private var freeOrigins = ShelfController.readFreeOrigins()
     private var outsideClickMonitor: Any?
     private var mouseUpMonitor: Any?
     private var finishShowPending = false
@@ -56,6 +58,7 @@ final class ShelfController {
         panel = ShelfPanel(contentView: view)
         stateLog = StateLog.open(panel: panel)
         view.onEvent = { [weak self] in self?.viewEvent($0) }
+        applySettings()
         if let notice = loaded.notice {
             view.setNotice(notice.strip(showsFile: loaded.kept != nil))
             stateLog?.record(.notice, reason: notice.reason)
@@ -242,9 +245,28 @@ final class ShelfController {
         guard let screen = shown ?? Self.screen(containing: pointer) else { return }
         let display = screen.displayID
         if savingDockAnchor { dockAnchors[display] = pointer }
-        let strip = view.notice == nil ? 0 : ShelfView.noticeHeight
-        let frame = band(on: screen).shelfFrame(size: view.layout.size, strip: strip, placement: placement, dockAnchor: dockAnchors[display], freeOrigin: nil)
+        let placement = placement
+        let frame = band(on: screen).shelfFrame(size: view.layout.size, strip: view.stripHeight, placement: placement, dockAnchor: dockAnchors[display],
+                                                freeOrigin: placement == .free ? freeOrigins[display] : nil)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
+    }
+
+    /// A drag of the header let go: the shelf opens there on this display from now on.
+    private func saveFreeOrigin() {
+        guard let screen = panel.screen else { return }
+        freeOrigins[screen.displayID] = CGPoint(x: panel.frame.minX - screen.frame.minX, y: panel.frame.minY - screen.frame.minY)
+        let saved = freeOrigins.reduce(into: [String: [Double]]()) { $0[String($1.key)] = [$1.value.x, $1.value.y] }
+        UserDefaults.standard.set(saved, forKey: Self.freeOriginsKey)
+    }
+
+    private static let freeOriginsKey = "freeOrigins"
+
+    private static func readFreeOrigins() -> [CGDirectDisplayID: CGPoint] {
+        let saved = UserDefaults.standard.dictionary(forKey: freeOriginsKey) as? [String: [Double]] ?? [:]
+        return saved.reduce(into: [:]) { origins, entry in
+            guard let display = CGDirectDisplayID(entry.key), entry.value.count == 2 else { return }
+            origins[display] = CGPoint(x: entry.value[0], y: entry.value[1])
+        }
     }
 
     private func band(on screen: NSScreen) -> DockBand {
@@ -278,6 +300,7 @@ final class ShelfController {
         case let .drag(drag): dragged(drag)
         case let .edit(edits, reason): apply(edits, reason: reason)
         case let .notice(action): closeNotice(showingFile: action == .showFile)
+        case .moved: saveFreeOrigin()
         }
     }
 
@@ -365,12 +388,15 @@ final class ShelfController {
             Self.log.error("Edit refused: \(String(describing: error))")
             return
         }
+        let committed = pages[lastPage].id
         library = next
+        lastPage = pages.firstIndex { $0.id == committed } ?? min(lastPage, pages.count - 1)
         for line in lines {
             stateLog?.record(line.event, reason: line.reason, app: line.app.bundleID, page: line.page, index: line.index, from: line.from,
                              path: line.path)
         }
-        if view.update(library), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
+        applySettings()
+        if view.update(library, page: lastPage), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
         renderIcons(view.unrendered(allApps))
         checkPresence()
         onLibraryChange?(library)
@@ -381,6 +407,12 @@ final class ShelfController {
                 self?.stateLog?.record(.saved)
             }
         }
+    }
+
+    /// The settings the shelf draws or behaves by, from the library. Placement is read on the next open.
+    private func applySettings() {
+        view.setOpacity(library.settings.opacity)
+        view.movable = library.settings.placement == .free
     }
 
     /// Waits for the last write, for quitting.
