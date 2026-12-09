@@ -5,8 +5,9 @@ Target (architecture.md, The hot path): zero hitches at the display's own rate o
 The period is the median display-link interval. A hitch is an interval over 1.5 periods; dropped frames are the sum
 of round(interval / period) - 1; a tracking commit is late when Core Animation's commit for a tick the bench drove
 lands after that frame's target timestamp. Each tick's interval is the time since the tick before it. First-visit
-flips, the first flip onto each page, get their own line. Standard library only. Exits 1 on any hitch, dropped frame
-or late commit, or fewer than 100 flips.
+flips, the first flip onto each page, get their own line. The bench forces the springs even with Reduce Motion on, and
+a flip that settles in under MIN_SETTLE_S means it measured something shorter than a spring. Standard library only.
+Exits 1 on any hitch, dropped frame or late commit, a flip shorter than a spring, or fewer than 100 flips.
 """
 import csv
 import statistics
@@ -14,6 +15,7 @@ import sys
 
 MIN_FLIPS = 100
 HITCH = 1.5
+MIN_SETTLE_S = 0.25
 
 
 def pct(values, p):
@@ -90,12 +92,23 @@ def main(path):
     for name, s in summaries.items():
         print(line(name, s))
     first = summaries.get("first visits")
+    settles = {}
+    for t in flips:
+        if t["phase"] == "settling":
+            settles[t["flip"]] = settles.get(t["flip"], 0) + 1
+    shortest = min((n * period / 1e6 for n in settles.values()), default=0)
+    reduce_motion = rows[0].get("system_reduce_motion")
+    if reduce_motion is not None:
+        print(f"system Reduce Motion {'on' if reduce_motion == '1' else 'off'}; the bench forces the springs either way")
+    print(f"shortest settle {shortest:.3f} s over {len(settles)} flips")
     checks = [
         (f"at least {MIN_FLIPS} flips", overall["flips"] >= MIN_FLIPS, f"{overall['flips']}"),
         ("no hitches", overall["hitches"] == 0, f"{overall['hitches']}"),
         ("no dropped frames", overall["dropped"] == 0, f"{overall['dropped']}"),
         ("no late tracking commits", overall["late"] == 0, f"{overall['late']} of {overall['commits']}"),
         ("first visits measured", first is not None, f"{first['flips'] if first else 0} flips"),
+        (f"every flip ran a spring (settles in at least {MIN_SETTLE_S} s)", len(settles) >= MIN_FLIPS and shortest >= MIN_SETTLE_S,
+         f"shortest {shortest:.3f} s"),
     ]
     for name, ok, value in checks:
         print(f"{'PASS' if ok else 'FAIL'}  {name}: {value}")

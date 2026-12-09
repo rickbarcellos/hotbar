@@ -33,6 +33,8 @@ final class PageStrip {
     /// A flip or a wheel notch committed a page: the new page and the one it left.
     var onCommit: ((_ page: Int, _ left: Int, PageChange) -> Void)?
     weak var host: NSView?
+    /// The flip bench measures the springs whatever the Reduce Motion setting (GitHub's macOS image has it on).
+    var forcesSprings = false
 
     private(set) var tiles: [[NoActionLayer]] = []
     private let viewport = NoActionLayer()
@@ -144,7 +146,7 @@ final class PageStrip {
     /// A turn commits now and springs there with the release velocity; otherwise the strip snaps back.
     private func release(to target: Int, velocity: Double) {
         let left = page
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduced = reducesMotion
         let motion: Motion = if reduced {
             .reduced
         } else if target != left {
@@ -169,7 +171,7 @@ final class PageStrip {
         let left = page
         switchTitle(to: target)
         pages[target].removeAnimation(forKey: "flip.fade")
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if reducesMotion {
             removeAnimations()
             applyRestDots(target)
             strip.position = CGPoint(x: 0, y: offset(target))
@@ -182,6 +184,11 @@ final class PageStrip {
             fade(left, motion: motion)
         }
         onCommit?(target, left, .wheel)
+    }
+
+    /// Read when a flip releases or a notch lands, never on the open path.
+    private var reducesMotion: Bool {
+        !forcesSprings && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
     // MARK: Hit-testing

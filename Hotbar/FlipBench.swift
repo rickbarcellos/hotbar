@@ -11,7 +11,7 @@ final class FlipBench: NSObject {
     /// S3's gesture: 3.5% of the pitch on each of 10 frames, 35% at about 1.6 pt/ms on a 120 Hz display.
     private static let trackTicks = 10
     private static let trackFraction: CGFloat = 0.035
-    private static let header = "flip,kind,phase,first_visit,timestamp_us,target_us,handler_us,commit_us,offset"
+    private static let header = "flip,kind,phase,first_visit,timestamp_us,target_us,handler_us,commit_us,offset,system_reduce_motion"
 
     private enum Kind: String {
         case trackpad, wheel
@@ -51,6 +51,7 @@ final class FlipBench: NSObject {
     private var startAt: CFTimeInterval = .infinity
     private var settledAt: CFTimeInterval = 0
     private var iconWaits = 0
+    private let systemReducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
     init?(shelf: ShelfController) {
         guard let path = ProcessInfo.processInfo.environment["HOTBAR_FLIP_BENCH"], !path.isEmpty,
@@ -65,6 +66,7 @@ final class FlipBench: NSObject {
             after(0.3) { _ in NSApp.terminate(nil) }
             return
         }
+        view.strip.forcesSprings = true
         after(1.0) { $0.start() }
     }
 
@@ -169,7 +171,7 @@ final class FlipBench: NSObject {
                 t.flip >= 0 ? "\(t.flip)" : "", t.kind?.rawValue ?? "", t.phase.rawValue, t.firstVisit ? "1" : "0",
                 String(format: "%.3f", t.timestamp * 1e6), String(format: "%.3f", t.target * 1e6),
                 String(format: "%.2f", t.handler / 1000), t.commit.map { String(format: "%.3f", $0 / 1000) } ?? "",
-                String(format: "%.2f", t.offset),
+                String(format: "%.2f", t.offset), systemReducesMotion ? "1" : "0",
             ].joined(separator: ",")
         }
         try? (([Self.header] + rows).joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
