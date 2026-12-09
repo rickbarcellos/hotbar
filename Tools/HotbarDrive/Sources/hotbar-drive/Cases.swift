@@ -289,16 +289,18 @@ private func checkDots(_ r: Run, _ e: StateEvent?, current: Int, of n: Int, labe
             "luma \(parts.joined(separator: "; ")); bright needs >= 140 and background 60 below it; \(pixels.scale) px per pt (display backing \(backing)); \(file.lastPathComponent)")
 }
 
-/// B7: a point in the Dock's band 60 pt past the end of its icon row, on bare desktop or the Dock's own background.
+/// B7: a point in the Dock's band beside its icon row, on bare desktop or the Dock's own background: 60 pt past either
+/// end, or the middle of the gap between that end and the display's edge when the row nearly fills the display (a
+/// 1024 pt runner display leaves about 30 pt each side).
 private func dockBandPoint(_ r: Run) throws -> CGPoint {
     guard let dock = World.dock(), let host = dock.host else {
         if r.dry { return .zero }
         throw DriveError.setup("no Dock, or no display hosts it")
     }
-    let l = dock.list
+    let l = dock.list, b = host.bounds
     let spots: [CGPoint] = switch dock.edge {
-    case .bottom: [CGPoint(x: l.minX - 60, y: l.midY), CGPoint(x: l.maxX + 60, y: l.midY)]
-    case .left, .right: [CGPoint(x: l.midX, y: l.minY - 60), CGPoint(x: l.midX, y: l.maxY + 60)]
+    case .bottom: [CGPoint(x: l.minX - 60, y: l.midY), CGPoint(x: l.maxX + 60, y: l.midY), CGPoint(x: (b.minX + l.minX) / 2, y: l.midY), CGPoint(x: (l.maxX + b.maxX) / 2, y: l.midY)]
+    case .left, .right: [CGPoint(x: l.midX, y: l.minY - 60), CGPoint(x: l.midX, y: l.maxY + 60), CGPoint(x: l.midX, y: (b.minY + l.minY) / 2), CGPoint(x: l.midX, y: (l.maxY + b.maxY) / 2)]
     }
     guard let p = spots.first(where: { host.bounds.insetBy(dx: 10, dy: 10).contains($0) && r.allows(.dockBand, World.topWindow(at: $0)) }) ?? (r.dry ? spots[0] : nil) else {
         throw DriveError.setup("no point beside the Dock's icons is bare desktop or Dock background: \(spots.map { "\(point($0)) on \(World.topWindow(at: $0)?.owner ?? "nothing")" })")
