@@ -15,8 +15,14 @@ struct StateEvent: Decodable, Equatable {
     let frame: [Double]
     /// The icon's bundle ID on press, label and launch lines; on hand_back, the app Hotbar activated.
     let app: String?
-    /// The page id on show, hide, trigger and page lines.
+    /// The page id on show, hide, trigger and page lines; the destination page on move lines.
     let page: String?
+    /// A cell index on a page: drag_began, add, move, remove and missing lines.
+    let index: Int?
+    /// The source page id of a move.
+    let from: String?
+    /// An app path on add and relink lines.
+    let path: String?
 
     var cg: CGRect { World.cg(frame) }
 
@@ -26,6 +32,9 @@ struct StateEvent: Decodable, Equatable {
         if let reason { s += " reason=\(reason)" }
         if let app { s += " app=\(app)" }
         if let page { s += " page=\(page)" }
+        if let from { s += " from=\(from)" }
+        if let index { s += " index=\(index)" }
+        if let path { s += " path=\(path)" }
         return s + " visible=\(panelVisible) key=\(panelKey) active=\(appActive) front=\(frontmost) onActiveSpace=\(onActiveSpace) screen=\(screen) frame=\(frame.map { Int($0) })"
     }
 }

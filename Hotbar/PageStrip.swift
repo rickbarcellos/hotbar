@@ -4,7 +4,7 @@ import QuartzCore
 
 /// How the committed page changed, as the state log names it.
 enum PageChange: String {
-    case trackpad, wheel, menu, shortcut
+    case trackpad, wheel, menu, shortcut, drag
 }
 
 /// Every page's tiles on one strip inside a masked viewport, with each page's title, the chevron and the page dots
@@ -36,7 +36,9 @@ final class PageStrip {
     /// The flip bench measures the springs whatever the Reduce Motion setting (GitHub's macOS image has it on).
     var forcesSprings = false
 
+    /// Each page's tiles in item order, and the app path each one shows, so a reorder moves the same layer.
     private(set) var tiles: [[NoActionLayer]] = []
+    private var paths: [[String]] = []
     private let viewport = NoActionLayer()
     private let strip = NoActionLayer()
     private var pages: [NoActionLayer] = []
@@ -375,14 +377,123 @@ final class PageStrip {
             strip.addSublayer(layer)
             self.pages.append(layer)
             tiles.append(page.items.indices.map { index in
-                let tile = NoActionLayer()
-                tile.frame = layout.icon(index).offsetBy(dx: -layout.viewport.minX, dy: -layout.viewport.minY)
-                tile.contents = placeholder
-                tile.contentsScale = 2
+                let tile = makeTile(placeholder)
+                tile.frame = tileFrame(index)
                 layer.addSublayer(tile)
                 return tile
             })
+            paths.append(page.items.map(\.path))
         }
+    }
+
+    private func makeTile(_ placeholder: CGImage?) -> NoActionLayer {
+        let tile = NoActionLayer()
+        tile.contents = placeholder
+        tile.contentsScale = 2
+        return tile
+    }
+
+    /// The icon's frame in its page layer at a cell.
+    private func tileFrame(_ cell: Int) -> CGRect {
+        layout.icon(cell).offsetBy(dx: -layout.viewport.minX, dy: -layout.viewport.minY)
+    }
+
+    // MARK: Filling
+
+    /// After an edit: the page's tiles follow its new items. A tile keeps its layer while its app stays on the page and
+    /// springs to its new cell, and a relinked app keeps the tile in its cell; a new app gets a tile with the
+    /// placeholder; a removed one fades out (Emil motion review, Removal) unless it was already hidden under a drag.
+    func setItems(_ items: [AppRef], on page: Int, placeholder: CGImage?) {
+        var reusable: [String: NoActionLayer] = [:]
+        for (path, tile) in zip(paths[page], tiles[page]) { reusable[path] = tile }
+        let kept = Set(items.map(\.path))
+        let next = items.enumerated().map { index, app in
+            if let tile = reusable.removeValue(forKey: app.path) { return tile }
+            if index < paths[page].count, !kept.contains(paths[page][index]), let tile = reusable.removeValue(forKey: paths[page][index]) {
+                return tile
+            }
+            let tile = makeTile(placeholder)
+            tile.frame = tileFrame(index)
+            return tile
+        }
+        for tile in reusable.values { fadeOut(tile) }
+        for tile in next where tile.superlayer == nil { pages[page].addSublayer(tile) }
+        tiles[page] = next
+        paths[page] = items.map(\.path)
+        arrange(page, cells: items.indices.map { $0 }, animated: true)
+    }
+
+    /// Puts each of the page's tiles, in item order, at a cell; nil hides the tile (the icon a drag picked up).
+    /// Animated moves spring from where each tile is on screen (perceptualDuration 0.3, bounce 0), so they retarget
+    /// smoothly as a drag crosses cells.
+    func arrange(_ page: Int, cells: [Int?], animated: Bool) {
+        let spring = animated && !reducesMotion
+        for (tile, cell) in zip(tiles[page], cells) {
+            guard let cell else {
+                tile.isHidden = true
+                continue
+            }
+            let target = tileFrame(cell)
+            let wasHidden = tile.isHidden
+            tile.isHidden = false
+            guard tile.frame.origin != target.origin else { continue }
+            let from = (tile.presentation() ?? tile).position
+            tile.frame = target
+            guard spring, !wasHidden else { continue }
+            tile.add(slide(from: from, to: tile.position, perceptualDuration: 0.3, bounce: 0), forKey: "drag.slide")
+        }
+    }
+
+    /// A dropped icon lands from under the pointer (`point` in the strip's page layer) into its cell, scaling down from
+    /// the lifted size (perceptualDuration 0.35, bounce 0.15).
+    func land(_ page: Int, index: Int, from point: CGPoint) {
+        guard index < tiles[page].count, !reducesMotion else { return }
+        let tile = tiles[page][index]
+        tile.removeAnimation(forKey: "drag.slide")
+        tile.add(slide(from: point, to: tile.position, perceptualDuration: 0.35, bounce: 0.15), forKey: "drag.land")
+        let scale = CASpringAnimation(perceptualDuration: 0.35, bounce: 0.15)
+        scale.keyPath = "transform.scale"
+        scale.fromValue = 1.1
+        scale.toValue = 1
+        scale.duration = scale.settlingDuration
+        tile.add(scale, forKey: "drag.land.scale")
+    }
+
+    /// The shown page layer's point for a point in the host view, for land(from:).
+    func pagePoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x - layout.viewport.minX, y: point.y - layout.viewport.minY)
+    }
+
+    private func slide(from: CGPoint, to: CGPoint, perceptualDuration: Double, bounce: Double) -> CABasicAnimation {
+        let spring = CASpringAnimation(perceptualDuration: perceptualDuration, bounce: bounce)
+        spring.keyPath = "position"
+        spring.fromValue = NSValue(point: NSPoint(x: from.x - to.x, y: from.y - to.y))
+        spring.toValue = NSValue(point: .zero)
+        spring.isAdditive = true
+        spring.duration = spring.settlingDuration
+        spring.preferredFrameRateRange = frameRateRange()
+        return spring
+    }
+
+    /// Opacity to 0 and scale to 0.95 over 200 ms, then the layer goes.
+    private func fadeOut(_ tile: NoActionLayer) {
+        guard !tile.isHidden, !reducesMotion else { return tile.removeFromSuperlayer() }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { tile.removeFromSuperlayer() }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        let shrink = CABasicAnimation(keyPath: "transform.scale")
+        shrink.fromValue = 1
+        shrink.toValue = 0.95
+        let group = CAAnimationGroup()
+        group.animations = [fade, shrink]
+        group.duration = 0.2
+        group.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+        group.fillMode = .forwards
+        group.isRemovedOnCompletion = false
+        tile.add(group, forKey: "drag.remove")
+        CATransaction.commit()
     }
 
     private func buildDots(on stage: CALayer) {

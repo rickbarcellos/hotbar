@@ -1,6 +1,6 @@
 # Reopen from elsewhere
 
-Opening Hotbar again from Finder, Spotlight, Apps or Terminal shows the shelf anchored like the shortcut does (the last Dock-click point on that display, else the midpoint of that screen's Dock edge), never at the pointer. It opens on the page the user committed last.
+Opening Hotbar again from Finder, Spotlight, Apps or Terminal shows the shelf anchored like the shortcut does (the last Dock-click point on the display under the pointer, else the midpoint of that screen's Dock edge), never at the pointer, unless the pointer is in the Dock's band. There Hotbar can't tell the reopen from a Dock click, so it places the shelf at the pointer as a Dock click does, logs `dock` and keeps that point as the display's Dock-click point. It opens on the page committed last since Hotbar launched.
 
 ## Sub-features
 
@@ -17,7 +17,7 @@ Opening Hotbar again from Finder, Spotlight, Apps or Terminal shows the shelf an
 
 Preconditions:
 
-- Baseline. C4 parks the pointer inside TextEdit; C1's pointer ends on the Finder item it double-clicks. Either point must be outside the Dock band, or the app reads a Dock click, and more than 4 pt from the anchor x.
+- Baseline. C4 parks the pointer inside TextEdit; C1's pointer ends on the Finder item it double-clicks. Either point must be outside the Dock band, or the app reads a Dock click, and more than 4 pt from the shelf's centre x.
 
 - **Finder.** Run `run C1`. It runs `open -R <app>`, finds the app's item in Finder's focused window through AX, and double-clicks it with real events. The log gains `trigger` and `show` with `reopen_other`. The case checks the `show`, the shelf window at that frame, and a midX more than 4 pt from the pointer x, then closes the shelf and checks that a shortcut press at the same pointer logs the same frame. The Finder window it opened is closed through AX.
 - **Terminal.** Run `run C4` (`/usr/bin/open -a <app>`). It expects the same as C1.
@@ -27,5 +27,5 @@ Preconditions:
 
 - `open -R` may reuse a Finder window you already had open. C1 closes only a window whose title wasn't there before.
 - An app in a build folder isn't indexed. A real app in /Applications will be, so recheck C2 and C3 against it.
-- A reopen while the shelf is open closes it (`same_trigger`), and a reopen within 500 ms of an outside click in the Dock band is swallowed, because `reopen_other` counts as a reopen. A reopen makes Hotbar active, so closing a reopened shelf hands focus back: in run 48336257635 C1's Esc logged `hand_back` to `com.apple.finder` and C4's to `com.apple.TextEdit`. No C case checks that line.
-- On the 1024 pt runner screen a fresh shelf is centred at x = 512, so C1 would fail falsely if the Finder item landed within 4 pt of it.
+- A reopen while the shelf is open closes it (`same_trigger`) along with the missing-app popover ([Filling pages](./filling.md)). A reopen within 500 ms of the mouse-up of an outside click in the Dock band is swallowed, because `reopen_other` counts as a reopen. Its `trigger` line has `reopen_other` and reason `swallowed`, and Hotbar hands focus back. A reopen makes Hotbar active, so closing a reopened shelf hands focus back: in run 48336257635 C1's Esc logged `hand_back` to `com.apple.finder` and C4's to `com.apple.TextEdit`. No C case checks that line.
+- With no Dock click since the app launched, the shelf is centred on the screen (x = 960 on the 1920 pt runner screen), so C1 would fail falsely if the Finder item landed within 4 pt of it. After a Dock click the shelf centres on that click's x, clamped to the screen, and the 4 pt clash moves with it. In `run all`, B6's click on a right-side Dock comes just before C1.

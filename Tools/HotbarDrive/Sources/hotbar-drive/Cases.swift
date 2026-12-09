@@ -103,8 +103,15 @@ private func noSpaceSwitch(_ r: Run, since m: Int, spaces: [String: Int], wait: 
 /// (hand_back reason hide) instead of activating TextEdit, which would switch Spaces back to TextEdit's desktop.
 private func escStaysOnDesktop(_ r: Run, spaces: [String: Int]) throws {
     let m = r.mark()
-    try r.close()
-    try pause(0.6)
+    let key = r.last?.panelKey == true
+    r.check("app log: the shelf is key on this desktop, so Esc reaches it", r.dry ? nil : key, r.last?.summary ?? "no state line")
+    if key || r.dry {
+        try r.esc()
+        _ = try r.expectHide("esc", since: m)
+    } else {
+        try r.close()
+    }
+    try pause(0.9)
     let back = r.events(since: m).last { $0.event == "hand_back" }
     r.check("app log: Hotbar steps aside instead of activating an app with no window here", back.map { $0.reason == "hide" } ?? true,
             back?.summary ?? "no hand_back: Hotbar wasn't active")
@@ -139,6 +146,7 @@ private let finder = "com.apple.finder"
 
 private func noPages(_ r: Run) -> String? {
     if r.isStandIn { return "the stand-in has one page" }
+    if r.noticeStrip > 0 { return "a notice strip shows; the Pages cases measure the title, grid, pitch and dots without one" }
     let pages = r.pages
     guard pages.count == Fixture.defaultPages, pages.allSatisfy({ !$0.items.isEmpty }) else {
         return "the Pages cases need the \(Fixture.defaultPages)-page fixture with apps on every page; this run's library has \(pages.map { "\($0.id): \($0.items.count) apps" })"
@@ -186,17 +194,20 @@ private func notch(_ r: Run, _ e: StateEvent?, _ n: Int) throws -> Int {
     return m
 }
 
-/// Holds cell 0 down, drags off the shelf and lets go: the press names the page that takes clicks, and nothing launches.
+/// Holds cell 0 down, drags to the title bar and lets go there: the press names the page that takes clicks, and nothing
+/// launches, moves or leaves the page.
 private func expectCellZero(_ r: Run, _ page: Fixture.Page, _ e: StateEvent?) throws {
     let app = page.items[0]
     let m = r.mark()
-    try r.pressAndDragOff(0, e)
+    try r.pressAndDragToTitle(0, e)
     let press = try r.next("press", since: m)
     r.check("app log: a press on cell 0 hits \(page.title)'s \(name(app))", r.dry ? nil : press?.app == app.bundleID,
             press?.summary ?? "no press within 1.5 s; saw \(r.events(since: m).map(\.summary))")
     let quiet = try r.none("launch", since: m, for: 0.4)
-    r.check("app log: letting go off the shelf launches nothing and keeps it open", quiet.map { $0 && !r.events(since: m).contains { $0.event == "hide" } },
+    r.check("app log: letting go on the title launches nothing and keeps it open", quiet.map { $0 && !r.events(since: m).contains { $0.event == "hide" } },
             r.events(since: m).filter { $0.event == "launch" || $0.event == "hide" }.map(\.summary).joined(separator: " | "))
+    r.check("app log: letting go on the title moves and removes nothing", r.dry ? nil : !r.events(since: m).contains { $0.event == "move" || $0.event == "remove" },
+            r.events(since: m).filter { $0.event == "move" || $0.event == "remove" || $0.event == "drag_ended" }.map(\.summary).joined(separator: " | "))
 }
 
 /// Opens the page menu with a click on the title and checks it from both sides.
@@ -282,6 +293,210 @@ private func sideDock(_ id: String, _ edge: DockEdge) -> Case {
         r.sameFrame("the shortcut reuses the Dock-click point", e, s)
         try r.close()
     }
+}
+
+// MARK: Filling pages (M4)
+
+private let chess = "/System/Applications/Chess.app"
+private let chessID = "com.apple.Chess"
+private let notes = "/System/Applications/Notes.app"
+/// Where J6's library says Calculator is: absent, while LaunchServices knows the copy in /System/Applications.
+private let movedCalculator = "/Applications/Calculator.app"
+private let gone = Fixture.App(bundleID: "app.hotbar.fixture.gone", path: "/Applications/Gone.app")
+private let goneToo = Fixture.App(bundleID: "app.hotbar.fixture.gone-too", path: "/Applications/Gone Too.app")
+private let backupApps = ["/System/Applications/Notes.app", "/System/Applications/Calendar.app", "/System/Applications/Reminders.app"]
+
+/// Each filling case relaunches on its own copy of the three-page fixture, so this Mac must give it four apps on page 2
+/// (J1 drops on cell 3), three on page 3, and a full page 1 where a refusal needs one.
+private func noFilling(_ r: Run, full: Bool = false) -> String? {
+    if r.isStandIn { return "the stand-in has no drag and drop and no library file" }
+    let pages = Fixture.pages()
+    guard pages.count == Fixture.defaultPages, pages[1].items.count >= 4, pages[2].items.count >= 3 else {
+        return "the filling cases need the fixture's page 2 with 4 apps and page 3 with 3; this Mac gives \(pages.map { "\($0.id): \($0.items.count) apps" })"
+    }
+    if full, pages[0].items.count < 24 { return "page 1 holds \(pages[0].items.count) apps on this Mac; the refusal needs a full page of 24" }
+    return nil
+}
+
+private func noFinderDrag(_ r: Run, full: Bool = false) -> String? {
+    noFilling(r, full: full) ?? (Fixture.app(chess) == nil ? "\(chess) is missing on this Mac" : nil)
+}
+
+/// The copies of Calculator that LaunchServices lists and that exist on disk, other than where J6's library says it is.
+private func calculatorCopies() -> [String] {
+    Set(NSWorkspace.shared.urlsForApplications(withBundleIdentifier: calculator).map(\.standardizedFileURL.path))
+        .filter { $0 != movedCalculator && FileManager.default.fileExists(atPath: $0) }.sorted()
+}
+
+private func noMissingApps(_ r: Run) -> String? {
+    if r.isStandIn { return "the stand-in has no missing-app tiles" }
+    if FileManager.default.fileExists(atPath: movedCalculator) { return "\(movedCalculator) exists on this Mac; J6 needs it absent so Calculator's tile is missing" }
+    let copies = calculatorCopies()
+    guard copies.count == 1 else { return "LaunchServices lists \(copies.count) copies of \(calculator) on disk (\(copies)); the popover offers Use only for exactly one" }
+    if let lacking = [chess, notes].first(where: { Fixture.app($0) == nil }) { return "\(lacking) is missing on this Mac" }
+    return nil
+}
+
+/// pages with page id's apps changed.
+private func edited(_ pages: [Fixture.Page], _ id: String, _ change: (inout [Fixture.App]) -> Void) -> [Fixture.Page] {
+    pages.map { page in
+        guard page.id == id else { return page }
+        var items = page.items
+        change(&items)
+        return Fixture.Page(id: page.id, title: page.title, items: items)
+    }
+}
+
+/// Opens the shelf on page n with \u{2325}\u{2318}n and returns the show line.
+private func openOn(_ r: Run, _ n: Int, _ page: Fixture.Page) throws -> StateEvent? {
+    let m = r.mark()
+    try r.pageShortcut(n)
+    let e = try r.expectShow("page_shortcut", since: m)
+    pageShown(r, e, page, "\u{2325}\u{2318}\(n)")
+    try pause(0.3)
+    return e
+}
+
+/// Teardown: closes a shelf a page shortcut opened with the same shortcut. Not a check.
+private func closeOn(_ r: Run, _ n: Int) throws {
+    guard !r.dry, r.last?.panelVisible == true else { return }
+    try r.pageShortcut(n)
+    _ = try waitUntil(1.5) { r.last?.panelVisible == false }
+    try pause(0.4)
+}
+
+/// Presses cell index and drags 12 pt up inside it, past the 5 pt that starts an icon drag. drag_began names the app,
+/// its page and its cell, and the button stays down.
+private func pickUp(_ r: Run, _ index: Int, of page: Fixture.Page, _ e: StateEvent, since m: Int) throws {
+    let p = r.shelfIconPoint(index, e), app = page.items[index]
+    try r.pressShelfIcon(index, e)
+    try r.input.drag(to: CGPoint(x: p.x, y: p.y - 12), duration: 0.03)
+    let began = try r.next("drag_began", since: m)
+    r.check("app log: drag_began with \(name(app)) from \(page.title)'s cell \(index)", r.dry ? nil : began.map { $0.app == app.bundleID && $0.page == page.id && $0.index == index },
+            began?.summary ?? "no drag_began within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+}
+
+/// Glides the held drag to p (in one step with glide 0), rests there and lets go. The click rule for target is checked
+/// at p before the glide, while nothing rides under the pointer there. Returns the mark taken before the release.
+private func letGo(_ r: Run, at p: CGPoint, on target: ClickTarget, glide: Double = 0.15, rest: Double = 0.3) throws -> Int {
+    try r.require(target, at: p, "letting go")
+    try r.input.drag(to: p, duration: glide)
+    try r.input.hold(rest)
+    let m = r.mark()
+    try r.input.mouseUp()
+    return m
+}
+
+/// Glides the held drag onto cell index and rests there: the app logs refused with reason over page.
+private func expectRefused(_ r: Run, _ reason: String, over page: Fixture.Page, cell index: Int, _ e: StateEvent, app: String, since m: Int) throws {
+    let cell = r.shelfIconPoint(index, e)
+    try r.require(.shelf, at: cell, "letting go")
+    try r.input.drag(to: cell, duration: 0.15)
+    try r.input.hold(0.4)
+    let refused = try r.next("refused", since: m) { $0.reason == reason }
+    r.check("app log: refused \(reason) over \(page.title)", r.dry ? nil : refused.map { $0.app == app && $0.page == page.id },
+            refused?.summary ?? "no refused \(reason) within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    r.observe("refused \(reason)")
+}
+
+private func expectEnded(_ r: Run, _ reason: String, since m: Int) throws {
+    let ended = try r.next("drag_ended", since: m)
+    r.check("app log: drag_ended \(reason)", ended.map { $0.reason == reason }, ended?.summary ?? "no drag_ended within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+}
+
+/// saved, then the library file decodes to exactly pages.
+private func expectSaved(_ r: Run, since m: Int, _ pages: [Fixture.Page], _ what: String) throws {
+    let saved = try r.next("saved", since: m)
+    r.check("app log: saved", saved != nil, saved?.summary ?? "no saved within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    let file = r.pages
+    r.check("outside: the library file \(what)", r.dry ? nil : file == pages, file == pages ? file.map { "\($0.id): \($0.items.map(name))" }.joined(separator: "; ")
+            : "file \(file.map { "\($0.id): \($0.items.map(\.path))" }), expected \(pages.map { "\($0.id): \($0.items.map(\.path))" })")
+}
+
+/// After a drop: move with app onto page at index from source, drag_ended dropped, saved, and the file holding pages.
+private func expectMove(_ r: Run, _ app: Fixture.App, to page: Fixture.Page, from source: Fixture.Page, index: Int, since m: Int, _ pages: [Fixture.Page]) throws {
+    let move = try r.next("move", since: m)
+    r.check("app log: move \(name(app)) to \(page.title)'s cell \(index) from \(source.title)",
+            r.dry ? nil : move.map { $0.app == app.bundleID && $0.page == page.id && $0.from == source.id && $0.index == index },
+            move?.summary ?? "no move within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    try expectEnded(r, "dropped", since: m)
+    try expectSaved(r, since: m, pages, "holds the new order")
+}
+
+/// Holds the drag still on a flip zone until the app turns the page (page, reason drag), at most 1.5 s. The turn must
+/// land on page and wait for the half-second hold. Returns false when no turn came. It observes nothing, so the drag
+/// can leave a band before the next half second turns another page.
+private func holdForTurn(_ r: Run, to page: Fixture.Page, on zone: String, since m: Int) throws -> Bool {
+    let arrived = nowNs()
+    r.record("hold", ["on": zone, "until": "page \(page.id)"])
+    let turn = try r.next("page", since: m) { $0.reason == "drag" }
+    let waited = ms(arrived, turn?.tNs)
+    r.check("app log: holding on \(zone) turns to \(page.title) (page, reason drag)", r.dry ? nil : turn?.page == page.id,
+            turn?.summary ?? "no page line within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    r.check("app log: the page turns only after the hold (at least 400 ms)", r.dry ? nil : (waited ?? 0) >= 400,
+            waited.map { String(format: "%.0f ms after the drag reached ", $0) + zone } ?? "no turn")
+    return r.dry || turn != nil
+}
+
+private func expectOneTurn(_ r: Run, since m: Int) {
+    let turns = r.events(since: m).filter { $0.event == "page" }
+    r.check("app log: exactly one page turn in the drag", r.dry ? nil : turns.count == 1, turns.map(\.summary).joined(separator: " | "))
+}
+
+/// Drags the Finder copy in, opens the shelf on page n with \u{2325}\u{2318}n mid-drag, rests on cell 5 and lets go: the
+/// app logs refused with reason and ends the drag refused, adds nothing, and the library file keeps its bytes.
+/// Returns false when the shelf never opened.
+private func refusedFinderDrop(_ r: Run, _ copy: FinderCopy, _ n: Int, _ page: Fixture.Page, _ reason: String, file before: Data?) throws -> Bool {
+    let m = r.mark()
+    try r.startFinderDrag(copy)
+    try r.pageShortcut(n)
+    guard let e = try r.expectShow("page_shortcut", since: m) else { return false }
+    pageShown(r, e, page, "\u{2325}\u{2318}\(n) mid-drag")
+    try expectRefused(r, reason, over: page, cell: 5, e, app: chessID, since: m)
+    let m2 = r.mark()
+    try r.input.mouseUp()
+    try expectEnded(r, "refused", since: m2)
+    r.check("app log: nothing added", try r.none("add", since: m, for: 0.5), r.events(since: m).filter { $0.event == "add" }.map(\.summary).joined(separator: " | "))
+    r.check("outside: the library file keeps its bytes", r.dry ? nil : r.libraryBytes == before, "\(r.libraryBytes?.count ?? 0) bytes, \(before?.count ?? 0) before")
+    return true
+}
+
+/// Clicks a missing tile: it launches nothing and opens the popover with reason, whose AX title and buttons match.
+/// Returns the buttons' frames.
+private func openMissing(_ r: Run, _ e: StateEvent, _ index: Int, _ app: Fixture.App, _ reason: String, title: String, buttons: [String]) throws -> [String: CGRect] {
+    let m = r.mark()
+    try r.clickShelfIcon(index, e)
+    let opened = try r.next("popover_opened", since: m)
+    r.check("app log: a click on \(name(app))'s tile opens the popover, reason \(reason)", r.dry ? nil : opened.map { $0.app == app.bundleID && $0.reason == reason },
+            opened?.summary ?? "no popover_opened within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    r.check("app log: the click launches nothing", try r.none("launch", since: m, for: 0.3), r.events(since: m).filter { $0.event == "launch" }.map(\.summary).joined(separator: " | "))
+    var popover: (texts: [String], buttons: [String: CGRect])?
+    _ = r.dry ? false : try waitUntil(1.5) {
+        popover = r.missingPopover()
+        return popover != nil
+    }
+    let use = buttons.contains { $0.hasPrefix("Use ") }
+    r.check("AX: the popover reads \"\(title)\" with \(buttons.joined(separator: ", "))",
+            r.dry ? nil : popover.map { p in p.texts.contains(title) && buttons.allSatisfy { p.buttons[$0] != nil } && (use || !p.buttons.keys.contains { $0.hasPrefix("Use ") }) },
+            popover.map { "texts \($0.texts), buttons \($0.buttons.keys.sorted())" } ?? "no window with a Remove button in Hotbar's AX tree")
+    r.observe("popover for \(name(app))")
+    return popover?.buttons ?? [:]
+}
+
+/// A real click on a popover button. Returns false when the popover has no such button.
+private func pressPopover(_ r: Run, _ buttons: [String: CGRect], _ title: String) throws -> Bool {
+    guard let f = buttons[title] else {
+        r.record("no-popover-button", ["button": title, "buttons": buttons.keys.sorted()])
+        return r.dry
+    }
+    try r.click(CGPoint(x: f.midX, y: f.midY), on: .popover)
+    return true
+}
+
+private func expectRelink(_ r: Run, _ app: Fixture.App, _ reason: String, on page: Fixture.Page, since m: Int, timeout: Double = 1.5) throws {
+    let relink = try r.next("relink", since: m, timeout: timeout)
+    r.check("app log: relink reason \(reason) to \(app.path)", r.dry ? nil : relink.map { $0.app == app.bundleID && $0.page == page.id && $0.path == app.path && $0.reason == reason },
+            relink?.summary ?? "no relink within \(timeout) s; saw \(r.events(since: m).map(\.summary))")
 }
 
 let cases: [Case] = [
@@ -483,7 +698,7 @@ let cases: [Case] = [
         }
         r.check("outside: the shelf stays in front of every Dock window it overlaps through a sweep of the magnified Dock", problems.isEmpty,
                 problems.isEmpty ? "\(n + 1) pointer positions, shelf frontmost each time" : problems.joined(separator: "; "))
-        r.note("Window-server stacking, not pixels: screen capture is not permitted on this Mac.")
+        r.note("Window-server stacking, not pixels.")
         try r.close()
     },
     Case("B4", "dock-click", "Auto-hidden Dock: Dock click sits above it; after it hides the shortcut reuses that point", env: Env(autohide: true)) { r in
@@ -730,17 +945,16 @@ let cases: [Case] = [
         try r.hoverShelfHeader(e)
         try pause(0.8)
         let m2 = r.mark()
-        let arrived = nowNs()
-        try r.hoverShelfIcon(8, e)
-        r.check("app log: no name label in the first 300 ms", try r.none("label", since: m2, for: 0.3))
+        let arrived = try r.hoverShelfIcon(8, e)
         let first = try r.next("label", since: m2, timeout: 1.5)
         let wait = ms(arrived, first?.tNs)
+        r.check("app log: no name label in the first 300 ms", r.dry ? nil : (wait ?? .infinity) >= 300,
+                "first label \(wait.map { String(format: "%.0f ms", $0) } ?? "never") after the move, by the log's own clock")
         r.check("app log: \(name(8))'s label after about 500 ms", r.dry ? nil : first?.app == page[8].bundleID && (300...1000).contains(wait ?? 0),
                 "after \(wait.map { String(format: "%.0f ms", $0) } ?? "never"): \(first?.summary ?? "no label")")
         r.observe("name label")
         let m3 = r.mark()
-        let moved = nowNs()
-        try r.hoverShelfIcon(9, e)
+        let moved = try r.hoverShelfIcon(9, e)
         let second = try r.next("label", since: m3, timeout: 1.0)
         let lag = ms(moved, second?.tNs)
         r.check("app log: \(name(9))'s label at once", r.dry ? nil : second?.app == page[9].bundleID && (lag ?? .infinity) < 250,
@@ -889,5 +1103,277 @@ let cases: [Case] = [
         let one = try r.expectShow("page_shortcut", since: m6)
         pageShown(r, one, pages[0], "\u{2325}\u{2318}1")
         try r.close()
+    },
+    Case("J1", "filling", "An app dragged in from Finder, with a page shortcut pressed mid-drag, lands in the cell it's dropped on", blocked: { noFinderDrag($0) }) { r in
+        let pages = Fixture.pages(), page = pages[1]
+        try r.restoringFixture {
+            try r.relaunch("J1") { try Fixture.write(pages, to: $0) }
+            var copy = try r.copyApp(chess)
+            defer { r.removeCopy(copy) }
+            try r.showInFinder(&copy)
+            let m = r.mark()
+            try r.startFinderDrag(copy)
+            try r.pageShortcut(2)
+            guard let e = try r.expectShow("page_shortcut", since: m) else { return }
+            pageShown(r, e, page, "\u{2325}\u{2318}2 mid-drag")
+            let cell = r.shelfIconPoint(3, e)
+            try r.require(.shelf, at: cell, "letting go")
+            try r.input.drag(to: cell, duration: 0.15)
+            try r.input.hold(0.4)
+            let entered = try r.next("drag_entered", since: m)
+            r.check("app log: drag_entered with Chess over \(page.title)", r.dry ? nil : entered.map { $0.app == chessID && $0.page == page.id },
+                    entered?.summary ?? "no drag_entered; saw \(r.events(since: m).map(\.summary))")
+            r.observe("Finder drag over \(page.title)'s cell 3")
+            let m2 = r.mark()
+            try r.input.mouseUp()
+            let add = try r.next("add", since: m2)
+            r.check("app log: add Chess from the copy to \(page.title)'s cell 3", r.dry ? nil : add.map { $0.app == chessID && $0.page == page.id && $0.index == 3 && $0.path == copy.app.path },
+                    add?.summary ?? "no add within 1.5 s; saw \(r.events(since: m2).map(\.summary))")
+            try expectEnded(r, "dropped", since: m2)
+            let added = Fixture.App(bundleID: chessID, path: copy.app.path)
+            try expectSaved(r, since: m2, edited(pages, page.id) { $0.insert(added, at: 3) }, "holds Chess at index 3 of \(page.title)")
+            r.check("outside: the copied Chess.app is still in its folder", r.dry ? nil : FileManager.default.fileExists(atPath: copy.app.appending(path: "Contents/Info.plist").path), copy.app.path)
+            r.check("outside: the shelf stays open after the drop", r.dry ? nil : r.shelfWindow(e) != nil && !r.events(since: m).contains { $0.event == "hide" },
+                    "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+            r.observe("after the drop")
+        }
+    },
+    Case("J2", "filling", "A drop the page can't take is refused: the same copy again, or any app on a full page", blocked: { noFinderDrag($0, full: true) }) { r in
+        let fixture = Fixture.pages()
+        try r.restoringFixture {
+            var copy = try r.copyApp(chess)
+            defer { r.removeCopy(copy) }
+            let pages = edited(fixture, fixture[1].id) { $0.insert(Fixture.App(bundleID: chessID, path: copy.app.path), at: 3) }
+            var written: Data?
+            try r.relaunch("J2") {
+                try Fixture.write(pages, to: $0)
+                written = FileManager.default.contents(atPath: $0.path)
+            }
+            try r.showInFinder(&copy)
+            guard try refusedFinderDrop(r, copy, 2, pages[1], "duplicate", file: written) else { return }
+            try closeOn(r, 2)
+            _ = try refusedFinderDrop(r, copy, 1, pages[0], "full", file: written)
+        }
+    },
+    Case("J3", "filling", "Dragging an icon to another cell of its page moves it there and saves; nothing launches", blocked: { noFilling($0) }) { r in
+        let pages = Fixture.pages(), page = pages[2], app = page.items[0]
+        try r.restoringFixture {
+            try r.relaunch("J3") { try Fixture.write(pages, to: $0) }
+            guard let e = try openOn(r, 3, page) else { return }
+            let m = r.mark()
+            try pickUp(r, 0, of: page, e, since: m)
+            let m2 = try letGo(r, at: r.shelfIconPoint(2, e), on: .shelf)
+            try expectMove(r, app, to: page, from: page, index: 2, since: m2, edited(pages, page.id) {
+                $0.remove(at: 0)
+                $0.insert(app, at: 2)
+            })
+            r.check("app log: nothing launches", try r.none("launch", since: m, for: 0.4), r.events(since: m).filter { $0.event == "launch" }.map(\.summary).joined(separator: " | "))
+            r.observe("after the reorder")
+        }
+    },
+    Case("J4", "filling", "Holding a drag under the header or on a page dot turns the page; the icon drops there, and a full page refuses it", blocked: { noFilling($0, full: true) }) { r in
+        let pages = Fixture.pages(), app = pages[2].items[0]
+        try r.restoringFixture {
+            try r.relaunch("J4") { try Fixture.write(pages, to: $0) }
+            guard let e = try openOn(r, 3, pages[2]) else { return }
+            let n = pages.count, frame = e.cg
+            let m = r.mark()
+            try pickUp(r, 0, of: pages[2], e, since: m)
+            try r.input.drag(to: Shelf.topBand(in: frame), duration: 0)
+            guard try holdForTurn(r, to: pages[1], on: "the band under the header", since: m) else { return }
+            var now = edited(edited(pages, pages[2].id) { $0.removeAll { $0 == app } }, pages[1].id) { $0.insert(app, at: 1) }
+            try expectMove(r, app, to: pages[1], from: pages[2], index: 1, since: letGo(r, at: r.shelfIconPoint(1, e), on: .shelf, glide: 0), now)
+            expectOneTurn(r, since: m)
+            let second = now[1]
+            let m2 = r.mark()
+            try pickUp(r, 1, of: second, e, since: m2)
+            try r.input.drag(to: Shelf.dot(2, current: 1, of: n, in: frame), duration: 0.1)
+            guard try holdForTurn(r, to: pages[2], on: "\(pages[2].title)'s dot", since: m2) else { return }
+            now = edited(edited(now, pages[1].id) { $0.removeAll { $0 == app } }, pages[2].id) { $0.insert(app, at: 2) }
+            try expectMove(r, app, to: pages[2], from: second, index: 2, since: letGo(r, at: r.shelfIconPoint(2, e), on: .shelf), now)
+            expectOneTurn(r, since: m2)
+            let third = now[2], before = r.libraryBytes
+            let m3 = r.mark()
+            try pickUp(r, 0, of: third, e, since: m3)
+            try r.input.drag(to: Shelf.dot(0, current: 2, of: n, in: frame), duration: 0.1)
+            guard try holdForTurn(r, to: pages[0], on: "\(pages[0].title)'s dot", since: m3) else { return }
+            try expectRefused(r, "full", over: pages[0], cell: 5, e, app: third.items[0].bundleID, since: m3)
+            let m4 = r.mark()
+            try r.input.mouseUp()
+            try expectEnded(r, "refused", since: m4)
+            r.check("app log: nothing moves or saves", try r.none("saved", since: m3, for: 0.5).map { $0 && !r.events(since: m3).contains { $0.event == "move" } },
+                    r.events(since: m3).filter { $0.event == "move" || $0.event == "saved" }.map(\.summary).joined(separator: " | "))
+            r.check("outside: the library file keeps its bytes", r.dry ? nil : r.libraryBytes == before, "\(r.libraryBytes?.count ?? 0) bytes, \(before?.count ?? 0) before")
+        }
+    },
+    Case("J5", "filling", "Dragging an icon off the shelf takes it off that page only; its app stays on disk and the shelf stays open", blocked: { noFilling($0) }) { r in
+        let pages = Fixture.pages(), page = pages[2], app = page.items[0]
+        try r.restoringFixture {
+            try r.relaunch("J5") { try Fixture.write(pages, to: $0) }
+            guard let e = try openOn(r, 3, page) else { return }
+            let p = r.shelfIconPoint(0, e), frame = e.cg
+            var spots = [CGPoint(x: frame.minX - 60, y: p.y), CGPoint(x: p.x, y: frame.maxY + 60)]
+            if let te = r.textEditBounds()?.insetBy(dx: 30, dy: 40), !te.isNull {
+                spots += [CGPoint(x: te.minX, y: te.midY), CGPoint(x: te.maxX, y: te.midY), CGPoint(x: te.midX, y: te.minY),
+                          CGPoint(x: te.midX, y: te.maxY), CGPoint(x: te.minX, y: te.maxY), CGPoint(x: te.maxX, y: te.maxY)]
+            }
+            spots = spots.filter { !frame.insetBy(dx: -20, dy: -20).contains($0) }
+            guard let out = spots.first(where: { World.display(containing: $0) != nil && r.allows(.textEdit, World.topWindow(at: $0)) }) ?? (r.dry ? spots[0] : nil) else {
+                throw DriveError.setup("no point off the shelf lands on this run's TextEdit: \(spots.map { "\(point($0)) on \(World.topWindow(at: $0)?.owner ?? "no window")" })")
+            }
+            let text = r.text()
+            let m = r.mark()
+            try pickUp(r, 0, of: page, e, since: m)
+            let m2 = try letGo(r, at: out, on: .textEdit)
+            let removed = try r.next("remove", since: m2)
+            r.check("app log: remove \(name(app)) from \(page.title)'s cell 0, reason drag_out",
+                    r.dry ? nil : removed.map { $0.app == app.bundleID && $0.page == page.id && $0.index == 0 && $0.reason == "drag_out" },
+                    removed?.summary ?? "no remove within 1.5 s; saw \(r.events(since: m2).map(\.summary))")
+            try expectEnded(r, "removed", since: m2)
+            try expectSaved(r, since: m2, edited(pages, page.id) { $0.remove(at: 0) }, "lacks \(name(app)) on \(page.title) and keeps the other pages")
+            r.check("outside: \(name(app)) is still on disk", r.dry ? nil : FileManager.default.fileExists(atPath: app.path), app.path)
+            r.check("outside: the shelf stays open", r.dry ? nil : r.shelfWindow(e) != nil && !r.events(since: m).contains { $0.event == "hide" },
+                    "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+            r.note(r.text() == text ? "TextEdit's text is unchanged under the drop point." : "TextEdit's text changed under the drop point (\(text.count) to \(r.text().count) characters): TextEdit took something from the drag.")
+            r.observe("after the drag out")
+        }
+    },
+    Case("J6", "filling", "A missing app's tile opens a popover instead of launching: Use and Locate\u{2026} relink it, Remove takes it off", blocked: noMissingApps) { r in
+        guard let use = calculatorCopies().first, let present = Fixture.app(notes) else { return }
+        let page = Fixture.Page(id: "missing", title: "Missing", items: [Fixture.App(bundleID: calculator, path: movedCalculator), gone, goneToo, present])
+        try r.launching([calculator, chessID]) {
+            try r.restoringFixture {
+                try r.relaunch("J6") { try Fixture.write([page], to: $0) }
+                var missing: [StateEvent] = []
+                _ = r.dry ? false : try waitUntil(3) {
+                    missing = r.events(since: r.launchMark).filter { $0.event == "missing" }
+                    return missing.count >= 3
+                }
+                let expected = [(page.items[0], 0, "use"), (gone, 1, "locate"), (goneToo, 2, "locate")]
+                r.check("app log: missing at launch: Calculator (use), Gone and Gone Too (locate)",
+                        r.dry ? nil : missing.count == 3 && expected.allSatisfy { app, index, reason in missing.contains { $0.app == app.bundleID && $0.page == page.id && $0.index == index && $0.reason == reason } },
+                        missing.map(\.summary).joined(separator: " | "))
+                let calculators = Set(NSRunningApplication.runningApplications(withBundleIdentifier: calculator).map(\.processIdentifier))
+                let m = r.mark()
+                try r.shortcut()
+                guard let e = try r.expectShow("hotkey", since: m) else { return }
+                pageShown(r, e, page, "\u{2303}\u{2325}\u{2318}H")
+                try pause(0.3)
+                let useTitle = "Use " + (use as NSString).abbreviatingWithTildeInPath
+                let found = Fixture.App(bundleID: calculator, path: use)
+                let m2 = r.mark()
+                let calc = try openMissing(r, e, 0, page.items[0], "use", title: "Calculator moved", buttons: [useTitle, "Locate\u{2026}", "Remove"])
+                guard try pressPopover(r, calc, useTitle) else { return }
+                try expectRelink(r, found, "use", on: page, since: m2)
+                var now = edited([page], page.id) { $0[0] = found }
+                try expectSaved(r, since: m2, now, "points Calculator's tile at \(use)")
+                r.check("app log: nothing launches", r.dry ? nil : !r.events(since: m2).contains { $0.event == "launch" },
+                        r.events(since: m2).filter { $0.event == "launch" }.map(\.summary).joined(separator: " | "))
+                r.check("outside: no Calculator process started", r.dry ? nil : Set(NSRunningApplication.runningApplications(withBundleIdentifier: calculator).map(\.processIdentifier)) == calculators,
+                        "Calculator pids \(NSRunningApplication.runningApplications(withBundleIdentifier: calculator).map(\.processIdentifier)), \(calculators.sorted()) before")
+                _ = try r.next("popover_closed", since: m2)
+                let m3 = r.mark()
+                let tooButtons = try openMissing(r, e, 2, goneToo, "locate", title: "Gone Too is missing", buttons: ["Locate\u{2026}", "Remove"])
+                guard try pressPopover(r, tooButtons, "Remove") else { return }
+                let removed = try r.next("remove", since: m3)
+                r.check("app log: remove Gone Too from cell 2, reason remove", r.dry ? nil : removed.map { $0.app == goneToo.bundleID && $0.page == page.id && $0.index == 2 && $0.reason == "remove" },
+                        removed?.summary ?? "no remove within 1.5 s; saw \(r.events(since: m3).map(\.summary))")
+                now = edited(now, page.id) { $0.remove(at: 2) }
+                try expectSaved(r, since: m3, now, "lacks Gone Too")
+                _ = try r.next("popover_closed", since: m3)
+                let m4 = r.mark()
+                let goneButtons = try openMissing(r, e, 1, gone, "locate", title: "Gone is missing", buttons: ["Locate\u{2026}", "Remove"])
+                guard try pressPopover(r, goneButtons, "Locate\u{2026}") else { return }
+                let panel = r.dry ? nil : try waitUntil(3) { r.targetWindowTitles.contains("Locate Gone") && World.frontmost()?.pid == r.targetPID }
+                r.check("outside: Hotbar comes to the front with the open panel \"Locate Gone\"", panel,
+                        "frontmost \(World.frontmost()?.bundle ?? "?"), Hotbar's windows \(r.targetWindowTitles)")
+                r.observe("open panel")
+                try pause(0.4)
+                try r.panelKey("cmd+shift+g")
+                try pause(0.8)
+                try r.type(chess)
+                try pause(0.5)
+                try r.panelKey("return")
+                try pause(1.0)
+                try r.panelKey("return")
+                let located = Fixture.App(bundleID: chessID, path: chess)
+                try expectRelink(r, located, "locate", on: page, since: m4, timeout: 3)
+                try expectSaved(r, since: m4, edited(now, page.id) { $0[1] = located }, "points Gone's tile at Chess")
+                r.observe("after Locate")
+                try r.close()
+            }
+        }
+    },
+    Case("J7", "filling", "An unreadable library is set aside and its backup restored with a notice; a newer Hotbar's library opens read-only", blocked: { r in
+        r.isStandIn ? "the stand-in has no library file" : backupApps.compactMap(Fixture.app).count < 3 ? "J7's backup page needs \(backupApps) on this Mac" : nil
+    }) { r in
+        let page = Fixture.Page(id: "backup", title: "Backup", items: backupApps.compactMap(Fixture.app)), app = page.items[0]
+        let garbage = Data("hotbar-drive J7 {\u{1}\u{2} this is not a library".utf8)
+        let usual = Shelf.height([page])
+        try r.restoringFixture {
+            let restored = try r.relaunch("J7-restored") {
+                try garbage.write(to: $0)
+                try Fixture.write([page], to: $0.deletingLastPathComponent().appending(path: "library.backup.json"))
+            }
+            let notice = try r.next("notice", since: r.launchMark, timeout: 3)
+            r.check("app log: notice restored at launch", notice.map { $0.reason == "restored" }, notice?.summary ?? "no notice within 3 s; saw \(r.events(since: r.launchMark).map(\.summary))")
+            let dir = restored.deletingLastPathComponent()
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+            let kept = names.filter { $0.wholeMatch(of: /library-unreadable-\d{8}-\d{6}(-\d+)?\.json/) != nil }
+            r.check("outside: the unreadable file is kept as library-unreadable-<time>.json with its bytes",
+                    r.dry ? nil : kept.count == 1 && FileManager.default.contents(atPath: dir.appending(path: kept[0]).path) == garbage, "folder holds \(names)")
+            let m = r.mark()
+            try r.shortcut()
+            guard let e = try r.expectShow("hotkey", since: m) else { return }
+            pageShown(r, e, page, "\u{2303}\u{2325}\u{2318}H")
+            r.check("app log: the notice makes the shelf 56 pt taller (\(Int(usual + Shelf.strip)) pt)", r.dry ? nil : e.frame[3] == usual + Shelf.strip, "height \(Int(e.frame[3])), \(Int(usual)) without a notice")
+            try pause(0.3)
+            r.observe("notice restored")
+            let close = r.dry ? nil : r.targetButton("Close", inside: e.cg)
+            r.check("AX: the notice strip has a Close button", r.dry ? nil : close != nil, close.map { "at \(rect($0))" } ?? "no AXButton titled Close inside the shelf; Hotbar's windows \(r.targetWindowTitles)")
+            guard let close else { return }
+            let m2 = r.mark()
+            try r.click(CGPoint(x: close.midX, y: close.midY), on: .shelf)
+            let closed = try r.next("notice_closed", since: m2)
+            r.check("app log: notice_closed", closed != nil, closed?.summary ?? "no notice_closed within 1.5 s; saw \(r.events(since: m2).map(\.summary))")
+            let shrunk = try waitUntil(1) { World.windows(pid: r.targetPID).contains { abs($0.bounds.height - usual) <= 1 && abs($0.bounds.minX - e.cg.minX) <= 1 } }
+            r.check("outside: the shelf shrinks back by 56 pt at once", shrunk, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+            try r.close()
+            let m3 = r.mark()
+            try r.shortcut()
+            guard let e2 = try r.expectShow("hotkey", since: m3) else { return }
+            r.check("app log: the next show is 56 pt shorter", e2.frame[3] == e.frame[3] - Shelf.strip, "height \(Int(e2.frame[3])) after \(Int(e.frame[3]))")
+            try pause(0.3)
+            let m4 = r.mark()
+            try pickUp(r, 0, of: page, e2, since: m4)
+            try expectMove(r, app, to: page, from: page, index: 2, since: letGo(r, at: r.shelfIconPoint(2, e2), on: .shelf), edited([page], page.id) {
+                $0.remove(at: 0)
+                $0.insert(app, at: 2)
+            })
+            try r.close()
+            var written: Data?
+            try r.relaunch("J7-newer") {
+                try Fixture.write([page], to: $0, schema: 99)
+                written = FileManager.default.contents(atPath: $0.path)
+            }
+            let readOnly = try r.next("notice", since: r.launchMark, timeout: 3)
+            r.check("app log: notice read_only at launch", readOnly.map { $0.reason == "read_only" }, readOnly?.summary ?? "no notice within 3 s; saw \(r.events(since: r.launchMark).map(\.summary))")
+            let m5 = r.mark()
+            try r.shortcut()
+            guard let e3 = try r.expectShow("hotkey", since: m5) else { return }
+            pageShown(r, e3, page, "\u{2303}\u{2325}\u{2318}H")
+            try pause(0.3)
+            r.observe("notice read-only")
+            let m6 = r.mark()
+            try pickUp(r, 0, of: page, e3, since: m6)
+            try expectRefused(r, "read_only", over: page, cell: 2, e3, app: app.bundleID, since: m6)
+            let m7 = r.mark()
+            try r.input.mouseUp()
+            try expectEnded(r, "refused", since: m7)
+            r.check("app log: nothing moves or saves", try r.none("saved", since: m6, for: 0.6).map { $0 && !r.events(since: m6).contains { $0.event == "move" } },
+                    r.events(since: m6).filter { $0.event == "move" || $0.event == "saved" }.map(\.summary).joined(separator: " | "))
+            r.check("outside: library.json keeps its bytes", r.dry ? nil : r.libraryBytes == written, "\(r.libraryBytes?.count ?? 0) bytes, \(written?.count ?? 0) written")
+            try r.close()
+        }
     },
 ]

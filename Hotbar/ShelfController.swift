@@ -14,7 +14,15 @@ final class ShelfController {
     var onHide: ((HideReason) -> Void)?
 
     private let view: ShelfView
-    private let pages: [Page]
+    private var library: Library
+    private var pages: [Page] { library.pages }
+    /// Nil for a run that must never write the library: every edit is refused.
+    private let writer: LibraryWriter?
+    /// Where an unreadable library was moved aside, for the notice's Show File.
+    private let kept: URL?
+    private let popover = MissingPopover()
+    private var presenceCheck: Task<Void, Never>?
+    private var wakeObserver: (any NSObjectProtocol)?
     /// The committed page, an index into `pages`: the next toggle opens on it.
     private var lastPage = 0
     private var iconScale: CGFloat = 0
@@ -32,19 +40,32 @@ final class ShelfController {
     /// The last app other than Hotbar to become active: where closing a Dock-opened shelf hands focus back.
     private var previousApp: NSRunningApplication?
 
-    /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another.
-    init(library: Library) {
-        pages = library.pages
-        view = ShelfView(pages: pages, shortcuts: library.pageShortcuts, layout: ShelfLayout(fullestPage: pages.map(\.items.count).max() ?? 0))
+    /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another. A load that
+    /// found a problem says so in the notice strip.
+    init(loaded: LibraryFile.Loaded) {
+        library = loaded.library
+        writer = loaded.writer
+        kept = loaded.kept
+        view = ShelfView(library: library, writable: loaded.writer != nil, shortcuts: library.pageShortcuts)
         panel = ShelfPanel(contentView: view)
         stateLog = StateLog.open(panel: panel)
         view.onEvent = { [weak self] in self?.viewEvent($0) }
+        if let notice = loaded.notice {
+            view.setNotice(notice.strip(showsFile: loaded.kept != nil))
+            stateLog?.record(.notice, reason: notice.reason)
+        }
         prepareIcons()
+        checkPresence()
         installCommitObserver()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChanged() }
+        }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkPresence() }
         }
         trackPreviousApp()
         warm()
@@ -118,13 +139,15 @@ final class ShelfController {
     }
 
     /// A launch lets the launched app take focus. An outside click away from the Dock already gave the clicked app
-    /// focus, so Hotbar only steps aside. Everything else hands focus back.
+    /// focus, so Hotbar only steps aside. Everything else hands focus back. Presence is checked again once the shelf is
+    /// gone, never on the way in.
     private func hide(_ dismissal: Dismissal) {
         finishShowPending = false
         if let monitor = outsideClickMonitor {
             NSEvent.removeMonitor(monitor)
             outsideClickMonitor = nil
         }
+        closePopover()
         panel.orderOut(nil)
         view.reset()
         stateLog?.record(.hide, reason: dismissal.reason.rawValue, page: pages[lastPage].id)
@@ -133,6 +156,7 @@ final class ShelfController {
         case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
         case .esc, .sameTrigger, .outsideClick(inDockBand: true, _): handBack()
         }
+        checkPresence()
         onHide?(dismissal.reason)
     }
 
@@ -202,12 +226,15 @@ final class ShelfController {
 
     // MARK: Placement
 
-    private func place(savingDockAnchor: Bool) {
+    /// On the display under the pointer, or on `shown`: an edit or the notice closing resizes the shelf where it is, even
+    /// when the pointer let go of an icon on another display.
+    private func place(savingDockAnchor: Bool, on shown: NSScreen? = nil) {
         let pointer = NSEvent.mouseLocation
-        guard let screen = Self.screen(containing: pointer) else { return }
+        guard let screen = shown ?? Self.screen(containing: pointer) else { return }
         let display = screen.displayID
         if savingDockAnchor { dockAnchors[display] = pointer }
-        let frame = band(on: screen).shelfFrame(size: view.layout.size, placement: placement, dockAnchor: dockAnchors[display], freeOrigin: nil)
+        let strip = view.notice == nil ? 0 : ShelfView.noticeHeight
+        let frame = band(on: screen).shelfFrame(size: view.layout.size, strip: strip, placement: placement, dockAnchor: dockAnchors[display], freeOrigin: nil)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
     }
 
@@ -230,21 +257,27 @@ final class ShelfController {
 
     private func viewEvent(_ event: ShelfView.Event) {
         switch event {
-        case .escape: dismiss(.esc)
+        case .escape: popover.isShown ? closePopover() : dismiss(.esc)
+        case .pointerDown: closePopover()
         case let .press(app): stateLog?.record(.press, app: app.bundleID)
         case let .label(app): stateLog?.record(.label, app: app.bundleID)
         case let .launch(app): launch(app)
+        case let .missing(app, index): openPopover(app, index: index)
         case let .page(page, change): committed(page, change)
         case .menuOpened: stateLog?.record(.menuOpened)
         case .menuClosed: stateLog?.record(.menuClosed)
+        case let .drag(drag): dragged(drag)
+        case let .edit(edits, reason): apply(edits, reason: reason)
+        case let .notice(action): closeNotice(showingFile: action == .showFile)
         }
     }
 
-    /// A flip, the page menu or a page shortcut committed another page.
+    /// A flip, the page menu, a page shortcut or a held drag committed another page. A popover over the page left closes.
     private func committed(_ page: Int, _ change: PageChange) {
         _ = state.select(pages[page].id)
         lastPage = page
         stateLog?.record(.page, reason: change.rawValue, page: pages[page].id)
+        closePopover()
     }
 
     /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
@@ -271,8 +304,18 @@ final class ShelfController {
         let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
         guard scale != iconScale else { return }
         iconScale = scale
+        renderIcons(allApps)
+    }
+
+    /// Each app on any page, once.
+    private var allApps: [AppRef] {
         var seen: Set<String> = []
-        let apps = pages.flatMap(\.items).filter { seen.insert($0.path).inserted }
+        return pages.flatMap(\.items).filter { seen.insert($0.path).inserted }
+    }
+
+    private func renderIcons(_ apps: [AppRef]) {
+        guard !apps.isEmpty else { return }
+        let scale = iconScale
         Task { [weak self] in
             let icons = await ShelfIcon.render(apps, scale: scale)
             guard let self, scale == iconScale else { return }
@@ -280,6 +323,139 @@ final class ShelfController {
             for (app, icon) in zip(apps, icons) { rendered[app.path] = icon }
             view.setIcons(rendered, scale: scale)
         }
+    }
+
+    // MARK: Editing and saving
+
+    private func dragged(_ drag: ShelfView.DragEvent) {
+        switch drag {
+        case let .entered(app): stateLog?.record(.dragEntered, app: app.bundleID, page: pages[view.strip.page].id)
+        case let .began(app, page, index): stateLog?.record(.dragBegan, app: app.bundleID, page: page, index: index)
+        case let .refused(refusal, app, page): stateLog?.record(.refused, reason: refusal.reason, app: app.bundleID, page: page)
+        case let .ended(result): stateLog?.record(.dragEnded, reason: result)
+        }
+    }
+
+    /// Applies a drop or a popover choice, then writes the file in the background. `reason` names a removal (drag_out,
+    /// remove) or a relink (use, locate); `page` is the clicked tile's page for a relink. A run that can't save refuses.
+    private func apply(_ edits: [Edit], reason: String?, page: PageID? = nil) {
+        guard let writer else {
+            if let app = edits.lazy.compactMap(\.app).first {
+                stateLog?.record(.refused, reason: DropRefusal.readOnly.reason, app: app.bundleID, page: page ?? pages[view.strip.page].id)
+            }
+            return
+        }
+        var next = library
+        var lines: [EditLine] = []
+        do {
+            for edit in edits {
+                if let line = EditLine(edit, in: next, reason: reason, page: page) { lines.append(line) }
+                try next.apply(edit)
+            }
+        } catch {
+            Self.log.error("Edit refused: \(String(describing: error))")
+            return
+        }
+        library = next
+        for line in lines {
+            stateLog?.record(line.event, reason: line.reason, app: line.app.bundleID, page: line.page, index: line.index, from: line.from,
+                             path: line.path)
+        }
+        if view.update(library), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
+        renderIcons(view.unrendered(allApps))
+        checkPresence()
+        writer.save(library) { [weak self] error in
+            if let error {
+                self?.stateLog?.record(.saveFailed, reason: error.localizedDescription)
+            } else {
+                self?.stateLog?.record(.saved)
+            }
+        }
+    }
+
+    /// Waits for the last write, for quitting.
+    func flush() {
+        writer?.flush()
+    }
+
+    // MARK: Missing apps
+
+    /// A stat per app off the main actor, at launch, after every close, on wake and after an edit. A check that a
+    /// newer one replaced is dropped.
+    private func checkPresence() {
+        let apps = allApps
+        presenceCheck?.cancel()
+        presenceCheck = Task { [weak self] in
+            let missing = await Presence.check(apps)
+            guard !Task.isCancelled else { return }
+            self?.setMissing(missing)
+        }
+    }
+
+    /// Logs each tile that became missing, then dims them. An app that came back is drawn again from its bundle.
+    private func setMissing(_ missing: [String: Relink]) {
+        let old = view.missing
+        renderIcons(allApps.filter { old[$0.path] != nil && missing[$0.path] == nil })
+        for page in pages {
+            for (index, app) in page.items.enumerated() where old[app.path] == nil {
+                guard let relink = missing[app.path] else { continue }
+                stateLog?.record(.missing, reason: relink.reason, app: app.bundleID, page: page.id, index: index)
+            }
+        }
+        view.setMissing(missing)
+    }
+
+    /// Mouse-up on a tile whose app isn't on disk. LaunchServices is asked again here, so the offer is current.
+    private func openPopover(_ app: AppRef, index: Int) {
+        let relink = Presence.relink(app)
+        var missing = view.missing
+        missing[app.path] = relink
+        setMissing(missing)
+        guard let icon = view.iconScreenFrame(index) else { return }
+        let page = pages[view.strip.page].id
+        popover.show(for: app, name: view.name(of: app), relink: relink, below: icon, over: panel) { [weak self] choice in
+            guard let self else { return }
+            stateLog?.record(.popoverClosed, app: app.bundleID)
+            switch choice {
+            case let .use(copy): apply([.relinkApp(app, to: copy)], reason: "use", page: page)
+            case .remove: apply([.removeApp(app, page: page)], reason: "remove", page: page)
+            case .locate: locate(app, page: page)
+            }
+        }
+        stateLog?.record(.popoverOpened, reason: relink.reason, app: app.bundleID)
+    }
+
+    private func closePopover() {
+        guard let app = popover.app else { return }
+        popover.close()
+        stateLog?.record(.popoverClosed, app: app.bundleID)
+    }
+
+    /// An open panel above the shelf, apps only, starting in /Applications. Hotbar activates for it, so it takes keys.
+    private func locate(_ app: AppRef, page: PageID) {
+        let open = NSOpenPanel()
+        open.title = "Locate \(view.name(of: app))"
+        open.allowedContentTypes = [.applicationBundle]
+        open.allowsMultipleSelection = false
+        open.canChooseDirectories = false
+        open.directoryURL = URL(fileURLWithPath: "/Applications")
+        open.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+        NSApp.activate()
+        open.begin { [weak self] response in
+            guard response == .OK, let url = open.url else { return }
+            let copy = AppRef(bundleID: Bundle(url: url)?.bundleIdentifier ?? app.bundleID, path: url.standardizedFileURL.path)
+            self?.apply([.relinkApp(app, to: copy)], reason: "locate", page: page)
+        }
+    }
+
+    // MARK: Notice
+
+    /// Show File reveals the kept file in Finder. Either button closes the strip and the shelf shrinks back at once.
+    private func closeNotice(showingFile: Bool) {
+        if showingFile, let kept { NSWorkspace.shared.activateFileViewerSelecting([kept]) }
+        view.setNotice(nil)
+        stateLog?.record(.noticeClosed)
+        if state.isShown { place(savingDockAnchor: false, on: panel.screen) }
     }
 
     /// Orders the panel in off-screen once so the first real open finds the window server, material and text caches warm.
@@ -323,6 +499,85 @@ final class ShelfController {
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         commitObserver = observer
+    }
+}
+
+/// The state-log line for one edit, read before it applies, so a removal knows the cell it leaves.
+private struct EditLine {
+    let event: StateLog.Event
+    let reason: String?
+    let app: AppRef
+    let page: PageID
+    var index: Int?
+    var from: PageID?
+    var path: String?
+
+    init?(_ edit: Edit, in library: Library, reason: String?, page clicked: PageID?) {
+        switch edit {
+        case let .addApp(app, page, at):
+            (event, self.reason, self.app, self.page) = (.add, nil, app, page)
+            index = at ?? library.page(page)?.items.count
+            path = app.path
+        case let .moveApp(app, from, to, at):
+            (event, self.reason, self.app, page, index, self.from) = (.move, nil, app, to, at, from)
+        case let .removeApp(app, page):
+            (event, self.reason, self.app, self.page) = (.remove, reason, app, page)
+            index = library.page(page)?.items.firstIndex(of: app)
+        case let .relinkApp(old, to):
+            guard let page = clicked ?? library.pages.first(where: { $0.items.contains(old) })?.id else { return nil }
+            (event, self.reason, app, self.page, path) = (.relink, reason, to, page, to.path)
+        default:
+            return nil
+        }
+    }
+}
+
+extension LibraryLoadPlan.Notice {
+    var reason: String {
+        switch self {
+        case .restored: "restored"
+        case .startedOver: "started_over"
+        case .readOnly: "read_only"
+        }
+    }
+
+    /// The notice strip's line, with Show File when the unreadable file was kept.
+    func strip(showsFile: Bool) -> ShelfView.Notice {
+        switch self {
+        case .restored: ShelfView.Notice(text: "Couldn't read your library. Restored the backup.", showsFile: showsFile)
+        case .startedOver: ShelfView.Notice(text: "Couldn't read your library. Started a new one.", showsFile: showsFile)
+        case .readOnly: ShelfView.Notice(text: "This library is from a newer Hotbar. Changes won't be saved.", showsFile: false)
+        }
+    }
+}
+
+extension DropRefusal {
+    var reason: String {
+        switch self {
+        case .full: "full"
+        case .duplicate: "duplicate"
+        case .readOnly: "read_only"
+        }
+    }
+}
+
+extension Relink {
+    var reason: String {
+        switch self {
+        case .use: "use"
+        case .locate: "locate"
+        }
+    }
+}
+
+extension Edit {
+    /// The app an app edit is about.
+    var app: AppRef? {
+        switch self {
+        case let .addApp(app, _, _), let .removeApp(app, _), let .moveApp(app, _, _, _): app
+        case let .relinkApp(_, to): to
+        default: nil
+        }
     }
 }
 

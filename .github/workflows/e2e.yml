@@ -155,13 +155,29 @@ jobs:
           for _ in $(seq 1 200); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
           pkill -f "$head_app/Contents/MacOS/Hotbar" || true
           python3 Tools/Bench/analyze_flips.py "$bench/flips.csv" > "$bench/flips.txt" 2>&1 || echo "::warning::the flip bench failed on the VM (a hitch or an early stop); see flips.txt"
-          open -g -n --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
+          # Hidden idle after a save: this ref opens on its own copy of the library, a real drag moves cell 0 to cell 1,
+          # the shortcut closes the shelf, and only then does the idle window start, so a timer the save left running shows.
+          mkdir -p "$bench/idle"
+          cp "$bench/library.json" "$bench/idle/library.json"
+          open -g -n --env HOTBAR_LIBRARY="$bench/idle/library.json" "$head_app"
           sleep 5
+          pid=$(pgrep -f "$head_app/Contents/MacOS/Hotbar" | head -1)
           $HD key ctrl+opt+cmd+h --immediate > /dev/null || true
+          sleep 1
+          $HD reorder --pid "$pid" --from 0 --to 1 --immediate > "$bench/reorder.log" 2>&1 || echo "::warning::hd reorder failed; see reorder.log"
           sleep 1
           $HD key ctrl+opt+cmd+h --immediate > /dev/null || true
           sleep 5
-          pid=$(pgrep -f "$head_app/Contents/MacOS/Hotbar" | head -1)
+          if cmp -s "$bench/library.json" "$bench/idle/library.json"; then
+            reorder="the library file is unchanged, so no save happened before the idle window"
+            echo "::warning::the bench reorder left the library file unchanged; see reorder.log"
+          elif [ ! -f "$bench/idle/library.backup.json" ]; then
+            reorder="the library file changed but no library.backup.json was written"
+            echo "::warning::the bench reorder saved without writing a backup"
+          else
+            reorder="the library file changed and library.backup.json was written"
+          fi
+          echo "$reorder" > "$bench/reorder.txt"
           $HD idle --pid "$pid" --seconds "$idle_s" > "$bench/idle.json" || echo "::warning::hidden idle missed its limit on the VM; see idle.json"
           kill "$pid" || true
           {
@@ -174,6 +190,7 @@ jobs:
             echo "flips:"
             cat "$bench/flips.txt"
             echo
+            echo "reorder before idle: $(cat "$bench/reorder.txt")"
             cat "$bench/idle.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

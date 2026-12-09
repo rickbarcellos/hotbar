@@ -80,7 +80,7 @@ struct Env {
     var clickRevealsDesktop: Bool?
 }
 
-enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder }
+enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover }
 
 /// One item of the page menu, read from the app's AX tree.
 struct PageMenuItem {
@@ -89,6 +89,44 @@ struct PageMenuItem {
     let key: String
     let modifiers: Int
     let frame: CGRect?
+}
+
+/// HotbarCore's ShelfLayout and PageDots in CG points from the shelf's top edge: 96 pt cells from 32 pt in and 73 pt
+/// below the top, a 56 pt header, and the 56 pt notice strip above the header while one shows.
+enum Shelf {
+    static let width = 640.0
+    static let strip = 56.0
+
+    /// The centre of cell index.
+    static func cell(_ index: Int, in frame: CGRect, strip: Double = 0) -> CGPoint {
+        CGPoint(x: frame.minX + 32 + Double(index % 6) * 96 + 48, y: frame.minY + strip + 73 + Double(index / 6) * 96 + 48)
+    }
+
+    /// The shelf's height with no notice: rows for the fullest page, one to four.
+    static func height(_ pages: [Fixture.Page]) -> Double {
+        73 + Double(min(max(1, ((pages.map(\.items.count).max() ?? 0) + 5) / 6), 4)) * 96 + 31
+    }
+
+    /// A point in the band under the header (56 to 80 pt below the top) where a held drag turns to the previous page.
+    static func topBand(in frame: CGRect, strip: Double = 0) -> CGPoint {
+        CGPoint(x: frame.midX, y: frame.minY + strip + 66)
+    }
+
+    /// The centre of page dot i while page current of n shows: the column 24 pt in from the right edge and centred on
+    /// the grid, the current dot 20 pt tall and the others 6 pt, 6 pt apart.
+    static func dot(_ i: Int, current: Int, of n: Int, in frame: CGRect, strip: Double = 0) -> CGPoint {
+        let rows = ((frame.height - strip - 104) / 96).rounded()
+        var top = frame.minY + strip + 73 + rows * 48 - Double(20 + 12 * (n - 1)) / 2
+        for j in 0..<i { top += (j == current ? 20 : 6) + 6 }
+        return CGPoint(x: frame.maxX - 24, y: top + (i == current ? 10 : 3))
+    }
+}
+
+/// A fresh folder in hotbar-drive's cache holding a copy of one app, and the Finder window that shows it.
+struct FinderCopy {
+    let dir: URL
+    let app: URL
+    var window: AXUIElement?
 }
 
 /// One run's driver: posts input through Input, reads the app's state log, observes from outside, records checks.
@@ -105,6 +143,8 @@ final class Run {
     var notes: [String] = []
     var env = Env()
     let te = "com.apple.TextEdit"
+    /// The state-log line count when the target last launched. Page and notice state start over there.
+    private(set) var launchMark = 0
 
     init(session: Session, dryRun: Bool) {
         s = session
@@ -295,28 +335,48 @@ final class Run {
         if !dry {
             let shelfKey = last.map { $0.panelVisible && $0.panelKey } ?? false
             let ours = World.frontmost()?.pid == textPID && World.focusedPID() == textPID
-            guard shelfKey || ours else {
-                throw DriveError.refused("typing only goes to the shelf or this run's TextEdit; frontmost is \(World.frontmost()?.bundle ?? "?")")
+            guard shelfKey || ours || panelFocused else {
+                throw DriveError.refused("typing only goes to the shelf, this run's TextEdit or Hotbar's open panel; frontmost is \(World.frontmost()?.bundle ?? "?")")
             }
         }
         try input.type(text)
     }
 
-    func click(_ p: CGPoint, on target: ClickTarget, count: Int = 1) throws {
-        if !dry {
-            let w = World.topWindow(at: p)
-            let allowed = switch target {
-            case .textEdit: w?.pid == textPID
-            case .shelf: w?.pid == targetPID
-            case .pageMenu: w.map(isPageMenu) ?? false
-            case .desktop: w == nil
-            case .finder: w?.owner == "Finder"
-            }
-            guard allowed else {
-                throw DriveError.refused("a click at \(point(p)) would land on \(w?.owner ?? "the desktop") (layer \(w?.layer ?? 0)), not \(target.rawValue)")
-            }
+    /// Hotbar's open panel takes keys while Hotbar is the menu-bar app and keyboard focus is in it.
+    private var panelFocused: Bool { World.frontmost()?.pid == targetPID && World.focusedPID() == targetPID }
+
+    /// A key press for Hotbar's open panel (\u{2318}\u{21E7}G, Return), refused unless Hotbar has the keyboard.
+    func panelKey(_ combo: String) throws {
+        guard dry || panelFocused else {
+            throw DriveError.refused("\(combo) only goes to Hotbar's open panel; frontmost is \(World.frontmost()?.bundle ?? "?"), focus \(World.focused())")
         }
+        try input.press(combo)
+    }
+
+    func click(_ p: CGPoint, on target: ClickTarget, count: Int = 1) throws {
+        try require(target, at: p, "a click")
         try input.click(at: p, count: count)
+    }
+
+    /// The click rule for any press or release at p: the window on top there must be the target's.
+    func require(_ target: ClickTarget, at p: CGPoint, _ what: String) throws {
+        guard !dry else { return }
+        let w = World.topWindow(at: p)
+        guard allows(target, w) else {
+            throw DriveError.refused("\(what) at \(point(p)) would land on \(w?.owner ?? "the desktop") (layer \(w?.layer ?? 0)), not \(target.rawValue)")
+        }
+    }
+
+    /// Whether a press or release on window w reaches target. The popover is any window of the target but the shelf.
+    func allows(_ target: ClickTarget, _ w: Win?) -> Bool {
+        switch target {
+        case .textEdit: w?.pid == textPID
+        case .shelf: w?.pid == targetPID
+        case .pageMenu: w.map(isPageMenu) ?? false
+        case .desktop: w == nil
+        case .finder: w?.owner == "Finder"
+        case .popover: w?.pid == targetPID && w?.id != shelfWindow(openState(since: launchMark))?.id
+        }
     }
 
     func clickDock() throws -> DockClick {
@@ -367,8 +427,18 @@ final class Run {
 
     var isStandIn: Bool { s.bundleID == "app.hotbar.spike.s2" }
 
-    /// The pages the real app loaded: the fixture launch wrote next to the state log.
-    var pages: [Fixture.Page] { Fixture.read(URL(fileURLWithPath: s.out).appending(path: "library.json")) }
+    /// The pages in the library file the app runs with: the fixture launch wrote, or a filling case's own after a relaunch.
+    var pages: [Fixture.Page] { Fixture.read(s.libraryURL) }
+
+    var libraryBytes: Data? { FileManager.default.contents(atPath: s.libraryURL.path) }
+
+    /// 56 pt while the notice strip shows: a notice line since the target launched and no notice_closed after it.
+    var noticeStrip: Double {
+        guard !dry else { return 0 }
+        let since = events(since: launchMark)
+        guard let n = since.lastIndex(where: { $0.event == "notice" }) else { return 0 }
+        return since[n...].contains { $0.event == "notice_closed" } ? 0 : Shelf.strip
+    }
 
     /// Page 1's apps, where every case before the Pages feature runs.
     var page: [Fixture.App] { pages.first?.items ?? [] }
@@ -381,12 +451,12 @@ final class Run {
 
     /// The centre of an icon's cell in CG points, from the logged Cocoa frame. The stand-in's 6 × 4 grid of 96 pt cells
     /// starts at (24, 52) from the shelf's bottom-left corner. The real app's (HotbarCore's ShelfLayout) starts 32 pt in
-    /// from the left and 73 pt below the top, under the title, so it holds whatever rows the page needs.
+    /// from the left and 73 pt below the top, under the title, so it holds whatever rows the page needs. A notice strip
+    /// puts it 56 pt lower.
     func shelfIconPoint(_ index: Int, _ e: StateEvent) -> CGPoint {
+        guard isStandIn else { return Shelf.cell(index, in: e.cg, strip: noticeStrip) }
         let row = Double(index / 6), column = Double(index % 6)
-        let x = e.frame[0] + (isStandIn ? 24 : 32) + column * 96 + 48
-        let y = isStandIn ? e.frame[1] + 52 + (3 - row) * 96 + 48 : e.frame[1] + e.frame[3] - 73 - row * 96 - 48
-        return CGPoint(x: x, y: CGDisplayBounds(CGMainDisplayID()).height - y)
+        return CGPoint(x: e.frame[0] + 24 + column * 96 + 48, y: CGDisplayBounds(CGMainDisplayID()).height - (e.frame[1] + 52 + (3 - row) * 96 + 48))
     }
 
     func clickShelfIcon(_ index: Int, _ e: StateEvent?) throws {
@@ -405,10 +475,14 @@ final class Run {
     func releaseMouse() throws { try input.mouseUp() }
 
     /// Puts the pointer on the icon in one move, so it crosses no other icon on the way.
-    func hoverShelfIcon(_ index: Int, _ e: StateEvent?) throws {
-        guard let p = try shelfIcon(index, e, "hover") else { return }
+    /// Returns when the move was posted, on the state log's clock, so label timing is measured from the arrival itself.
+    @discardableResult
+    func hoverShelfIcon(_ index: Int, _ e: StateEvent?) throws -> UInt64 {
+        guard let p = try shelfIcon(index, e, "hover") else { return nowNs() }
         try requireShelf(at: p)
+        let posted = nowNs()
         try input.move(to: p, duration: 0)
+        return posted
     }
 
     /// A point in the shelf, x from its left edge and down from its top, in CG points.
@@ -416,13 +490,15 @@ final class Run {
         CGPoint(x: e.frame[0] + x, y: CGDisplayBounds(CGMainDisplayID()).height - (e.frame[1] + e.frame[3] - down))
     }
 
-    /// Holds the button down on an icon, drags off the shelf and lets go there, so the press is logged and nothing launches.
-    func pressAndDragOff(_ index: Int, _ e: StateEvent?) throws {
+    /// Holds the button down on an icon, drags it to the title bar (28 pt below the top, mid-width) and lets go inside the
+    /// shelf, so the press is logged and the drag ends with nothing moved or launched. Letting go off the shelf would
+    /// take the app off the page.
+    func pressAndDragToTitle(_ index: Int, _ e: StateEvent?) throws {
+        guard let e else { return try pressShelfIcon(index, nil) }
+        let title = shelfPoint(e, x: e.frame[2] / 2, down: noticeStrip + 28)
+        try requireShelf(at: title)
         try pressShelfIcon(index, e)
-        guard let e else { return }
-        let p = shelfIconPoint(index, e), s = e.cg
-        let off = [CGPoint(x: s.minX - 30, y: p.y), CGPoint(x: s.maxX + 30, y: p.y), CGPoint(x: p.x, y: s.minY - 30), CGPoint(x: p.x, y: s.maxY + 30)]
-        try input.drag(to: off.first { World.display(containing: $0) != nil } ?? off[0])
+        try input.drag(to: title)
         try input.mouseUp()
     }
 
@@ -448,7 +524,7 @@ final class Run {
         let p = shelfPoint(e, x: e.frame[2] / 2, down: (e.frame[3] + 73 - 31) / 2)
         if Input.pointer() != p { try input.move(to: p, duration: 0) }
         guard !dry else { return }
-        let shelf = shelfWindow(openState(since: 0)), top = World.topWindow(at: p)
+        let shelf = shelfWindow(openState(since: launchMark)), top = World.topWindow(at: p)
         guard let shelf, top?.id == shelf.id else {
             throw DriveError.refused("scroll events go only to the shelf; at \(point(p)) the top window is \(top.map { "\($0.owner) layer \($0.layer)" } ?? "none")\(shelf == nil ? " and no shelf window is on screen" : "")")
         }
@@ -457,7 +533,7 @@ final class Run {
     /// Hotbar's page menu: a window of the target at menu level or above that is neither the shelf nor a 1 pt anchor.
     func isPageMenu(_ w: Win) -> Bool {
         w.pid == targetPID && w.layer >= Int(CGWindowLevelForKey(.mainMenuWindow)) && w.bounds.width > 20 && w.bounds.height > 20
-            && w.id != shelfWindow(openState(since: 0))?.id
+            && w.id != shelfWindow(openState(since: launchMark))?.id
     }
 
     func pageMenuWindow() -> Win? { World.windows(pid: targetPID).first(where: isPageMenu) }
@@ -479,7 +555,7 @@ final class Run {
             if dry { record("would-hover-shelf-header", [:]); return }
             throw DriveError.setup("no shelf frame to find the header in")
         }
-        let p = CGPoint(x: e.frame[0] + e.frame[2] / 2, y: CGDisplayBounds(CGMainDisplayID()).height - (e.frame[1] + e.frame[3] - 28))
+        let p = CGPoint(x: e.frame[0] + e.frame[2] / 2, y: CGDisplayBounds(CGMainDisplayID()).height - (e.frame[1] + e.frame[3] - 28 - noticeStrip))
         try requireShelf(at: p)
         try input.move(to: p, duration: 0)
     }
@@ -622,8 +698,162 @@ final class Run {
         try body()
     }
 
-    /// The page the app last committed, from the newest state-log line that names one.
-    var lastPage: String? { log.events().last { $0.page != nil }?.page }
+    // MARK: Own libraries (filling cases)
+
+    /// Writes this case's library into a fresh folder, <out>/libraries/<name>/ (write gets its library.json), relaunches
+    /// the app on it and converges to the case's environment again. The app keeps its backup and any file it sets
+    /// aside in the same folder, which the evidence keeps.
+    @discardableResult
+    func relaunch(_ name: String, _ write: (URL) throws -> Void) throws -> URL {
+        let file = URL(fileURLWithPath: s.out).appending(path: "libraries/\(name)/library.json")
+        guard !dry else {
+            record("would-relaunch", ["library": file.path])
+            return file
+        }
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try write(file)
+        try relaunch(on: file)
+        try baseline(env)
+        return file
+    }
+
+    private func relaunch(on library: URL) throws {
+        let old = targetPID
+        let r = try Lifecycle.relaunch(&s, library: library)
+        launchMark = r.mark
+        record("relaunch", ["old_pid": old, "quit": r.quit, "pid": r.pid, "library": library.path, "state_log_line": r.mark])
+    }
+
+    /// Runs body, then relaunches the app on a fresh copy of the standard fixture whatever body did, so the cases after
+    /// it find the three pages launch wrote, unedited.
+    func restoringFixture(_ body: () throws -> Void) throws {
+        var failure: Error?
+        do { try body() } catch { failure = error }
+        if !dry {
+            input.releaseAll()
+            try Fixture.write(to: s.fixtureURL)
+            try relaunch(on: s.fixtureURL)
+        }
+        if let failure { throw failure }
+    }
+
+    // MARK: Finder (drags in)
+
+    /// Copies the app with cp -R into a fresh folder, ~/Library/Caches/hotbar-drive/finder/<case>-<time>/, a path with no
+    /// symlink in it, so the path the app logs is the one written here.
+    func copyApp(_ source: String) throws -> FinderCopy {
+        let f = DateFormatter()
+        f.dateFormat = "HHmmss"
+        let dir = Store.dir.appending(path: "finder/\(caseID)-\(f.string(from: Date()))")
+        let copy = FinderCopy(dir: dir, app: dir.appending(path: URL(fileURLWithPath: source).lastPathComponent))
+        record("copy-app", ["from": source, "to": copy.app.path])
+        guard !dry else { return copy }
+        try? FileManager.default.removeItem(at: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let cp = shell("/bin/cp", ["-R", source, copy.app.path])
+        guard cp.status == 0 else { throw DriveError.setup("cp -R \(source) \(copy.app.path) failed: \(cp.out)") }
+        return copy
+    }
+
+    /// Opens the copy's folder in its own Finder window and puts that window at the main display's top-left, 440 × 260,
+    /// so the icon is clear of TextEdit and above where the shelf opens.
+    func showInFinder(_ copy: inout FinderCopy) throws {
+        record("action", ["open": copy.dir.path])
+        guard !dry else { return }
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else {
+            throw DriveError.setup("Finder is not running")
+        }
+        let app = AXUIElementCreateApplication(finder)
+        _ = shell("/usr/bin/open", [copy.dir.path])
+        var window: AXUIElement?
+        _ = try waitUntil(5) {
+            window = (AX.get(app, kAXWindowsAttribute) as [AXUIElement]?)?.first { (AX.get($0, kAXTitleAttribute) as String?) == copy.dir.lastPathComponent }
+            return window != nil
+        }
+        guard let window else { throw DriveError.setup("Finder opened no window titled \(copy.dir.lastPathComponent)") }
+        copy.window = window
+        let main = CGDisplayBounds(CGMainDisplayID())
+        var origin = CGPoint(x: main.minX + 16, y: main.minY + 40), size = CGSize(width: 440, height: 260)
+        AX.set(window, kAXPositionAttribute, AXValueCreate(.cgPoint, &origin)!)
+        AX.set(window, kAXSizeAttribute, AXValueCreate(.cgSize, &size)!)
+        try pause(0.6)
+        record("finder-window", ["title": copy.dir.lastPathComponent, "frame": AX.frame(window).map { rect($0) as Any } ?? NSNull()])
+    }
+
+    /// Teardown: closes the copy's Finder window and deletes its folder. Not a check.
+    func removeCopy(_ copy: FinderCopy) {
+        guard !dry else { return }
+        if let w = copy.window, let close: AXUIElement = AX.get(w, kAXCloseButtonAttribute) { AX.press(close) }
+        try? FileManager.default.removeItem(at: copy.dir)
+        record("copy-removed", ["dir": copy.dir.path, "gone": !FileManager.default.fileExists(atPath: copy.dir.path)])
+    }
+
+    /// Presses the copy's icon in its Finder window and drags it 30 pt, so Finder starts a drag session. The button stays
+    /// down. A Finder drag starts only on a Finder window.
+    func startFinderDrag(_ copy: FinderCopy) throws {
+        let p = try finderItem(copy)
+        try require(.finder, at: p, "a Finder drag")
+        try input.move(to: p)
+        try input.mouseDown(at: p)
+        try pause(0.2)
+        try input.drag(to: CGPoint(x: p.x + 30, y: p.y), duration: 0.1)
+        try pause(0.2)
+    }
+
+    /// The copy's icon in its Finder window: the centre of the element Finder's AX tree names it by (an image before a
+    /// label), else the first icon's spot in the content area, the widest scroll area, 60 pt in and 50 pt down.
+    private func finderItem(_ copy: FinderCopy) throws -> CGPoint {
+        guard !dry else { return .zero }
+        guard let w = copy.window else { throw DriveError.setup("no Finder window shows \(copy.dir.path)") }
+        let names: Set = [copy.app.lastPathComponent, copy.app.deletingPathExtension().lastPathComponent]
+        let labels = [kAXTitleAttribute, kAXFilenameAttribute, kAXValueAttribute, kAXDescriptionAttribute]
+        var hits: [(role: String, frame: CGRect)] = []
+        _ = try waitUntil(3) {
+            hits = AX.all(w, depth: 14) { el in AX.role(el) != kAXWindowRole && labels.contains { names.contains((AX.get(el, $0) as String?) ?? "") } }
+                .compactMap { el in AX.frame(el).flatMap { $0.width > 0 && $0.height > 0 ? (AX.role(el), $0) : nil } }
+            return !hits.isEmpty
+        }
+        let rank = [kAXImageRole, kAXTextFieldRole, kAXStaticTextRole]
+        if let hit = hits.min(by: { (rank.firstIndex(of: $0.role) ?? rank.count) < (rank.firstIndex(of: $1.role) ?? rank.count) }) {
+            record("finder-item", ["how": "ax", "role": hit.role, "frame": rect(hit.frame)])
+            return CGPoint(x: hit.frame.midX, y: hit.frame.midY)
+        }
+        guard let content = AX.all(w, depth: 8, { AX.role($0) == kAXScrollAreaRole }).compactMap(AX.frame).max(by: { $0.width < $1.width }) else {
+            throw DriveError.setup("Finder's window names no \(copy.app.lastPathComponent) and has no content area; tree \(json(AX.dump(w, depth: 5)).prefix(2500))")
+        }
+        let p = CGPoint(x: content.minX + 60, y: content.minY + 50)
+        record("finder-item", ["how": "geometry", "content": rect(content), "at": point(p)])
+        return p
+    }
+
+    // MARK: Hotbar's own controls (AX)
+
+    /// The target's AX windows, its menu bar left out: the shelf, the missing-app popover, the open panel.
+    private var targetWindows: [AXUIElement] { AX.children(AXUIElementCreateApplication(targetPID)).filter { AX.role($0) != kAXMenuBarRole } }
+
+    /// The frame of a target button by its accessibility title (the notice strip's "Close"), inside area when given.
+    func targetButton(_ title: String, inside area: CGRect?) -> CGRect? {
+        targetWindows.flatMap { AX.all($0, depth: 8) { AX.role($0) == kAXButtonRole && AX.label($0) == title } }
+            .compactMap(AX.frame).first { f in area.map { $0.insetBy(dx: -1, dy: -1).contains(f) } ?? true }
+    }
+
+    /// The missing-app popover: the static texts and the buttons, with frames, of the target window holding a Remove button.
+    func missingPopover() -> (texts: [String], buttons: [String: CGRect])? {
+        let isRemove = { (el: AXUIElement) in AX.role(el) == kAXButtonRole && AX.label(el) == "Remove" }
+        guard let w = targetWindows.first(where: { AX.find($0, depth: 8, isRemove) != nil }) else { return nil }
+        let texts = AX.all(w, depth: 8) { AX.role($0) == kAXStaticTextRole }.compactMap { AX.get($0, kAXValueAttribute) as String? }
+        var buttons: [String: CGRect] = [:]
+        for b in AX.all(w, depth: 8, { AX.role($0) == kAXButtonRole }) { buttons[AX.label(b)] = AX.frame(b) }
+        return (texts, buttons)
+    }
+
+    /// The titles of the target's AX windows, for finding the open panel and for evidence.
+    var targetWindowTitles: [String] { targetWindows.compactMap { AX.get($0, kAXTitleAttribute) as String? } }
+
+    /// The page the app last committed, from the newest show, hide or page line since its launch. Edit, drag and missing
+    /// lines name the page they touched, which needn't be the committed one.
+    var lastPage: String? { events(since: launchMark).last { ["show", "hide", "page"].contains($0.event) && $0.page != nil }?.page }
 
     /// With the shelf closed on another page, ⌥⌘1 opens it on page 1 and ⌥⌘1 again closes it, so every case
     /// starts on page 1. Builds without pages log no page and skip this.

@@ -23,6 +23,7 @@ hotbar-drive: drive Hotbar (or a stand-in) on this Mac the way a user does, and 
   screenshot PATH                     PATH_d1.png per display, only when screen capture is already granted (never prompts)
   fixture PATH [--pages N]            write the fixture library launch gives the app (HOTBAR_LIBRARY; 3 pages), e.g. for the bench
   idle --pid N [--seconds S]          CPU time, wake-ups and footprint of a process over S seconds (default 300); posts nothing
+  reorder --pid PID --from I --to J   drag the icon in cell I of PID's open shelf onto cell J with real mouse events (bench)
 
 Input commands start a listen-only guard that aborts on any event this process did not post, wait for
 --idle S seconds of HIDIdleTime first (default 10; --immediate skips the wait), and accept --dry-run.
@@ -283,6 +284,29 @@ func observeCommand(_ o: Options) throws {
     }
 }
 
+/// hd reorder: drags the icon in cell from of the process's open shelf onto cell to, for the bench, whose Release build
+/// writes no state log. The shelf is the process's on-screen window 640 pt wide, and the cells use the cases' math.
+func reorderCommand(_ o: Options) throws {
+    guard let pid = o.flags["pid"].flatMap(Int32.init), let from = o.flags["from"].flatMap(Int.init), let to = o.flags["to"].flatMap(Int.init),
+          from >= 0, to >= 0, from != to else { throw DriveError.usage("reorder --pid PID --from I --to J") }
+    let input = try prepareInput(o)
+    let wins = World.windows(pid: pid)
+    guard let shelf = wins.first(where: { abs($0.bounds.width - Shelf.width) <= 1 && World.display(containing: CGPoint(x: $0.bounds.midX, y: $0.bounds.midY)) != nil }) else {
+        throw DriveError.setup("pid \(pid) has no shelf window on screen; its windows: \(wins.map(\.json))")
+    }
+    let a = Shelf.cell(from, in: shelf.bounds), b = Shelf.cell(to, in: shelf.bounds)
+    for p in [a, b] where World.topWindow(at: p)?.id != shelf.id {
+        throw DriveError.refused("the press and the release go only to the shelf; at \(point(p)) the top window is \(World.topWindow(at: p)?.owner ?? "none")")
+    }
+    print(json(["shelf": shelf.json, "from": point(a), "to": point(b)]))
+    try input.move(to: a)
+    try input.mouseDown(at: a)
+    try input.drag(to: CGPoint(x: a.x, y: a.y - 12), duration: 0.03)
+    try input.drag(to: b, duration: 0.15)
+    try input.hold(0.3)
+    try input.mouseUp()
+}
+
 setvbuf(stdout, nil, _IOLBF, 0)
 let argv = Array(CommandLine.arguments.dropFirst())
 let command = argv.first ?? "help"
@@ -380,6 +404,9 @@ do {
         let url = URL(fileURLWithPath: path).standardizedFileURL
         try Fixture.write(to: url, pages: count)
         print(json(["file": url.path, "pages": Fixture.read(url).map { ["id": $0.id, "title": $0.title, "apps": $0.items.map(\.path)] }], pretty: true))
+    case "reorder":
+        try reorderCommand(options)
+        print("guard: \(json(Guard.stats))")
     case "idle":
         guard let pid = options.flags["pid"].flatMap(Int32.init) else { throw DriveError.usage("idle --pid N [--seconds S]") }
         let report = try Idle.measure(pid: pid, seconds: options.double("seconds", 300))
