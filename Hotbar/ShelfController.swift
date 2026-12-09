@@ -221,9 +221,11 @@ final class ShelfController {
 
     // MARK: Placement
 
-    private func place(savingDockAnchor: Bool) {
+    /// On the display under the pointer, or on `shown`: an edit or the notice closing resizes the shelf where it is, even
+    /// when the pointer let go of an icon on another display.
+    private func place(savingDockAnchor: Bool, on shown: NSScreen? = nil) {
         let pointer = NSEvent.mouseLocation
-        guard let screen = Self.screen(containing: pointer) else { return }
+        guard let screen = shown ?? Self.screen(containing: pointer) else { return }
         let display = screen.displayID
         if savingDockAnchor { dockAnchors[display] = pointer }
         let strip = view.notice == nil ? 0 : ShelfView.noticeHeight
@@ -353,7 +355,7 @@ final class ShelfController {
             stateLog?.record(line.event, reason: line.reason, app: line.app.bundleID, page: line.page, index: line.index, from: line.from,
                              path: line.path)
         }
-        if view.update(library), state.isShown { place(savingDockAnchor: false) }
+        if view.update(library), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
         renderIcons(view.unrendered(allApps))
         checkPresence()
         writer.save(library) { [weak self] error in
@@ -447,7 +449,7 @@ final class ShelfController {
         if showingFile, let kept { NSWorkspace.shared.activateFileViewerSelecting([kept]) }
         view.setNotice(nil)
         stateLog?.record(.noticeClosed)
-        if state.isShown { place(savingDockAnchor: false) }
+        if state.isShown { place(savingDockAnchor: false, on: panel.screen) }
     }
 
     /// Orders the panel in off-screen once so the first real open finds the window server, material and text caches warm.

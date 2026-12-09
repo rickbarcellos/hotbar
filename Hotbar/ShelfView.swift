@@ -322,7 +322,8 @@ final class ShelfView: NSView, NSDraggingSource {
         pointerFollowsPage(from: left)
     }
 
-    /// A press on the page being left is cancelled, and the name label follows to the tile that lands under the pointer.
+    /// A press on the page being left is cancelled, and the name label follows to the tile that lands under the pointer,
+    /// including one in the same cell, which shows another app now.
     private func pointerFollowsPage(from left: Int) {
         if let index = pointer.darkened, index < pages[left].items.count, let icon = icons[pages[left].items[index].path],
            missing[pages[left].items[index].path] == nil {
@@ -330,10 +331,12 @@ final class ShelfView: NSView, NSDraggingSource {
         }
         pressPoint = nil
         let landing = window.flatMap { strip.landingTileIndex(at: convert($0.mouseLocationOutsideOfEventStream, from: nil)) }
+        let named = pointer.named
         update {
             _ = $0.up(on: nil)
             $0.move(to: landing)
         }
+        if let index = pointer.named, index == named, showLabel(index) { onEvent?(.label(app(index))) }
     }
 
     // MARK: Pointer
