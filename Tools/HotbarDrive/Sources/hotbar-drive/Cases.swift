@@ -99,6 +99,19 @@ private func noSpaceSwitch(_ r: Run, since m: Int, spaces: [String: Int], wait: 
     r.check("outside: no Space switch on any display", Spaces.current() == spaces, "before \(spaces) after \(Spaces.current())")
 }
 
+/// E1 and E2: Esc on the other desktop leaves the user there. TextEdit has no window on it, so Hotbar steps aside
+/// (hand_back reason hide) instead of activating TextEdit, which would switch Spaces back to TextEdit's desktop.
+private func escStaysOnDesktop(_ r: Run, spaces: [String: Int]) throws {
+    let m = r.mark()
+    try r.close()
+    try pause(0.6)
+    let back = r.events(since: m).last { $0.event == "hand_back" }
+    r.check("app log: Hotbar steps aside instead of activating an app with no window here", back.map { $0.reason == "hide" } ?? true,
+            back?.summary ?? "no hand_back: Hotbar wasn't active")
+    r.check("outside: Esc leaves the Spaces as they were", Spaces.current() == spaces,
+            "before \(spaces) after \(Spaces.current()), frontmost \(World.frontmost()?.bundle ?? "?")")
+}
+
 /// C cases: a non-Dock reopen anchors like the shortcut (same frame) and never at the pointer.
 private func anchoredLikeShortcut(_ r: Run, _ e: StateEvent?) throws {
     let pointer = Input.pointer()
@@ -111,8 +124,8 @@ private func anchoredLikeShortcut(_ r: Run, _ e: StateEvent?) throws {
     try r.close()
 }
 
-/// A10: after a close of a shelf Hotbar was active for, Hotbar names TextEdit as the app it hands focus back to, TextEdit
-/// takes the menu bar and keyboard focus, and Finder never comes forward.
+/// A10 and F2: after a close of a shelf Hotbar was active for, Hotbar names TextEdit as the app it hands focus back to,
+/// TextEdit takes the menu bar and keyboard focus, and Finder never comes forward.
 private func expectHandBack(_ r: Run, _ when: String, since m: Int) throws {
     let back = try r.next("hand_back", since: m)
     r.check("app log: \(when): hand_back to TextEdit", back.map { $0.app == textEdit }, back?.summary ?? "no hand_back within 1.5 s; saw \(r.events(since: m).map(\.summary))")
@@ -581,7 +594,7 @@ let cases: [Case] = [
             try r.shortcut()
             let e = try r.expectShow("hotkey", since: m)
                 try noSpaceSwitch(r, since: m, spaces: spaces)
-            try r.close()
+            try escStaysOnDesktop(r, spaces: spaces)
         } catch {
             try? r.switchBack(sw)
             throw error
@@ -596,9 +609,7 @@ let cases: [Case] = [
             _ = try r.clickDock()
             let e = try r.expectShow("dock", since: m)
                 try noSpaceSwitch(r, since: m, spaces: spaces, wait: 1.0)
-            try r.close()
-            try pause(0.6)
-            r.note("After Esc on the other desktop: Spaces \(Spaces.current() == spaces ? "unchanged" : "changed to \(Spaces.current())"), frontmost \(World.frontmost()?.bundle ?? "?").")
+            try escStaysOnDesktop(r, spaces: spaces)
         } catch {
             try? r.switchBack(sw)
             throw error
@@ -629,7 +640,7 @@ let cases: [Case] = [
         let m2 = r.mark()
         try r.esc()
         try r.expectHide("esc", since: m2)
-        try r.expectFront(textEdit, "closing hands focus back to the staged app")
+        try expectHandBack(r, "after Esc on the stage", since: m2)
     },
     Case("F3", "stage-manager", "Stage Manager: launch from the shelf", env: Env(stageManager: true), blocked: noCalculator) { r in
         try r.requireStageManager()
