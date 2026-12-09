@@ -7,9 +7,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bench: OpenBench?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let shelf = ShelfController(library: LibraryFile.load())
+        let library = LibraryFile.load()
+        let shelf = ShelfController(library: library)
         self.shelf = shelf
-        hotKeys = HotKeyCenter(shortcut: .defaultToggle) { [weak shelf] in shelf?.trigger(.hotkey) }
+        var bindings: [(shortcut: Shortcut, action: () -> Void)] = [(.defaultToggle, { [weak shelf] in shelf?.trigger(.hotkey) })]
+        for (page, shortcut) in library.pageShortcuts.enumerated() {
+            guard let shortcut else { continue }
+            bindings.append((shortcut, { [weak shelf] in shelf?.trigger(.pageShortcut, page: page) }))
+        }
+        hotKeys = HotKeyCenter(bindings)
         bench = OpenBench(shelf: shelf)
     }
 

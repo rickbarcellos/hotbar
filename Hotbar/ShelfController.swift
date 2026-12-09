@@ -29,7 +29,7 @@ final class ShelfController {
     /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another.
     init(library: Library) {
         pages = library.pages
-        view = ShelfView(pages: pages, layout: ShelfLayout(fullestPage: pages.map(\.items.count).max() ?? 0))
+        view = ShelfView(pages: pages, shortcuts: library.pageShortcuts, layout: ShelfLayout(fullestPage: pages.map(\.items.count).max() ?? 0))
         panel = ShelfPanel(contentView: view)
         stateLog = StateLog.open(panel: panel)
         view.onEvent = { [weak self] in self?.viewEvent($0) }
@@ -92,9 +92,8 @@ final class ShelfController {
     private func switchPage(to page: Int) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        view.switchPage(to: page)
+        view.switchPage(to: page, .shortcut)
         CATransaction.commit()
-        lastPage = page
     }
 
     /// makeKey and the outside-click monitor are WindowServer round trips the first frame doesn't need.
@@ -102,6 +101,7 @@ final class ShelfController {
         guard state.isShown else { return }
         let interval = signposter.beginInterval("finishShow", id: signposter.makeSignpostID())
         panel.makeKey()
+        view.syncMenu()
         if outsideClickMonitor == nil {
             outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
                 [weak self] event in self?.outsideClick(event)
@@ -183,10 +183,11 @@ final class ShelfController {
         case let .label(app): stateLog?.record(.label, app: app.bundleID)
         case let .launch(app): launch(app)
         case let .page(page, _): committed(page)
+        case .menuOpened, .menuClosed: break
         }
     }
 
-    /// A flip committed another page.
+    /// A flip, the page menu or a page shortcut committed another page.
     private func committed(_ page: Int) {
         _ = state.select(pages[page].id)
         lastPage = page

@@ -29,8 +29,10 @@ final class ShelfView: NSView {
         case press(AppRef)
         case label(AppRef)
         case launch(AppRef)
-        /// A flip committed the page.
+        /// A flip, the page menu or a page shortcut committed the page.
         case page(Int, PageChange)
+        case menuOpened
+        case menuClosed
     }
 
     static let radius: CGFloat = 24
@@ -51,6 +53,7 @@ final class ShelfView: NSView {
 
     private let pages: [Page]
     private let stage = NSView()
+    private let pageMenu = NSMenu()
     private let label = NoActionLayer()
     private let labelText = NoActionTextLayer()
     private var icons: [[ShelfIcon?]]
@@ -58,7 +61,8 @@ final class ShelfView: NSView {
     private var wheel = PageWheel()
     private var labelTimer: Timer?
 
-    init(pages: [Page], layout: ShelfLayout) {
+    /// `shortcuts` are `Library.pageShortcuts`, shown beside each page in the page menu.
+    init(pages: [Page], shortcuts: [Shortcut?], layout: ShelfLayout) {
         self.pages = pages
         self.layout = layout
         icons = pages.map { $0.items.map { _ in nil } }
@@ -72,8 +76,9 @@ final class ShelfView: NSView {
         stage.wantsLayer = true
         addSubview(stage)
         buildStage()
+        buildMenu(shortcuts: shortcuts)
         strip.host = self
-        strip.onCommit = { [weak self] page, left, change in self?.committed(page, left: left, change) }
+        strip.onCommit = { [weak self] _, left, change in self?.pageChanged(from: left, change) }
         addTrackingArea(NSTrackingArea(rect: layout.grid, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
     }
 
@@ -96,11 +101,19 @@ final class ShelfView: NSView {
         strip.place(page)
     }
 
-    /// A page shortcut while the shelf is shown: an instant switch.
-    func switchPage(to page: Int) {
+    /// A page shortcut while the shelf is shown, or a page menu choice: an instant switch.
+    func switchPage(to page: Int, _ change: PageChange) {
         let left = strip.page
         strip.show(page)
-        pointerFollowsPage(from: left)
+        pageChanged(from: left, change)
+    }
+
+    /// Checks the committed page in the page menu. Only items that change are touched.
+    func syncMenu() {
+        for item in pageMenu.items {
+            let state: NSControl.StateValue = item.tag == strip.page ? .on : .off
+            if item.state != state { item.state = state }
+        }
     }
 
     /// Swaps the placeholders for real icons in place. Icons are keyed by app path, so an app on several pages is
@@ -147,9 +160,10 @@ final class ShelfView: NSView {
         }
     }
 
-    /// A flip committed: the controller hears it first, then the pointer catches up with the new page.
-    private func committed(_ page: Int, left: Int, _ change: PageChange) {
-        onEvent?(.page(page, change))
+    /// The menu's check moves, the controller hears of the change, then the pointer catches up with the new page.
+    private func pageChanged(from left: Int, _ change: PageChange) {
+        syncMenu()
+        onEvent?(.page(strip.page, change))
         pointerFollowsPage(from: left)
     }
 
@@ -166,6 +180,7 @@ final class ShelfView: NSView {
     // MARK: Pointer
 
     override func mouseDown(with event: NSEvent) {
+        if strip.titleArea.contains(convert(event.locationInWindow, from: nil)) { return popUpPageMenu() }
         let icon = icon(at: event)
         update { $0.down(on: icon) }
         if let icon { onEvent?(.press(app(icon))) }
@@ -256,6 +271,38 @@ final class ShelfView: NSView {
         return true
     }
 
+    // MARK: Page menu
+
+    /// The system menu under the title (Paper 5MX-1, 6K9-1), with the chevron pointing up while it's open.
+    private func popUpPageMenu() {
+        strip.setMenuOpen(true)
+        onEvent?(.menuOpened)
+        pageMenu.popUp(positioning: nil, at: NSPoint(x: 13, y: bounds.height - 48), in: self)
+        strip.setMenuOpen(false)
+        onEvent?(.menuClosed)
+    }
+
+    @objc private func pickPage(_ item: NSMenuItem) {
+        guard item.tag != strip.page else { return }
+        switchPage(to: item.tag, .menu)
+    }
+
+    private func buildMenu(shortcuts: [Shortcut?]) {
+        pageMenu.appearance = NSAppearance(named: .darkAqua)
+        pageMenu.autoenablesItems = false
+        for (index, page) in pages.enumerated() {
+            let item = NSMenuItem(title: page.title, action: #selector(pickPage(_:)), keyEquivalent: "")
+            if let shortcut = shortcuts[index], let key = shortcut.menuKey {
+                item.keyEquivalent = key
+                item.keyEquivalentModifierMask = shortcut.menuModifiers
+            }
+            item.target = self
+            item.tag = index
+            item.state = index == strip.page ? .on : .off
+            pageMenu.addItem(item)
+        }
+    }
+
     // MARK: Build
 
     private func makeBackdrop() -> NSView {
@@ -342,5 +389,31 @@ final class ShelfView: NSView {
         image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
         image.resizingMode = .stretch
         return image
+    }
+}
+
+private extension Shortcut {
+    private static let keys: [Int: String] = [
+        kVK_ANSI_0: "0", kVK_ANSI_1: "1", kVK_ANSI_2: "2", kVK_ANSI_3: "3", kVK_ANSI_4: "4",
+        kVK_ANSI_5: "5", kVK_ANSI_6: "6", kVK_ANSI_7: "7", kVK_ANSI_8: "8", kVK_ANSI_9: "9",
+        kVK_ANSI_A: "a", kVK_ANSI_B: "b", kVK_ANSI_C: "c", kVK_ANSI_D: "d", kVK_ANSI_E: "e", kVK_ANSI_F: "f",
+        kVK_ANSI_G: "g", kVK_ANSI_H: "h", kVK_ANSI_I: "i", kVK_ANSI_J: "j", kVK_ANSI_K: "k", kVK_ANSI_L: "l",
+        kVK_ANSI_M: "m", kVK_ANSI_N: "n", kVK_ANSI_O: "o", kVK_ANSI_P: "p", kVK_ANSI_Q: "q", kVK_ANSI_R: "r",
+        kVK_ANSI_S: "s", kVK_ANSI_T: "t", kVK_ANSI_U: "u", kVK_ANSI_V: "v", kVK_ANSI_W: "w", kVK_ANSI_X: "x",
+        kVK_ANSI_Y: "y", kVK_ANSI_Z: "z",
+    ]
+
+    /// The menu shows digits and letters; other keys show no equivalent.
+    var menuKey: String? {
+        Self.keys[Int(keyCode)]
+    }
+
+    var menuModifiers: NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if modifiers.contains(.command) { flags.insert(.command) }
+        if modifiers.contains(.shift) { flags.insert(.shift) }
+        if modifiers.contains(.option) { flags.insert(.option) }
+        if modifiers.contains(.control) { flags.insert(.control) }
+        return flags
     }
 }
