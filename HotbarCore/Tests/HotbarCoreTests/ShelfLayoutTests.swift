@@ -46,6 +46,15 @@ struct ShelfLayoutTests {
         #expect(layout.index(at: CGPoint(x: left.midX, y: gap - 0.5)) == 12)
     }
 
+    @Test(arguments: [(1, 144.0), (2, 240), (3, 336), (4, 432)])
+    func theViewportRunsFromTheSeparatorToTheBottomEdge(_ rows: Int, _ pitch: CGFloat) {
+        let layout = ShelfLayout(fullestPage: rows * 6)
+        #expect(layout.viewport == CGRect(x: 0, y: 0, width: 640, height: layout.size.height - 56))
+        #expect(layout.pitch == pitch)
+        #expect(layout.pitch == CGFloat(rows) * 96 + 48)
+        #expect(layout.viewport.contains(layout.grid))
+    }
+
     @Test(arguments: [CGPoint(x: 31, y: 100), CGPoint(x: 608, y: 100), CGPoint(x: 100, y: 31), CGPoint(x: 100, y: 450), CGPoint(x: 300, y: 470)])
     func headerAndMarginsHitNothing(_ point: CGPoint) {
         #expect(ShelfLayout(fullestPage: 24).index(at: point) == nil)

@@ -99,6 +99,19 @@ private func noSpaceSwitch(_ r: Run, since m: Int, spaces: [String: Int], wait: 
     r.check("outside: no Space switch on any display", Spaces.current() == spaces, "before \(spaces) after \(Spaces.current())")
 }
 
+/// E1 and E2: Esc on the other desktop leaves the user there. TextEdit has no window on it, so Hotbar steps aside
+/// (hand_back reason hide) instead of activating TextEdit, which would switch Spaces back to TextEdit's desktop.
+private func escStaysOnDesktop(_ r: Run, spaces: [String: Int]) throws {
+    let m = r.mark()
+    try r.close()
+    try pause(0.6)
+    let back = r.events(since: m).last { $0.event == "hand_back" }
+    r.check("app log: Hotbar steps aside instead of activating an app with no window here", back.map { $0.reason == "hide" } ?? true,
+            back?.summary ?? "no hand_back: Hotbar wasn't active")
+    r.check("outside: Esc leaves the Spaces as they were", Spaces.current() == spaces,
+            "before \(spaces) after \(Spaces.current()), frontmost \(World.frontmost()?.bundle ?? "?")")
+}
+
 /// C cases: a non-Dock reopen anchors like the shortcut (same frame) and never at the pointer.
 private func anchoredLikeShortcut(_ r: Run, _ e: StateEvent?) throws {
     let pointer = Input.pointer()
@@ -109,6 +122,151 @@ private func anchoredLikeShortcut(_ r: Run, _ e: StateEvent?) throws {
     let s = try r.expectShow("hotkey", since: m)
     r.sameFrame("anchored like the shortcut: same frame as a shortcut open at the same pointer", e, s)
     try r.close()
+}
+
+/// A10 and F2: after a close of a shelf Hotbar was active for, Hotbar names TextEdit as the app it hands focus back to,
+/// TextEdit takes the menu bar and keyboard focus, and Finder never comes forward.
+private func expectHandBack(_ r: Run, _ when: String, since m: Int) throws {
+    let back = try r.next("hand_back", since: m)
+    r.check("app log: \(when): hand_back to TextEdit", back.map { $0.app == textEdit }, back?.summary ?? "no hand_back within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    try r.expectFront(textEdit, "\(when): TextEdit in front")
+    r.check("outside: \(when): keyboard focus in TextEdit", r.dry ? nil : World.focusedPID() == r.textPID, "\(World.focused())")
+    r.check("app log: \(when): Finder never comes forward", try r.none("app_activated", since: m, for: 0.6) { $0.frontmost == finder },
+            r.events(since: m).filter { $0.event == "app_activated" }.map(\.summary).joined(separator: " | "))
+}
+
+private let finder = "com.apple.finder"
+
+private func noPages(_ r: Run) -> String? {
+    if r.isStandIn { return "the stand-in has one page" }
+    let pages = r.pages
+    guard pages.count == Fixture.defaultPages, pages.allSatisfy({ !$0.items.isEmpty }) else {
+        return "the Pages cases need the \(Fixture.defaultPages)-page fixture with apps on every page; this run's library has \(pages.map { "\($0.id): \($0.items.count) apps" })"
+    }
+    return nil
+}
+
+private func name(_ app: Fixture.App) -> String { URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent }
+
+private func pageShown(_ r: Run, _ e: StateEvent?, _ page: Fixture.Page, _ how: String) {
+    r.check("app log: \(how) opens on \(page.title)", r.dry ? nil : e?.page == page.id, e?.summary ?? "no show")
+}
+
+/// One page line to page with reason, then no second page change and no close while the flip settles.
+@discardableResult
+private func expectFlip(_ r: Run, to page: Fixture.Page, reason: String, since m: Int) throws -> StateEvent? {
+    let e = try r.next("page", since: m, timeout: 2)
+    r.check("app log: page \(page.id), reason \(reason)", e.map { $0.page == page.id && $0.reason == reason },
+            e?.summary ?? "no page line within 2 s; saw \(r.events(since: m).map(\.summary))")
+    try pause(0.8)
+    let flips = r.events(since: m).filter { $0.event == "page" }
+    r.check("app log: exactly one page change", r.dry ? nil : flips.count == 1, flips.map(\.summary).joined(separator: " | "))
+    r.check("outside: the shelf stays open on \(page.title)", r.dry ? nil : r.shelfWindow(e) != nil && !r.events(since: m).contains { $0.event == "hide" },
+            "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+    r.observe("on \(page.title)")
+    return e
+}
+
+private func expectNoFlip(_ r: Run, _ what: String, since m: Int) throws {
+    r.check("app log: \(what) changes no page", try r.none("page", since: m, for: 1.0),
+            r.events(since: m).filter { $0.event == "page" || $0.event == "hide" }.map(\.summary).joined(separator: " | "))
+}
+
+/// A swipe over the grid, 24 steps by default. Returns the state-log mark taken before it.
+private func swipe(_ r: Run, _ e: StateEvent?, _ dy: Int32, dx: Int32 = 0, steps: Int = 24, interval: Double = 0.016) throws -> Int {
+    let m = r.mark()
+    try r.swipe(e, dy: dy, dx: dx, steps: steps, interval: interval)
+    return m
+}
+
+/// Wheel notches over the grid. Returns the state-log mark taken before them.
+private func notch(_ r: Run, _ e: StateEvent?, _ n: Int) throws -> Int {
+    let m = r.mark()
+    try r.wheel(e, n)
+    return m
+}
+
+/// Holds cell 0 down, drags off the shelf and lets go: the press names the page that takes clicks, and nothing launches.
+private func expectCellZero(_ r: Run, _ page: Fixture.Page, _ e: StateEvent?) throws {
+    let app = page.items[0]
+    let m = r.mark()
+    try r.pressAndDragOff(0, e)
+    let press = try r.next("press", since: m)
+    r.check("app log: a press on cell 0 hits \(page.title)'s \(name(app))", r.dry ? nil : press?.app == app.bundleID,
+            press?.summary ?? "no press within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    let quiet = try r.none("launch", since: m, for: 0.4)
+    r.check("app log: letting go off the shelf launches nothing and keeps it open", quiet.map { $0 && !r.events(since: m).contains { $0.event == "hide" } },
+            r.events(since: m).filter { $0.event == "launch" || $0.event == "hide" }.map(\.summary).joined(separator: " | "))
+}
+
+/// Opens the page menu with a click on the title and checks it from both sides.
+private func openPageMenu(_ r: Run, _ e: StateEvent?) throws {
+    guard let e else {
+        if r.dry { r.record("would-click-title", [:]); return }
+        throw DriveError.setup("no shelf frame to find the title in")
+    }
+    let m = r.mark()
+    try r.click(r.shelfPoint(e, x: 60, down: 28), on: .shelf)
+    let opened = try r.next("menu_opened", since: m)
+    r.check("app log: menu_opened", opened != nil, opened?.summary ?? "no menu_opened within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    var menu: Win?
+    let shown = r.dry ? nil : try waitUntil(1) {
+        menu = r.pageMenuWindow()
+        return menu != nil
+    }
+    r.check("outside: Hotbar's menu window on screen", shown, menu.map { "window \($0.id) layer \($0.layer) at \(rect($0.bounds))" } ?? "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+    if let menu {
+        r.note("page menu at \(rect(menu.bounds)); the contract puts its top-left 13 pt in from the shelf's left (\(e.cg.minX + 13)) and 48 pt below its top (\(e.cg.minY + 48)).")
+    }
+    r.observe("page menu")
+}
+
+private func checkPageMenu(_ r: Run, _ pages: [Fixture.Page], current: Int) -> [PageMenuItem] {
+    let items = r.dry ? [] : r.pageMenuItems()
+    r.check("AX: the menu lists the pages in order", items.map(\.title) == pages.map(\.title), "\(items.map(\.title))")
+    r.check("AX: \u{2713} on \(pages[current].title) only", items.count == pages.count && items.indices.allSatisfy { (items[$0].mark == "\u{2713}") == ($0 == current) },
+            items.map { "\($0.title): \($0.mark.debugDescription)" }.joined(separator: ", "))
+    r.check("AX: key equivalents \u{2325}\u{2318}1 to \u{2325}\u{2318}\(pages.count)", items.count == pages.count && items.indices.allSatisfy { items[$0].key == "\($0 + 1)" && items[$0].modifiers == 2 },
+            items.map { "\($0.title): \($0.key.debugDescription) modifiers \($0.modifiers)" }.joined(separator: ", "))
+    return items
+}
+
+private func expectMenuClosed(_ r: Run, since m: Int) throws {
+    let closed = try r.next("menu_closed", since: m)
+    r.check("app log: menu_closed", closed != nil, closed?.summary ?? "no menu_closed within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+    r.check("outside: the menu window is gone", r.dry ? nil : try waitUntil(1) { r.pageMenuWindow() == nil }, "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+}
+
+/// H4: captures the shelf and reads the dot column: the current dot's capsule is bright 7 pt above and below its centre,
+/// and 7 pt above every other dot is background. Geometry from the contract, in shelf points from the top.
+private func checkDots(_ r: Run, _ e: StateEvent?, current: Int, of n: Int, label: String) {
+    let what = "pixels: the capsule marks page \(current + 1) of \(n)"
+    guard let e, !r.dry else { return r.check(what, nil, "no shelf frame") }
+    let file = URL(fileURLWithPath: r.s.out).appending(path: "screens/H4_dots_\(label).png")
+    guard let pixels = Shots.capture(e.cg, to: file) else { return r.check(what, false, "screencapture of \(rect(e.cg)) failed") }
+    r.record("screenshot", ["label": "dots \(label)", "files": [file.path]])
+    let rows = ((e.frame[3] - 104) / 96).rounded()
+    var y = 73 + rows * 48 - Double(20 + 12 * (n - 1)) / 2
+    let x = e.cg.minX + e.frame[2] - 24
+    var bright: [Double] = [], dark: [Double] = [], parts: [String] = []
+    for i in 0..<n {
+        let size = i == current ? 20.0 : 6.0
+        let centre = e.cg.minY + y + size / 2
+        y += size + 6
+        let above = pixels.luma(at: CGPoint(x: x, y: centre - 7))
+        if i == current {
+            let below = pixels.luma(at: CGPoint(x: x, y: centre + 7))
+            bright += [above, below]
+            parts.append("dot \(i + 1) (current) \(Int(above)) above, \(Int(below)) below")
+        } else {
+            dark.append(above)
+            parts.append("dot \(i + 1) \(Int(above)) above")
+        }
+    }
+    let floor = bright.min() ?? 0
+    let backing = NSScreen.screens.first { $0.frame.contains(CGPoint(x: e.frame[0] + 1, y: e.frame[1] + 1)) }?.backingScaleFactor ?? 0
+    r.check(what, floor >= 140 && dark.allSatisfy { $0 <= floor - 60 },
+            "luma \(parts.joined(separator: "; ")); bright needs >= 140 and background 60 below it; \(pixels.scale) px per pt (display backing \(backing)); \(file.lastPathComponent)")
 }
 
 private func sideDock(_ id: String, _ edge: DockEdge) -> Case {
@@ -211,7 +369,7 @@ let cases: [Case] = [
     },
     Case("A9", "launch", "An icon darkens on mouse-down and launches on mouse-up, also when its app is already running", blocked: standInOrNoCalculator) { r in
         let icon = r.calculatorIndex ?? 0
-        try r.launching(calculator) {
+        try r.launching([calculator]) {
             let m = r.mark()
             try r.shortcut()
             let e = try r.expectShow("hotkey", since: m)
@@ -254,6 +412,35 @@ let cases: [Case] = [
             try r.expectFront(calculator, "from a Dock-opened shelf, the running Calculator comes to the front", timeout: 3)
             try pause(1.0)
             r.expectFrontNow(calculator, "Calculator stays in front")
+        }
+    },
+    Case("A10", "dock-click", "Closing a Dock-opened shelf hands focus back to the app in front before it, not Finder", env: Env(clickRevealsDesktop: false), blocked: { r in
+        r.isStandIn ? "the stand-in logs no hand_back" : nil
+    }) { r in
+        for round in 1...3 {
+            try r.click(try r.freeDesktopPoint(), on: .desktop)
+            try r.expectFront(finder, "round \(round): Finder in front after a desktop click")
+            try r.clickTextEdit(avoiding: nil)
+            try r.expectFront(textEdit, "round \(round): TextEdit in front after a click in its window")
+            let m = r.mark()
+            _ = try r.clickDock()
+            try r.expectShow("dock", since: m)
+            try r.expectFront(r.s.bundleID, "round \(round): the Dock click makes Hotbar active")
+            try pause(0.3)
+            let m2 = r.mark()
+            try r.esc()
+            try r.expectHide("esc", since: m2)
+            try expectHandBack(r, "round \(round), Esc", since: m2)
+            let m3 = r.mark()
+            _ = try r.clickDock()
+            try r.expectShow("dock", since: m3)
+            try pause(0.5)
+            let m4 = r.mark()
+            _ = try r.clickDock()
+            try r.expectHide("outside_click", since: m4)
+            let swallowed = try r.next("trigger", since: m4) { $0.reason == "swallowed" }
+            r.check("app log: round \(round): the Dock's reopen is swallowed", swallowed != nil, swallowed?.summary ?? "no swallowed trigger; saw \(r.events(since: m4).map(\.summary))")
+            try expectHandBack(r, "round \(round), Dock click", since: m4)
         }
     },
     Case("B1", "dock-click", "Reopen swallow: a Dock click while open closes and stays closed") { r in
@@ -407,7 +594,7 @@ let cases: [Case] = [
             try r.shortcut()
             let e = try r.expectShow("hotkey", since: m)
                 try noSpaceSwitch(r, since: m, spaces: spaces)
-            try r.close()
+            try escStaysOnDesktop(r, spaces: spaces)
         } catch {
             try? r.switchBack(sw)
             throw error
@@ -422,9 +609,7 @@ let cases: [Case] = [
             _ = try r.clickDock()
             let e = try r.expectShow("dock", since: m)
                 try noSpaceSwitch(r, since: m, spaces: spaces, wait: 1.0)
-            try r.close()
-            try pause(0.6)
-            r.note("After Esc on the other desktop: Spaces \(Spaces.current() == spaces ? "unchanged" : "changed to \(Spaces.current())"), frontmost \(World.frontmost()?.bundle ?? "?").")
+            try escStaysOnDesktop(r, spaces: spaces)
         } catch {
             try? r.switchBack(sw)
             throw error
@@ -455,11 +640,11 @@ let cases: [Case] = [
         let m2 = r.mark()
         try r.esc()
         try r.expectHide("esc", since: m2)
-        try r.expectFront(textEdit, "closing hands focus back to the staged app")
+        try expectHandBack(r, "after Esc on the stage", since: m2)
     },
     Case("F3", "stage-manager", "Stage Manager: launch from the shelf", env: Env(stageManager: true), blocked: noCalculator) { r in
         try r.requireStageManager()
-        try r.launching(calculator) {
+        try r.launching([calculator]) {
             let bounds = r.textEditBounds()
             let m = r.mark()
             try r.shortcut()
@@ -564,5 +749,145 @@ let cases: [Case] = [
         let m4 = r.mark()
         try r.esc()
         try r.expectHide("esc", since: m4)
+    },
+    Case("H2", "pages", "A trackpad swipe flips exactly one page; a short, sideways or end-of-strip swipe flips none", blocked: noPages) { r in
+        let pages = r.pages
+        try r.launching(pages.map { $0.items[0].bundleID }) {
+            let m = r.mark()
+            try r.shortcut()
+            let e = try r.expectShow("hotkey", since: m)
+            pageShown(r, e, pages[0], "\u{2303}\u{2325}\u{2318}H")
+            try pause(0.3)
+            let pitch = Int32((e?.frame[3] ?? 488) - 56)
+            let long = pitch * 3 / 2 / 24 + 1
+            let up = pitch * 9 / 20 / 12 + 1
+            try expectNoFlip(r, "a short slow swipe (12 steps of 3 pt, 60 ms apart)", since: swipe(r, e, -3, steps: 12, interval: 0.06))
+            try expectNoFlip(r, "a swipe toward earlier pages on page 1", since: swipe(r, e, long))
+            try expectNoFlip(r, "a mostly sideways swipe (12 steps of \(4 * up) pt across, \(up) pt up)", since: swipe(r, e, -up, dx: -4 * up, steps: 12))
+            try expectFlip(r, to: pages[1], reason: "trackpad", since: swipe(r, e, -long))
+            try expectCellZero(r, pages[1], e)
+            try expectFlip(r, to: pages[2], reason: "trackpad", since: swipe(r, e, -long))
+            try expectCellZero(r, pages[2], e)
+            try expectNoFlip(r, "a swipe toward later pages on the last page", since: swipe(r, e, -long))
+            try expectCellZero(r, pages[2], e)
+            try expectFlip(r, to: pages[1], reason: "trackpad", since: swipe(r, e, long))
+            try expectFlip(r, to: pages[0], reason: "trackpad", since: swipe(r, e, long))
+            try expectCellZero(r, pages[0], e)
+            let m2 = r.mark()
+            try r.esc()
+            try r.expectHide("esc", since: m2)
+        }
+    },
+    Case("H3", "pages", "A wheel notch flips one page; notches past either end flip none", blocked: noPages) { r in
+        let pages = r.pages
+        try r.launching(pages.map { $0.items[0].bundleID }) {
+            let m = r.mark()
+            try r.shortcut()
+            let e = try r.expectShow("hotkey", since: m)
+            pageShown(r, e, pages[0], "\u{2303}\u{2325}\u{2318}H")
+            try pause(0.3)
+            try expectFlip(r, to: pages[1], reason: "wheel", since: notch(r, e, -1))
+            try expectCellZero(r, pages[1], e)
+            try expectFlip(r, to: pages[2], reason: "wheel", since: notch(r, e, -1))
+            try expectNoFlip(r, "two notches past the last page", since: notch(r, e, -2))
+            try expectCellZero(r, pages[2], e)
+            try expectFlip(r, to: pages[1], reason: "wheel", since: notch(r, e, 1))
+            try expectFlip(r, to: pages[0], reason: "wheel", since: notch(r, e, 1))
+            try expectNoFlip(r, "a notch before page 1", since: notch(r, e, 1))
+            try expectCellZero(r, pages[0], e)
+            let m2 = r.mark()
+            try r.esc()
+            try r.expectHide("esc", since: m2)
+        }
+    },
+    Case("H4", "pages", "The dots mark the current page after a page shortcut and after a flip", blocked: { r in
+        noPages(r) ?? (Shots.allowed ? nil : "screen capture is not granted to this process, and H4 reads the dots from pixels")
+    }) { r in
+        let pages = r.pages
+        var e: StateEvent?
+        for (i, page) in pages.enumerated() {
+            if i > 0 {
+                let m = r.mark()
+                try r.pageShortcut(i)
+                try r.expectHide("same_trigger", since: m)
+            }
+            let m = r.mark()
+            try r.pageShortcut(i + 1)
+            e = try r.expectShow("page_shortcut", since: m)
+            pageShown(r, e, page, "\u{2325}\u{2318}\(i + 1)")
+            try pause(0.5)
+            checkDots(r, e, current: i, of: pages.count, label: "page-\(i + 1)")
+        }
+        try expectFlip(r, to: pages[pages.count - 2], reason: "wheel", since: notch(r, e, 1))
+        checkDots(r, e, current: pages.count - 2, of: pages.count, label: "after-flip")
+        let m2 = r.mark()
+        try r.esc()
+        try r.expectHide("esc", since: m2)
+    },
+    Case("H5", "pages", "The title's menu lists the pages and jumps to one; Esc closes the menu, then the shelf", blocked: noPages) { r in
+        let pages = r.pages
+        let m = r.mark()
+        try r.shortcut()
+        let e = try r.expectShow("hotkey", since: m)
+        pageShown(r, e, pages[0], "\u{2303}\u{2325}\u{2318}H")
+        try pause(0.3)
+        try openPageMenu(r, e)
+        let items = checkPageMenu(r, pages, current: 0)
+        let target = pages[2]
+        let m2 = r.mark()
+        if let frame = items.first(where: { $0.title == target.title })?.frame {
+            try r.click(CGPoint(x: frame.midX, y: frame.midY), on: .pageMenu)
+        } else if !r.dry {
+            throw DriveError.setup("the page menu has no item \(target.title) with a frame to click; items \(items.map(\.title))")
+        }
+        try expectFlip(r, to: target, reason: "menu", since: m2)
+        try expectMenuClosed(r, since: m2)
+        try openPageMenu(r, e)
+        _ = checkPageMenu(r, pages, current: 2)
+        let m3 = r.mark()
+        try r.escMenu()
+        try expectMenuClosed(r, since: m3)
+        r.check("app log: Esc closed only the menu", try r.none("hide", since: m3, for: 0.6), r.events(since: m3).map(\.summary).joined(separator: " | "))
+        r.check("outside: the shelf is still on screen", r.dry ? nil : r.shelfWindow(e) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+        let m4 = r.mark()
+        try r.esc()
+        try r.expectHide("esc", since: m4)
+    },
+    Case("H6", "pages", "Page shortcuts open on their page without taking focus, switch while open and close on their own page", blocked: noPages) { r in
+        let pages = r.pages
+        let before = r.text()
+        let m = r.mark()
+        try r.pageShortcut(2)
+        let trigger = try r.next("trigger", since: m) { $0.trigger == "page_shortcut" }
+        r.check("app log: trigger page_shortcut on \(pages[1].id)", r.dry ? nil : trigger?.page == pages[1].id, trigger?.summary ?? "no page_shortcut trigger; saw \(r.events(since: m).map(\.summary))")
+        let e = try r.expectShow("page_shortcut", since: m)
+        pageShown(r, e, pages[1], "\u{2325}\u{2318}2")
+        try pause(0.4)
+        r.expectFrontNow(textEdit, "TextEdit keeps the menu bar")
+        r.check("app log: the app never became frontmost", try r.none("app_activated", since: m, for: 0) { $0.frontmost == r.s.bundleID })
+        let m2 = r.mark()
+        try r.pageShortcut(3)
+        try expectFlip(r, to: pages[2], reason: "shortcut", since: m2)
+        let m3 = r.mark()
+        try r.pageShortcut(3)
+        try r.expectHide("same_trigger", since: m3)
+        try pause(0.3)
+        try r.expectFront(textEdit, "TextEdit in front after the close")
+        r.check("outside: keyboard focus in TextEdit", r.dry ? nil : World.focusedPID() == r.textPID, "\(World.focused())")
+        try r.type("j")
+        try pause(0.3)
+        r.check("outside: a letter typed after the close lands in TextEdit", r.text() == before + "j", "text ends with \(String(r.text().suffix(12)).debugDescription)")
+        let m4 = r.mark()
+        try r.shortcut()
+        let s = try r.expectShow("hotkey", since: m4)
+        pageShown(r, s, pages[2], "\u{2303}\u{2325}\u{2318}H after a close on \(pages[2].title)")
+        let m5 = r.mark()
+        try r.esc()
+        try r.expectHide("esc", since: m5)
+        let m6 = r.mark()
+        try r.pageShortcut(1)
+        let one = try r.expectShow("page_shortcut", since: m6)
+        pageShown(r, one, pages[0], "\u{2325}\u{2318}1")
+        try r.close()
     },
 ]

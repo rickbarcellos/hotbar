@@ -16,11 +16,11 @@ With Stage Manager on, opening the shelf leaves the current stage and its app's 
 
 Preconditions:
 
-- The runner turns Stage Manager on with its Control Center toggle, as a user does: an AX press on the Control Center menu bar item, then on the **Stage Manager** toggle, only if it isn't already in the wanted state. The first time on a Mac, macOS shows a Stage Manager onboarding window and leaves Stage Manager off until it is confirmed, so the runner presses the onboarding window's default button (or its Turn On, Continue or Get Started button) and records the label it pressed. WindowManager's `GloballyEnabled` preference is the readout. The next case's baseline, or cleanup, turns Stage Manager off the same way. The `stage-manager` step in `steps.jsonl` records the toggle's values and the onboarding. A case stops with a setup error if Stage Manager is still off after the baseline.
-- F3 runs on the fixture page that `launch` writes and reports blocked without Calculator.
+- The runner turns Stage Manager on with its Control Center toggle, as a user does: an AX press on the Control Center menu bar item, then on the **Stage Manager** toggle, only if it isn't already in the wanted state. The first time on a Mac, macOS shows a Stage Manager onboarding window and leaves Stage Manager off until it is confirmed, so the runner presses the onboarding window's default button (or its Turn On, Continue or Get Started button) and records the label it pressed. WindowManager's `GloballyEnabled` preference is the readout. The next case's baseline, or cleanup, puts Stage Manager back the same way, to how it was when `launch` ran. The `stage-manager` step in `steps.jsonl` records the toggle's values and the onboarding. A case stops with a setup error if Stage Manager is still off after the baseline.
+- F3 opens with the shortcut on page 1 of the fixture library that `launch` writes (the baseline page reset puts it there) and reports blocked without Calculator.
 
 - **Shortcut.** Run `run F1`. TextEdit stays in front, its window frame from CGWindowList is unchanged, and no Space changes.
-- **Dock.** Run `run F2`. TextEdit's frame is unchanged while the shelf is open. Esc logs `hide` with `esc`, and TextEdit is back in front.
+- **Dock.** Run `run F2`. TextEdit's frame is unchanged while the shelf is open. Esc logs `hide` with `esc` and `hand_back` with `app` `com.apple.TextEdit`. TextEdit is back in front with AX keyboard focus, and no `app_activated` names Finder for 0.6 s (the same checks as A10).
 - **Launch.** Run `run F3`. It expects `hide` with `launch` and Calculator in front. The case notes TextEdit's and Calculator's window frames, and the runner terminates the Calculator it caused.
 
 ## Gotchas

@@ -11,7 +11,9 @@ final class ShelfController {
     var placement = Placement.dock(.centre)
 
     private let view: ShelfView
-    private let page: Page
+    private let pages: [Page]
+    /// The committed page, an index into `pages`: the next toggle opens on it.
+    private var lastPage = 0
     private var iconScale: CGFloat = 0
     private let signposter = OSSignposter(subsystem: "app.hotbar.Hotbar", category: "open")
     private let stateLog: StateLog?
@@ -22,16 +24,18 @@ final class ShelfController {
     private var finishShowPending = false
     private var commitObserver: CFRunLoopObserver?
     private var screenObserver: (any NSObjectProtocol)?
+    private var activationObserver: (any NSObjectProtocol)?
     private var anchors: [NSWindow] = []
+    /// The last app other than Hotbar to become active: where closing a Dock-opened shelf hands focus back.
+    private var previousApp: NSRunningApplication?
 
-    /// Shows the library's first page. Pages and flips arrive in M3.
+    /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another.
     init(library: Library) {
-        page = library.pages[0]
-        view = ShelfView(page: page, layout: ShelfLayout(fullestPage: library.pages.map(\.items.count).max() ?? 0))
+        pages = library.pages
+        view = ShelfView(pages: pages, shortcuts: library.pageShortcuts, layout: ShelfLayout(fullestPage: pages.map(\.items.count).max() ?? 0))
         panel = ShelfPanel(contentView: view)
         stateLog = StateLog.open(panel: panel)
-        view.onEscape = { [weak self] in self?.dismiss(.esc) }
-        view.onPointer = { [weak self] in self?.pointer($0) }
+        view.onEvent = { [weak self] in self?.viewEvent($0) }
         prepareIcons()
         installCommitObserver()
         screenObserver = NotificationCenter.default.addObserver(
@@ -39,6 +43,7 @@ final class ShelfController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChanged() }
         }
+        trackPreviousApp()
         warm()
         placeAnchors()
     }
@@ -52,35 +57,47 @@ final class ShelfController {
         trigger(inDockBand ? .dock : .reopenOther)
     }
 
-    func trigger(_ trigger: Trigger) {
-        let outcome = state.trigger(trigger, page: page.id, at: ProcessInfo.processInfo.systemUptime)
-        stateLog?.record(.trigger, trigger: trigger, reason: outcome == .swallow ? "swallowed" : nil)
+    /// The toggles open on the last committed page; a page shortcut names its page.
+    func trigger(_ trigger: Trigger, page: Int? = nil) {
+        let page = page ?? lastPage
+        let outcome = state.trigger(trigger, page: pages[page].id, at: ProcessInfo.processInfo.systemUptime)
+        stateLog?.record(.trigger, trigger: trigger, reason: outcome == .swallow ? "swallowed" : nil, page: pages[page].id)
         switch outcome {
-        case .show: show(trigger)
+        case .show: show(trigger, page: page)
         case .hide: hide(.sameTrigger)
-        case .swallow: hideAppIfNoOtherWindows()
+        case .swallow: handBack()
+        case .switchPage: switchPage(to: page)
         }
     }
 
     func dismiss(_ dismissal: Dismissal) {
         guard state.dismiss(dismissal) else { return }
-        hide(dismissal.reason)
+        hide(dismissal)
     }
 
     // MARK: Show and hide
 
     /// The frame-critical half: placement, the page strip, order in. `finishShow` runs after Core Animation's commit.
-    private func show(_ trigger: Trigger) {
+    private func show(_ trigger: Trigger, page: Int) {
         let interval = signposter.beginInterval("show", id: signposter.makeSignpostID())
         place(savingDockAnchor: trigger == .dock)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        view.setPage(0)
+        view.open(on: page)
         CATransaction.commit()
         panel.orderFrontRegardless()
         finishShowPending = true
+        lastPage = page
         signposter.endInterval("show", interval)
-        stateLog?.record(.show, trigger: trigger)
+        stateLog?.record(.show, trigger: trigger, page: pages[page].id)
+    }
+
+    /// A page shortcut for another page while the shelf is open. Keys never animate.
+    private func switchPage(to page: Int) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        view.switchPage(to: page, .shortcut)
+        CATransaction.commit()
     }
 
     /// makeKey and the outside-click monitor are WindowServer round trips the first frame doesn't need.
@@ -88,6 +105,7 @@ final class ShelfController {
         guard state.isShown else { return }
         let interval = signposter.beginInterval("finishShow", id: signposter.makeSignpostID())
         panel.makeKey()
+        view.syncMenu()
         if outsideClickMonitor == nil {
             outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
                 [weak self] event in self?.outsideClick(event)
@@ -96,7 +114,9 @@ final class ShelfController {
         signposter.endInterval("finishShow", interval)
     }
 
-    private func hide(_ reason: HideReason) {
+    /// A launch lets the launched app take focus. An outside click away from the Dock already gave the clicked app
+    /// focus, so Hotbar only steps aside. Everything else hands focus back.
+    private func hide(_ dismissal: Dismissal) {
         finishShowPending = false
         if let monitor = outsideClickMonitor {
             NSEvent.removeMonitor(monitor)
@@ -104,16 +124,21 @@ final class ShelfController {
         }
         panel.orderOut(nil)
         view.reset()
-        stateLog?.record(.hide, reason: reason.rawValue)
-        if reason != .launch { hideAppIfNoOtherWindows() }
+        stateLog?.record(.hide, reason: dismissal.reason.rawValue, page: pages[lastPage].id)
+        switch dismissal {
+        case .launch: break
+        case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
+        case .esc, .sameTrigger, .outsideClick(inDockBand: true, _): handBack()
+        }
     }
 
     private func outsideClick(_ event: NSEvent) {
         let pointer = NSEvent.mouseLocation
         let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
-        guard state.dismiss(.outsideClick(inDockBand: inDockBand, at: event.timestamp)) else { return }
+        let dismissal = Dismissal.outsideClick(inDockBand: inDockBand, at: event.timestamp)
+        guard state.dismiss(dismissal) else { return }
         if inDockBand { watchMouseUp() }
-        hide(.outsideClick)
+        hide(dismissal)
     }
 
     /// The Dock sends its reopen after the click's mouse-up, so the swallow window runs from there.
@@ -127,11 +152,47 @@ final class ShelfController {
         }
     }
 
-    /// A Dock click activated Hotbar; closing hands focus back unless another Hotbar window is open. After a launch the
-    /// launched app takes focus instead, so this runs only if the launch fails.
-    private func hideAppIfNoOtherWindows() {
-        let otherWindowOpen = NSApp.windows.contains { $0 !== panel && !anchors.contains($0) && $0.isVisible }
-        if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
+    /// A Dock click activated Hotbar, so closing hands focus back to the app that was in front before, unless another
+    /// Hotbar window is open. With no such app, one that quit or refuses, or one with no window on this Space (activating
+    /// it would switch Spaces), Hotbar hides and macOS picks. After a launch the launched app takes focus instead, so this
+    /// runs only if the launch fails.
+    private func handBack() {
+        guard NSApp.isActive, !otherWindowOpen else { return }
+        if let app = previousApp, !app.isTerminated, Self.hasWindowOnScreen(app) {
+            NSApp.yieldActivation(to: app)
+            if app.activate(from: .current, options: []) {
+                stateLog?.record(.handBack, app: app.bundleIdentifier)
+                return
+            }
+        }
+        NSApp.hide(nil)
+        stateLog?.record(.handBack, reason: "hide")
+    }
+
+    /// Only on close, never on the open path: one window-list read, with no window names, so no permission.
+    private static func hasWindowOnScreen(_ app: NSRunningApplication) -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains {
+            ($0[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0
+        }
+    }
+
+    private var otherWindowOpen: Bool {
+        NSApp.windows.contains { $0 !== panel && !anchors.contains($0) && $0.isVisible }
+    }
+
+    /// Seeds from the app in front at launch and follows every activation of another app. Nothing on the open path.
+    private func trackPreviousApp() {
+        let own = ProcessInfo.processInfo.processIdentifier
+        if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != own { previousApp = front }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier != own
+            else { return }
+            MainActor.assumeIsolated { self?.previousApp = app }
+        }
     }
 
     // MARK: Placement
@@ -162,12 +223,23 @@ final class ShelfController {
 
     // MARK: Icons and launching
 
-    private func pointer(_ event: ShelfView.PointerEvent) {
+    private func viewEvent(_ event: ShelfView.Event) {
         switch event {
-        case let .press(index): stateLog?.record(.press, app: page.items[index].bundleID)
-        case let .label(index): stateLog?.record(.label, app: page.items[index].bundleID)
-        case let .launch(index): launch(page.items[index])
+        case .escape: dismiss(.esc)
+        case let .press(app): stateLog?.record(.press, app: app.bundleID)
+        case let .label(app): stateLog?.record(.label, app: app.bundleID)
+        case let .launch(app): launch(app)
+        case let .page(page, change): committed(page, change)
+        case .menuOpened: stateLog?.record(.menuOpened)
+        case .menuClosed: stateLog?.record(.menuClosed)
         }
+    }
+
+    /// A flip, the page menu or a page shortcut committed another page.
+    private func committed(_ page: Int, _ change: PageChange) {
+        _ = state.select(pages[page].id)
+        lastPage = page
+        stateLog?.record(.page, reason: change.rawValue, page: pages[page].id)
     }
 
     /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
@@ -180,24 +252,28 @@ final class ShelfController {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: configuration) { [weak self] _, error in
             guard let error else { return }
             Self.log.error("Opening \(app.path) failed: \(error.localizedDescription)")
-            Task { @MainActor in self?.hideAppIfNoOtherWindows() }
+            Task { @MainActor in self?.handBack() }
         }
         signposter.endInterval("launch", interval)
         stateLog?.record(.launch, app: app.bundleID)
         dismiss(.launch)
     }
 
-    /// Rasterizes the page's icons off the main actor at the sharpest screen's scale. Until they land, and if a shortcut
-    /// opens the shelf first, the tiles show placeholders that the icons replace in place.
+    /// Rasterizes every page's icons off the main actor at the sharpest screen's scale, each app once however many pages
+    /// hold it. Until they land, and if a shortcut opens the shelf first, the tiles show placeholders that the icons
+    /// replace in place.
     private func prepareIcons() {
         let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
         guard scale != iconScale else { return }
         iconScale = scale
-        let apps = page.items
+        var seen: Set<String> = []
+        let apps = pages.flatMap(\.items).filter { seen.insert($0.path).inserted }
         Task { [weak self] in
             let icons = await ShelfIcon.render(apps, scale: scale)
             guard let self, scale == iconScale else { return }
-            view.setIcons(icons, scale: scale)
+            var rendered: [String: ShelfIcon] = [:]
+            for (app, icon) in zip(apps, icons) { rendered[app.path] = icon }
+            view.setIcons(rendered, scale: scale)
         }
     }
 

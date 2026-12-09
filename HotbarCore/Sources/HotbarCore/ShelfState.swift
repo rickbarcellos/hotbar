@@ -4,8 +4,10 @@ public enum Trigger: String, Hashable, Sendable {
     case hotkey
     case dock
     case reopenOther = "reopen_other"
+    /// A page's own shortcut: it opens the shelf on that page, switches to it, or closes the shelf already on it.
+    case pageShortcut = "page_shortcut"
 
-    var isReopen: Bool { self != .hotkey }
+    var isReopen: Bool { self == .dock || self == .reopenOther }
 }
 
 public enum HideReason: String, Hashable, Sendable {
@@ -49,6 +51,8 @@ public enum TriggerOutcome: Hashable, Sendable {
     case hide
     /// A Dock reopen that only finishes the click that just closed the shelf.
     case swallow
+    /// A page shortcut for another page while the shelf is shown: it stays open on that page.
+    case switchPage
 }
 
 public enum ShelfState: Hashable, Sendable {
@@ -62,9 +66,14 @@ public enum ShelfState: Hashable, Sendable {
     }
 
     /// A trigger toggles the shelf, except a reopen within `reopenSwallowWindow` of an outside click
-    /// in the Dock band: that reopen is the same Dock click, so the shelf stays closed.
+    /// in the Dock band: that reopen is the same Dock click, so the shelf stays closed. A page shortcut for another
+    /// page while the shelf is shown switches to that page instead of closing it.
     public mutating func trigger(_ trigger: Trigger, page: PageID, at now: TimeInterval) -> TriggerOutcome {
         switch self {
+        case var .shown(shown) where trigger == .pageShortcut && shown.page != page:
+            shown.page = page
+            self = .shown(shown)
+            return .switchPage
         case .shown:
             self = .hidden(lastDismissal: .sameTrigger)
             return .hide
@@ -75,6 +84,14 @@ public enum ShelfState: Hashable, Sendable {
             self = .shown(Shown(page: page, trigger: trigger))
             return .show
         }
+    }
+
+    /// A flip or the page menu chose another page. Returns false when the shelf is hidden or already on it.
+    public mutating func select(_ page: PageID) -> Bool {
+        guard case var .shown(shown) = self, shown.page != page else { return false }
+        shown.page = page
+        self = .shown(shown)
+        return true
     }
 
     /// Returns false when the shelf was already hidden.

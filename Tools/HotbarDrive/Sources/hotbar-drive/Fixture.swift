@@ -1,15 +1,24 @@
 import Foundation
 
-/// The page the real app opens with in a run (`HOTBAR_LIBRARY`): apps that ship with macOS in a fixed order, Calculator
-/// in the second row's second cell, so launch cases click a known cell. Apps this Mac lacks are left out.
+/// The library the real app opens with in a run (`HOTBAR_LIBRARY`). Page 1 holds apps that ship with macOS in a fixed
+/// order, Calculator in the second row's second cell, so launch cases click a known cell. Pages 2 and 3 hold other
+/// system apps, so a press on cell 0 names its page. Apps this Mac lacks are left out.
 enum Fixture {
     struct App: Codable, Equatable {
         let bundleID: String
         let path: String
     }
 
+    struct Page: Decodable, Equatable {
+        let id: String
+        let title: String
+        let items: [App]
+    }
+
     static let calculator = "/System/Applications/Calculator.app"
     static let calculatorCell = 7
+    static let defaultPages = 3
+    private static let capacity = 24
 
     private static let candidates = [
         "/Applications/Safari.app", "/System/Applications/Notes.app", "/System/Applications/Calendar.app",
@@ -24,6 +33,25 @@ enum Fixture {
         "/System/Applications/Image Capture.app", "/System/Applications/News.app", "/System/Applications/Home.app",
     ]
 
+    /// Cell 0 of pages 2 and 3 opens a plain window if a press ever launches it.
+    private static let second = [
+        "/System/Applications/Utilities/System Information.app", "/System/Applications/Mail.app",
+        "/System/Applications/Messages.app", "/System/Applications/FaceTime.app", "/System/Applications/Music.app",
+        "/System/Applications/TV.app", "/System/Applications/Photos.app", "/System/Applications/App Store.app",
+        "/System/Applications/System Settings.app", "/System/Applications/Shortcuts.app",
+        "/System/Applications/Passwords.app", "/System/Applications/Journal.app",
+    ]
+
+    private static let third = [
+        "/System/Applications/Utilities/Audio MIDI Setup.app", "/System/Applications/Utilities/Disk Utility.app",
+        "/System/Applications/Utilities/ColorSync Utility.app", "/System/Applications/Utilities/VoiceOver Utility.app",
+        "/System/Applications/Utilities/Screenshot.app", "/System/Applications/Automator.app",
+        "/System/Applications/Mission Control.app", "/System/Applications/QuickTime Player.app",
+        "/System/Applications/Tips.app",
+    ]
+
+    private static let titles = ["Fixture", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth"]
+
     /// A full page where this Mac has the apps: Calculator at `calculatorCell` (earlier on a sparse Mac), the rest in order.
     static func apps() -> [App] {
         var apps = Array(candidates.compactMap(app).prefix(23))
@@ -31,21 +59,33 @@ enum Fixture {
         return apps
     }
 
-    static func write(to url: URL) throws {
-        let page: [String: Any] = ["id": "fixture", "title": "Fixture", "items": apps().map { ["bundleID": $0.bundleID, "path": $0.path] }]
-        let data = try JSONSerialization.data(withJSONObject: ["schema": 1, "pages": [page]], options: [.prettyPrinted, .sortedKeys])
+    /// Page 1 is `apps()`, pages 2 and 3 come from their own lists, and every later page holds 24 apps (fewer on a sparse
+    /// Mac) taken in turn from all of them, so a bench library can be as long as it needs.
+    static func pages(_ count: Int = defaultPages) -> [Page] {
+        let pool = (candidates + [calculator] + second + third).compactMap(app)
+        return (0..<max(1, count)).map { n in
+            let items: [App] = switch n {
+            case 0: apps()
+            case 1: second.compactMap(app)
+            case 2: third.compactMap(app)
+            default: (0..<min(capacity, pool.count)).map { pool[((n - 3) * capacity + $0) % pool.count] }
+            }
+            return Page(id: n == 0 ? "fixture" : "fixture-\(n + 1)", title: n < titles.count ? titles[n] : "Page \(n + 1)", items: items)
+        }
+    }
+
+    static func write(to url: URL, pages count: Int = defaultPages) throws {
+        let pages = pages(count).map { ["id": $0.id, "title": $0.title, "items": $0.items.map { ["bundleID": $0.bundleID, "path": $0.path] }] as [String: Any] }
+        let data = try JSONSerialization.data(withJSONObject: ["schema": 1, "pages": pages], options: [.prettyPrinted, .sortedKeys])
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
     }
 
-    /// The first page of a library file, as the app loaded it.
-    static func read(_ url: URL) -> [App] {
-        struct File: Decodable {
-            struct Page: Decodable { let items: [App] }
-            let pages: [Page]
-        }
+    /// Every page of a library file, in order, as the app loaded it.
+    static func read(_ url: URL) -> [Page] {
+        struct File: Decodable { let pages: [Page] }
         guard let data = FileManager.default.contents(atPath: url.path), let file = try? JSONDecoder().decode(File.self, from: data) else { return [] }
-        return file.pages.first?.items ?? []
+        return file.pages
     }
 
     private static func app(_ path: String) -> App? {

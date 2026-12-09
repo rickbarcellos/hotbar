@@ -1,11 +1,11 @@
 ---
 name: verify-hotbar
-description: Drive Hotbar, the macOS shelf app, the way a user does, on a GitHub-hosted macOS runner by default or on Rick's Mac for hardware-only cases (⌃⌥⌘H, real Dock clicks, Esc, outside clicks, pressing and launching icons, name labels, full screen, Spaces, Stage Manager, two displays) and prove focus, placement and Space behaviour from the app's HOTBAR_STATE_LOG plus outside observation. Use it to verify shelf open, close and focus behaviour or to rerun the S2 checklist instead of clicking through it by hand.
+description: Drive Hotbar, the macOS shelf app, the way a user does, on a GitHub-hosted macOS runner by default or on Rick's Mac for hardware-only cases (⌃⌥⌘H, real Dock clicks, Esc, outside clicks, pressing and launching icons, name labels, page flips, page dots, the page menu and page shortcuts, full screen, Spaces, Stage Manager, two displays) and prove focus, placement and Space behaviour from the app's HOTBAR_STATE_LOG plus outside observation. Use it to verify shelf open, close and focus behaviour or to rerun the S2 checklist instead of clicking through it by hand.
 ---
 
 # Verify Hotbar
 
-The harness is `hotbar-drive`, a SwiftPM CLI in `Tools/HotbarDrive/`. It posts real keyboard and mouse events, reads the Dock's and TextEdit's Accessibility trees, lists on-screen windows, reads Spaces, and reads the app's own state log. TextEdit stands in for the user's app. Run it through the helper `scripts/hd`, which rebuilds the tool when its sources change. Every command below assumes the repo root as the working directory.
+The harness is `hotbar-drive`, a SwiftPM CLI in `Tools/HotbarDrive/`. It posts real keyboard, mouse and scroll events, reads the Dock's, TextEdit's and Hotbar's page menu's Accessibility trees, lists on-screen windows, reads Spaces, and reads the app's own state log. TextEdit stands in for the user's app. Run it through the helper `scripts/hd`, which rebuilds the tool when its sources change. Every command below assumes the repo root as the working directory.
 
 Drive on the hosted CI runner by default (*Where to drive*). The default target is the real app's Debug build, which writes the state log. The S2 spike stand-in (`S2FocusSpaces.app`) is the other option: it runs the A to G cases on its own fixed grid and has no name labels. See *Stand-in versus the real app* before you carry a result from one to the other.
 
@@ -17,7 +17,7 @@ Drive on the hosted CI runner by default (*Where to drive*). The default target 
 2. Launches the app and TextEdit, then runs `doctor`. The job fails here if the VM isn't drivable.
 3. Runs the cases with `--immediate`, because no person is at a hosted VM.
 4. Always cleans up.
-5. With `bench` on, builds this ref's and `main`'s Release apps and runs the open bench (`HOTBAR_BENCH`, checked by `Tools/Bench/analyze.py`) on the fixture page, alternating main, this ref, main, this ref. Then it opens and closes this ref's shelf once with the shortcut and runs `hd idle` on it for `idle_seconds`. The CSVs, `analyze.py`'s verdicts and `idle.json` land in `bench/`, and the job summary repeats them. These are VM numbers: compare this ref with main from the same run, never with hardware. The step warns rather than fails, because the budget is a hardware target: on the runner main and M2 both show in about 0.6 to 0.9 ms p50 and 1.1 to 1.5 ms p95, so expect the warning.
+5. With `bench` on, builds this ref's and `main`'s Release apps and writes a six-page fixture (`hd fixture --pages 6`). It runs the open bench (`HOTBAR_BENCH`, checked by `Tools/Bench/analyze.py`), alternating main, this ref, main, this ref. Main reads the same file and shows page 1 only. Next, this ref's app runs the flip bench (`HOTBAR_FLIP_BENCH`, up to 180 s, checked by `Tools/Bench/analyze_flips.py`). Then it opens and closes this ref's shelf once with the shortcut and runs `hd idle` on it for `idle_seconds`. The CSVs, `analyze.py`'s verdicts, `flips.txt` and `idle.json` land in `bench/`, and the job summary repeats them. These are VM numbers: compare this ref with main from the same run, never with hardware. The step warns rather than fails, because the budget is a hardware target. Runner numbers vary by VM: M2 runs showed about 0.6 to 0.9 ms p50, and in run 48336257635 main showed 0.42 to 0.43 ms p50 and 0.72 to 0.89 ms p95. A flip-bench failure warns the same way. GitHub's macOS image has Reduce Motion on, which would turn flips into a 150 ms settle and instant wheel swaps, so the flip bench forces the springs, writes the system setting in its `system_reduce_motion` column, and `analyze_flips.py` fails a run whose flips settle in under 0.25 s. The runner's display is 60 Hz, so its flip numbers are a 60 Hz proxy for 120 Hz hardware.
 6. Uploads the evidence directory as the artifact `hotbar-e2e-<run id>-<attempt>`, with `doctor.json` and `screens/` added.
 
 The job summary gets a pass/fail table. Any `fail`, `aborted` or `not run` case fails the job; `blocked` doesn't. Triggering a run (`gh workflow run e2e.yml -f cases="A1 A2 A3"`) spends minutes, so it needs the user's go-ahead. Read the results with `gh run download <run id>`.
@@ -27,7 +27,7 @@ On the hosted runner:
 - The image's TCC database grants Accessibility, PostEvent and ScreenCapture to the job's processes (`actions/runner-images`, `configure-tccdb-macos.sh`). It does not grant Input Monitoring. With `GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted`, the guard runs without its event tap when the tap can't be created, and `doctor` doesn't count `listen_events` as a problem. Self-hosted runners keep the guard.
 - The runner has one 1024 × 768 Apple Virtual display at 60 Hz. G1 to G4 report blocked there and run only on Rick's Mac. G5 is blocked everywhere.
 - E1 and E2 add Desktop 2 through Mission Control's Spaces bar, and cleanup removes it. F1 to F3 turn Stage Manager on through Control Center and confirm its first-run onboarding. See the spaces and stage-manager feature files.
-- A9, F3 and H1 run on the fixture page that `launch` writes, with Calculator in a known cell (features/icons.md). C2 and C3 report blocked because the Debug build is not in the Spotlight index, and neither case drives Spotlight yet.
+- A9, F3, H1 and the Pages cases run on the fixture library that `launch` writes: page 1 with Calculator in a known cell, then pages 2 and 3 (features/icons.md). H4 reads the page dots from a capture of the shelf, so it needs the runner's screen-capture grant and reports blocked on Rick's Mac. C2 and C3 report blocked because the Debug build is not in the Spotlight index, and neither case drives Spotlight yet.
 - Each posted event takes about 50 ms on the runner, against 10 ms on Rick's Mac, so glides run about five times slower. Each `click` step records `glide_ms`.
 
 **Rick's Mac only for what a VM can't do**: two displays (G1–G4), 120/180 Hz latency (S1's `run_s1_hotkey_e2e.sh`), a physical display change (G5). A local run needs Rick's explicit OK in the current task, for the cases he names. Without it, post no input and launch nothing on screen there.
@@ -52,7 +52,7 @@ On the hosted runner:
 3. Launch the app and the TextEdit fixture:
    `.agents/skills/verify-hotbar/scripts/hd launch --app build/DerivedData/Build/Products/Debug/Hotbar.app --out <evidence dir>`
 
-Ready means launch exited 0 and printed both pids. Before returning it waited for the app to create `<evidence dir>/state.jsonl`, for the app's Dock item, and for TextEdit's text area. Launch snapshots the Dock orientation, auto-hide, magnification, Stage Manager and **Click wallpaper to reveal desktop** settings before it starts anything. It opens TextEdit on a fresh untitled document (`-NSShowAppCentricOpenPanelInsteadOfUntitledFile NO`, `-ApplePersistenceIgnoreState YES`, nothing persisted), puts its window at (80, 140) at 720 × 460 on the main display, and starts the target with `HOTBAR_STATE_LOG=<evidence dir>/state.jsonl` and `HOTBAR_LIBRARY=<evidence dir>/library.json`, the fixture page it writes first (features/icons.md). Neither app is activated. The session (pids and snapshot) lives in `~/Library/Caches/hotbar-drive/session.json` and in `<evidence dir>/session.json`.
+Ready means launch exited 0 and printed both pids. Before returning it waited for the app to create `<evidence dir>/state.jsonl`, for the app's Dock item, and for TextEdit's text area. Launch snapshots the Dock orientation, auto-hide, magnification, Stage Manager and **Click wallpaper to reveal desktop** settings before it starts anything. It opens TextEdit on a fresh untitled document (`-NSShowAppCentricOpenPanelInsteadOfUntitledFile NO`, `-ApplePersistenceIgnoreState YES`, nothing persisted), puts its window at (80, 140) at 720 × 460 on the main display, and starts the target with `HOTBAR_STATE_LOG=<evidence dir>/state.jsonl` and `HOTBAR_LIBRARY=<evidence dir>/library.json`, the three-page fixture library it writes first (features/icons.md). Neither app is activated. The session (pids and snapshot) lives in `~/Library/Caches/hotbar-drive/session.json` and in `<evidence dir>/session.json`.
 
 `hd run` without an open session launches by itself (pass `--app` and `--out`) and cleans up at the end.
 
@@ -73,14 +73,18 @@ Whole checklist cases (ids from `features/`, the same as the S2 CHECKLIST):
 .agents/skills/verify-hotbar/scripts/hd run all --dry-run       # posts nothing
 ```
 
-Before each case the runner converges to the case's environment: settings (from the snapshot, with the case's overrides), shelf closed, TextEdit in or out of full screen, then TextEdit frontmost with the caret at the end of its text. A case passes only when every check passes. Checks pair app-side evidence (state-log lines) with outside evidence: the menu-bar app from LaunchServices (`lsappinfo`), keyboard focus and text from the AX tree, the shelf's window from `CGWindowListCopyWindowInfo` matched to the logged frame, and Spaces from SkyLight. `blocked` means the harness couldn't set the case up or a safety rule refused an action, and it always carries a reason. It is never a pass.
+Before each case the runner converges to the case's environment: settings (from the snapshot, with the case's overrides), page menu and shelf closed, the app on page 1, TextEdit in or out of full screen, then TextEdit frontmost with the caret at the end of its text. A case passes only when every check passes. Checks pair app-side evidence (state-log lines) with outside evidence: the menu-bar app from LaunchServices (`lsappinfo`), keyboard focus and text from the AX tree, the shelf's window from `CGWindowListCopyWindowInfo` matched to the logged frame, and Spaces from SkyLight. `blocked` means the harness couldn't set the case up or a safety rule refused an action, and it always carries a reason. It is never a pass.
+
+**Baseline page reset.** When the newest state-log line with a `page` field names a page other than page 1's id and the shelf is closed, the runner presses ⌥⌘1, waits for `show` on page 1, presses ⌥⌘1 again and waits for `hide`. `steps.jsonl` records a `page-reset` step with both pages and the state-log lines it took. A reset that doesn't land blocks the case with the lines it saw. Builds without pages log no `page` field and skip it, so cases before the Pages feature run as they did before pages existed.
 
 Primitives, for ad hoc driving with an open session:
 
 ```
-hd key ctrl+opt+cmd+h            # also esc, return, ctrl+right; --repeat N --interval S
+hd key ctrl+opt+cmd+h            # also esc, return, ctrl+right, opt+cmd+2; --repeat N --interval S
 hd type abc
 hd click-dock                    # Dock item from the Dock's AX tree; reveals an auto-hidden Dock, then a real click
+hd scroll --gesture -28 --steps 24   # trackpad swipe at the pointer; [--dx DX] [--interval S], negative DY goes to later pages
+hd scroll --wheel -1             # mouse-wheel notches at the pointer, one line each; [--interval S]
 hd click 400 300 [--double]      # CG global points, top-left origin of the main display
 hd observe [--watch 5]           # frontmost, focus, the target's windows, Spaces, Dock, pointer
 hd wait-idle --seconds 10
@@ -88,7 +92,9 @@ hd screenshot <dir>/screens/x    # x_d1.png per display, only when capture is al
 hd run A1 --screenshots          # a PNG per observation in <evidence>/screens/ (CI)
 ```
 
-`run` enforces three safety rules. Clicks land only on the shelf, this run's TextEdit, the Dock, bare desktop, or Finder for C1. It checks the window under the point first. Typing goes only to a key shelf or this run's TextEdit. Esc goes only to a visible, key shelf.
+`run` enforces four safety rules. Clicks land only on the shelf, Hotbar's page menu, this run's TextEdit, the Dock, bare desktop, or Finder for C1. It checks the window under the point first, and the page menu must be a window of the target at menu level or above that isn't the shelf. Scroll events go only to the shelf: the runner puts the pointer on the middle of the grid and refuses unless the shelf's window is the top window there. Typing goes only to a key shelf or this run's TextEdit. Esc goes only to a visible, key shelf, or to the page menu while it is on screen.
+
+`hd scroll --gesture DY` posts a began event, `--steps` changed events (default 12) of DY points down and `--dx` across, `--interval` seconds apart (default 0.016), then an ended event. Each is a continuous pixel scroll event with momentum phase 0. `hd scroll --wheel N` posts |N| one-line events with no phase, 0.3 s apart. Both post at the current pointer, behind the same guard and idle gate as `hd key`, and an abort mid-swipe posts a cancelled event.
 
 `--dry-run` posts nothing and changes no setting. It still launches, finds targets, computes every click point (in `steps.jsonl`), runs the guard and records each check as planned. Confirm it skipped input by reading `summary.json` (`guard.own_events_seen` is 0) and `state.jsonl`, which gains no trigger, show or hide lines.
 
@@ -97,13 +103,13 @@ hd run A1 --screenshots          # a PNG per observation in <evidence>/screens/ 
 The evidence directory (`--out`, default `~/Library/Logs/hotbar-drive/<time>`) survives cleanup. It holds:
 
 - `state.jsonl`: the app's own log, the app-side evidence.
-- `library.json`: the fixture page the app loaded.
+- `library.json`: the fixture library the app loaded.
 - `steps.jsonl`: every action, outside observation and check, timestamped on the same clock as the state log (mach continuous ns).
 - `cases/<ID>.json`: status, reason, each check with its detail, notes, and the state-log line range the case produced.
 - `summary.json`: case statuses, guard stats, and the settings after the run against the snapshot.
 - `cleanup.json`: what was closed and terminated, settings restored, the desktop removed if E1 or E2 added one (`desktop_removed`), and whether the Spaces and Dock display match the start.
 - `textedit_final.txt`: TextEdit's text just before its document was discarded.
-- `screens/` (with `--screenshots`, when capture is granted): `<case>_<n>_<observation>_d<display>.png`. Each capture runs alongside the case, so it can trail its observation by a fraction of a second.
+- `screens/` (with `--screenshots`, when capture is granted): `<case>_<n>_<observation>_d<display>.png`. Each capture runs alongside the case, so it can trail its observation by a fraction of a second. H4 also saves the shelf crops it reads as `H4_dots_<page-n or after-flip>.png`, with or without `--screenshots`.
 - In CI also `doctor.json`. The job summary repeats the case table and the guard stats.
 
 The stand-in also writes its own TSV to `s2_focus_spaces/data/s2_log_<time>.tsv`.
@@ -114,9 +120,9 @@ Proof standards: exercise the user path (the real shortcut, a real mouse-up on t
 
 With `HOTBAR_STATE_LOG=<path>` set, the app appends one JSON object per line on every event:
 
-`{"t_ns": mach continuous ns, "event": "trigger"|"show"|"hide"|"press"|"label"|"launch"|"became_key"|"resigned_key"|"app_activated"|"space_changed"|"screen_changed", "trigger": "hotkey"|"dock"|"reopen_other" (trigger/show), "reason": "esc"|"outside_click"|"same_trigger"|"launch"|"swallowed" (hide, or a swallowed reopen's trigger line), "app": bundle id (press, label, launch), "panel_visible", "panel_key", "app_active", "frontmost": bundle id, "on_active_space", "screen": CGDirectDisplayID, "frame": Cocoa [x, y, w, h]}`
+`{"t_ns": mach continuous ns, "event": "trigger"|"show"|"hide"|"press"|"label"|"launch"|"page"|"menu_opened"|"menu_closed"|"hand_back"|"became_key"|"resigned_key"|"app_activated"|"space_changed"|"screen_changed", "trigger": "hotkey"|"dock"|"reopen_other"|"page_shortcut" (trigger/show), "reason": "esc"|"outside_click"|"same_trigger"|"launch"|"swallowed" (hide, or a swallowed reopen's trigger line), "trackpad"|"wheel"|"menu"|"shortcut" (page), "hide" (hand_back), "app": bundle id (press, label, launch, hand_back), "page": page id (show, hide, trigger, page), "panel_visible", "panel_key", "app_active", "frontmost": bundle id, "on_active_space", "screen": CGDirectDisplayID, "frame": Cocoa [x, y, w, h]}`
 
-`press` is a mouse-down on an icon, `label` a name label drawn, and `launch` the launch request on mouse-up, written before its `hide`. Lines without an app omit `app`.
+`press` is a mouse-down on an icon, `label` a name label drawn, and `launch` the launch request on mouse-up, written before its `hide`. `page` means the committed page changed, with the new page's id. `menu_opened` and `menu_closed` bracket the title's page menu. `hand_back` means Hotbar handed focus back on a close: `app` is the app it activated, or `reason` is `hide` when it fell back to `NSApp.hide`. A page shortcut's `trigger` line has trigger `page_shortcut` and that page. Lines without an app or page omit the field.
 
 Readers ignore unknown fields. Never remove a field.
 
@@ -131,7 +137,7 @@ Cleanup saves TextEdit's text to the evidence directory, then closes its documen
 ## Helpers
 
 - `scripts/hd <subcommand> [args]`: runs `hotbar-drive` and rebuilds it (`swift build -c release` in `Tools/HotbarDrive`) when a source is newer than the binary. `hd help` lists every subcommand.
-- `hd fixture PATH`: writes the fixture page, for a bench or a manual launch with `HOTBAR_LIBRARY=PATH`.
+- `hd fixture PATH [--pages N]`: writes the fixture library, for a bench or a manual launch with `HOTBAR_LIBRARY=PATH`. The default is the three pages `launch` writes. With `--pages N` every page after the third holds 24 apps (fewer on a sparse Mac) taken in turn from all the fixture's apps, so an app can repeat across pages but never within one.
 - `hd idle --pid N [--seconds S]`: CPU time, interrupt and package-idle wake-ups, and footprint of a process over S seconds, from `proc_pid_rusage`. Posts nothing. Exits 1 above 0.05% CPU or 1 wake-up a second (a display link left running costs at least 60).
 
 ## Stand-in versus the real app
@@ -144,10 +150,10 @@ Observed on Rick's Mac on 8 December 2026 (`hotbar_studio/03_build/spikes/s2_foc
 4. **Launch warm-up.** Both make the off-screen panel key at launch and log `became_key` and `resigned_key` with `app_active: true`. The real app's lasts 0.4 s at (-30000, -30000), the stand-in's 0.3 s.
 5. **Dock click while open.** The real app closes on the mouse-down (`hide` `outside_click`) and logs the Dock's reopen as `trigger` `swallowed`. The stand-in logs `hide` `same_trigger`. A6 and B1 accept both.
 6. **The `screen` field while hidden.** The real app logs the panel's last screen (0 before the first show). The stand-in logs the screen under the pointer.
-7. **Page and launch cases.** The stand-in has a fixed grid of 24 system apps (Safari first, 6 × 4 cells of 96 pt from (24, 52)) and ignores `HOTBAR_LIBRARY`. The real app shows the fixture page under a title, in cells of 96 pt from 32 pt in and 73 pt below the top, and logs `press`, `label` and `launch`. A9's press checks and H1 need the real app; H1 reports blocked on the stand-in.
+7. **Page and launch cases.** The stand-in has a fixed grid of 24 system apps (Safari first, 6 × 4 cells of 96 pt from (24, 52)) and ignores `HOTBAR_LIBRARY`. The real app shows the fixture library's pages under their titles, in cells of 96 pt from 32 pt in and 73 pt below the top, and logs `press`, `label`, `launch`, `page`, the menu events and `hand_back`. A9's press checks, H1 to H6 and A10 need the real app. H1 to H6 and A10 report blocked on the stand-in.
 8. **A2's proof.** Only the stand-in has the TSV `typed` line. On the real app, A2 rests on `panel_key` and TextEdit's unchanged text.
 9. **Shared AppKit readings, not differences.** In both apps `app_active` is true while the panel is key, and `on_active_space` reads false right after a switch to another desktop. Both are notes, not pass conditions.
-10. **Missing UI.** The stand-in has no pages, settings window or menu. A real settings window changes whether closing hands focus back with `NSApp.hide`.
+10. **Missing UI.** The stand-in has no pages, settings window or menu. A real settings window changes whether closing hands focus back.
 11. **Shortcut clash.** Both register ⌃⌥⌘H through Carbon, so never run both. `doctor` flags it.
 
 ## Maintenance

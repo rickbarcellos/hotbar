@@ -1,6 +1,6 @@
 # Two displays
 
-The shelf opens on the display under the pointer. A Dock click on the external opens above that icon, and each display remembers its own Dock-click point for the shortcut. A full-screen app on one display doesn't make the other switch Spaces.
+The shelf opens on the display under the pointer. A Dock click on the external opens above that icon, and each display remembers its own Dock-click point for the shortcut, the page shortcuts and other reopens. Both displays open on the same last committed page. A display change logs `screen_changed`, rebuilds the anchors, re-renders the icons at the sharpest scale, and moves an open shelf to the display under the pointer. A full-screen app on one display doesn't make the other switch Spaces.
 
 ## Sub-features
 
@@ -30,4 +30,5 @@ Preconditions:
 
 ## Gotchas
 
+- G3 looks for the built-in's last Dock-click `show` anywhere in the state log. Under `run all` that line can come from B4 to B6, which used an auto-hidden or side Dock, so G3 can fail with the app right. Run G3 after a fresh `launch`, or with only G cases, until it records its own built-in Dock click first. That change needs a two-display run to prove, so it isn't made yet.
 - Moving the Dock between displays is pointer state, not a setting, so the snapshot doesn't restore it. If G2 or G3 stops after moving it, the cases after it run with the Dock on the external until the run moves it back after its last case. An aborted run or a crash skips that, and `cleanup.json` reports `dock_host_matches_start: false`.

@@ -128,6 +128,59 @@ enum Shots {
         for p in pending { p.waitUntilExit() }
         pending = []
     }
+
+    /// The screen inside rect (CG points) saved as a PNG at file and read back. Nil without the grant or when it fails.
+    static func capture(_ rect: CGRect, to file: URL) -> Pixels? {
+        guard allowed else { return nil }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let r = rect.integral
+        guard shell("/usr/sbin/screencapture", ["-x", "-t", "png", "-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))", file.path]).status == 0,
+              let source = CGImageSourceCreateWithURL(file as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return nil }
+        taken += 1
+        return Pixels(image, area: r)
+    }
+}
+
+/// A captured screen area as 8-bit RGBA, top row first, addressed in global CG points.
+struct Pixels {
+    let area: CGRect
+    let scale: Double
+    private let width: Int
+    private let height: Int
+    private let bytes: [UInt8]
+
+    init?(_ image: CGImage, area: CGRect) {
+        let w = image.width, h = image.height
+        guard w > 0, area.width > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                .map { $0.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h)); return true } ?? false
+        }
+        guard drawn else { return nil }
+        self.area = area
+        scale = Double(w) / area.width
+        width = w
+        height = h
+        self.bytes = bytes
+    }
+
+    /// Mean Rec. 709 luma, 0 to 255, over a 2 × 2 pt square centred on p.
+    func luma(at p: CGPoint) -> Double {
+        let x0 = Int(((p.x - area.minX - 1) * scale).rounded()), y0 = Int(((p.y - area.minY - 1) * scale).rounded())
+        let side = max(1, Int((2 * scale).rounded()))
+        var sum = 0.0, n = 0
+        for y in max(0, y0)..<min(height, y0 + side) {
+            for x in max(0, x0)..<min(width, x0 + side) {
+                let i = (y * width + x) * 4
+                sum += 0.2126 * Double(bytes[i]) + 0.7152 * Double(bytes[i + 1]) + 0.0722 * Double(bytes[i + 2])
+                n += 1
+            }
+        }
+        return n == 0 ? -1 : sum / Double(n)
+    }
 }
 
 extension CGDisplayCount {

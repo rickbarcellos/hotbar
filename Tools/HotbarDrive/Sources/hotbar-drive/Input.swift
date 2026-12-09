@@ -122,6 +122,7 @@ final class Input {
     private let source = CGEventSource(stateID: .hidSystemState)
     private var heldKeys: [(CGKeyCode, CGEventFlags)] = []
     private var heldMouse: CGPoint?
+    private var swiping = false
 
     init(dryRun: Bool, trace: @escaping (String, [String: Any]) -> Void) {
         self.dryRun = dryRun
@@ -266,7 +267,26 @@ final class Input {
         }
     }
 
-    /// Releases the button mouseDown holds, where it went down.
+    /// Moves the held button to p in 10 ms steps of drag events, so mouseUp lets go at p.
+    func drag(to p: CGPoint, duration: Double = 0.1) throws {
+        guard let start = heldMouse else { return }
+        trace("drag", ["from": point(start), "to": point(p)])
+        do {
+            let steps = max(1, Int(duration / 0.01))
+            for i in 1...steps {
+                let t = Double(i) / Double(steps)
+                let q = CGPoint(x: start.x + (p.x - start.x) * t, y: start.y + (p.y - start.y) * t)
+                try post(mouse(.leftMouseDragged, q))
+                heldMouse = q
+                try pause(0.01)
+            }
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
+    /// Releases the button mouseDown holds, where it went down or where drag left it.
     func mouseUp() throws {
         guard let p = heldMouse else { return }
         trace("mouse-up", ["at": point(p)])
@@ -281,8 +301,50 @@ final class Input {
         }
     }
 
+    private func scroll(_ units: CGScrollEventUnit, dy: Int32, dx: Int32, phase: CGScrollPhase?) -> CGEvent {
+        let e = CGEvent(scrollWheelEvent2Source: source, units: units, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)!
+        e.location = Self.pointer()
+        if let phase {
+            e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            e.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            e.setIntegerValueField(.scrollWheelEventMomentumPhase, value: 0)
+        }
+        return e
+    }
+
+    /// A trackpad swipe at the pointer: a began event, `steps` changed events of (dx, dy) points each, then ended, with no
+    /// momentum. Negative dy moves content up, toward later pages.
+    func swipe(dy: Int32, dx: Int32 = 0, steps: Int, interval: Double) throws {
+        trace("swipe", ["at": point(Self.pointer()), "dy": dy, "dx": dx, "steps": steps, "interval_s": interval])
+        do {
+            try post(scroll(.pixel, dy: 0, dx: 0, phase: .began))
+            swiping = true
+            for _ in 0..<steps {
+                try pause(interval)
+                try post(scroll(.pixel, dy: dy, dx: dx, phase: .changed))
+            }
+            try pause(interval)
+            try post(scroll(.pixel, dy: 0, dx: 0, phase: .ended))
+            swiping = false
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
+    /// Mouse-wheel notches at the pointer, one line each and no phase. Negative notches move content up, toward later pages.
+    func wheel(_ notches: Int, interval: Double) throws {
+        trace("wheel", ["at": point(Self.pointer()), "notches": notches, "interval_s": interval])
+        for i in 0..<abs(notches) {
+            if i > 0 { try pause(interval) }
+            try post(scroll(.line, dy: notches > 0 ? 1 : -1, dx: 0, phase: nil))
+        }
+    }
+
     /// Lets go of anything still held after an abort. Unchecked on purpose: a stuck key is worse.
     func releaseAll() {
+        if swiping { try? post(scroll(.pixel, dy: 0, dx: 0, phase: .cancelled), checked: false) }
+        swiping = false
         if let p = heldMouse { try? post(mouse(.leftMouseUp, p), checked: false) }
         heldMouse = nil
         for (code, flags) in heldKeys.reversed() {

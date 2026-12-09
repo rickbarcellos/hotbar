@@ -1,6 +1,6 @@
 # Outside click and launch
 
-A click anywhere outside the shelf closes it and leaves focus where the click went. Pressing an app icon darkens it, and releasing on it launches that app and closes the shelf. Dragging off the icon before releasing cancels the launch. The launched app comes to the front, whether or not it was already running and whichever trigger opened the shelf.
+A click with any button anywhere outside the shelf closes it. Away from the Dock, focus stays where the click went; a click in the Dock band hands focus back as Esc does ([Dock click](./dock-click.md)). Pressing an app icon darkens it, and releasing on it launches that app and closes the shelf. Dragging off the icon before releasing cancels the launch, dragging back onto it darkens it again, and a page change while the button is held cancels the press. The launched app comes to the front, whether or not it was already running and whichever trigger opened the shelf.
 
 ## Sub-features
 
