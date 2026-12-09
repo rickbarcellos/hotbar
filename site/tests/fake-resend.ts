@@ -1,7 +1,8 @@
 import { vi } from 'vitest';
 
 export type Contact = { unsubscribed: boolean; segments: Set<string> };
-export type SentEmail = { from: string; to: string[]; subject: string; text: string; html?: string; reply_to?: string };
+export type SentEmail = { from: string; to: string[]; subject: string; text: string; html?: string; reply_to?: string; scheduled_at?: string };
+export type Scheduled = { email: SentEmail; status: 'scheduled' | 'canceled' | 'sent' };
 
 const reply = (status: number, body: unknown = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -10,27 +11,48 @@ export function fakeResend(apiKey = 're_test') {
   const state = {
     contacts: new Map<string, Contact>(),
     sent: [] as SentEmail[],
+    scheduled: new Map<string, Scheduled>(),
     requests: 0,
+    cancels: 0,
     outage: 0,
+    fail: undefined as ((method: string, path: string, body: any) => number | undefined) | undefined,
   };
   const keys = new Map<string, { body: string; id: string }>();
+  let ids = 0;
 
   function handle(method: string, path: string, headers: Headers, raw: string): Response {
     if (state.outage) return reply(state.outage);
     if (headers.get('authorization') !== `Bearer ${apiKey}`) return reply(401);
     const body = raw ? JSON.parse(raw) : undefined;
-    const [, resource, rawEmail, sub, segment] = path.split('/');
-    const email = rawEmail ? decodeURIComponent(rawEmail).toLowerCase() : '';
+    const failure = state.fail?.(method, path, body);
+    if (failure) return reply(failure);
+    const [, resource, item, sub, segment] = path.split('/');
+    const email = resource === 'contacts' && item ? decodeURIComponent(item).toLowerCase() : '';
     const found = state.contacts.get(email);
+    const scheduled = resource === 'emails' && item ? state.scheduled.get(decodeURIComponent(item)) : undefined;
 
     if (method === 'POST' && path === '/emails') {
       const key = headers.get('idempotency-key');
       const prior = key ? keys.get(key) : undefined;
       if (prior) return prior.body === raw ? reply(200, { id: prior.id }) : reply(409, { name: 'invalid_idempotent_request' });
-      state.sent.push(body);
-      const id = `email_${state.sent.length}`;
+      const id = `email_${++ids}`;
+      if (body.scheduled_at) state.scheduled.set(id, { email: body, status: 'scheduled' });
+      else state.sent.push(body);
       if (key) keys.set(key, { body: raw, id });
       return reply(200, { id });
+    }
+    if (resource === 'emails' && method === 'GET' && !sub) {
+      if (!scheduled) return reply(404, { message: 'Email not found' });
+      return reply(200, { id: item, last_event: scheduled.status === 'sent' ? 'delivered' : scheduled.status });
+    }
+    if (resource === 'emails' && method === 'POST' && sub === 'cancel') {
+      state.cancels += 1;
+      if (scheduled?.status !== 'scheduled') return reply(422, { message: 'Email cannot be canceled' });
+      scheduled.status = 'canceled';
+      return reply(200, { id: item });
+    }
+    if (resource === 'contacts' && method === 'GET' && !sub) {
+      return found ? reply(200, { id: email, email, unsubscribed: found.unsubscribed }) : reply(404, { message: 'Contact not found' });
     }
     if (method === 'POST' && path === '/contacts') {
       const address = String(body.email).toLowerCase();
