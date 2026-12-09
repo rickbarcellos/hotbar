@@ -153,11 +153,12 @@ final class ShelfController {
     }
 
     /// A Dock click activated Hotbar, so closing hands focus back to the app that was in front before, unless another
-    /// Hotbar window is open. With no such app, or one that quit or refuses, Hotbar hides and macOS picks. After a launch
-    /// the launched app takes focus instead, so this runs only if the launch fails.
+    /// Hotbar window is open. With no such app, one that quit or refuses, or one with no window on this Space (activating
+    /// it would switch Spaces), Hotbar hides and macOS picks. After a launch the launched app takes focus instead, so this
+    /// runs only if the launch fails.
     private func handBack() {
         guard NSApp.isActive, !otherWindowOpen else { return }
-        if let app = previousApp, !app.isTerminated {
+        if let app = previousApp, !app.isTerminated, Self.hasWindowOnScreen(app) {
             NSApp.yieldActivation(to: app)
             if app.activate(from: .current, options: []) {
                 stateLog?.record(.handBack, app: app.bundleIdentifier)
@@ -166,6 +167,14 @@ final class ShelfController {
         }
         NSApp.hide(nil)
         stateLog?.record(.handBack, reason: "hide")
+    }
+
+    /// Only on close, never on the open path: one window-list read, with no window names, so no permission.
+    private static func hasWindowOnScreen(_ app: NSRunningApplication) -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains {
+            ($0[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0
+        }
     }
 
     private var otherWindowOpen: Bool {
