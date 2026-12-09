@@ -24,7 +24,10 @@ final class ShelfController {
     private var finishShowPending = false
     private var commitObserver: CFRunLoopObserver?
     private var screenObserver: (any NSObjectProtocol)?
+    private var activationObserver: (any NSObjectProtocol)?
     private var anchors: [NSWindow] = []
+    /// The last app other than Hotbar to become active: where closing a Dock-opened shelf hands focus back.
+    private var previousApp: NSRunningApplication?
 
     /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another.
     init(library: Library) {
@@ -40,6 +43,7 @@ final class ShelfController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChanged() }
         }
+        trackPreviousApp()
         warm()
         placeAnchors()
     }
@@ -61,14 +65,14 @@ final class ShelfController {
         switch outcome {
         case .show: show(trigger, page: page)
         case .hide: hide(.sameTrigger)
-        case .swallow: hideAppIfNoOtherWindows()
+        case .swallow: handBack()
         case .switchPage: switchPage(to: page)
         }
     }
 
     func dismiss(_ dismissal: Dismissal) {
         guard state.dismiss(dismissal) else { return }
-        hide(dismissal.reason)
+        hide(dismissal)
     }
 
     // MARK: Show and hide
@@ -110,7 +114,9 @@ final class ShelfController {
         signposter.endInterval("finishShow", interval)
     }
 
-    private func hide(_ reason: HideReason) {
+    /// A launch lets the launched app take focus. An outside click away from the Dock already gave the clicked app
+    /// focus, so Hotbar only steps aside. Everything else hands focus back.
+    private func hide(_ dismissal: Dismissal) {
         finishShowPending = false
         if let monitor = outsideClickMonitor {
             NSEvent.removeMonitor(monitor)
@@ -118,16 +124,21 @@ final class ShelfController {
         }
         panel.orderOut(nil)
         view.reset()
-        stateLog?.record(.hide, reason: reason.rawValue)
-        if reason != .launch { hideAppIfNoOtherWindows() }
+        stateLog?.record(.hide, reason: dismissal.reason.rawValue)
+        switch dismissal {
+        case .launch: break
+        case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
+        case .esc, .sameTrigger, .outsideClick(inDockBand: true, _): handBack()
+        }
     }
 
     private func outsideClick(_ event: NSEvent) {
         let pointer = NSEvent.mouseLocation
         let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
-        guard state.dismiss(.outsideClick(inDockBand: inDockBand, at: event.timestamp)) else { return }
+        let dismissal = Dismissal.outsideClick(inDockBand: inDockBand, at: event.timestamp)
+        guard state.dismiss(dismissal) else { return }
         if inDockBand { watchMouseUp() }
-        hide(.outsideClick)
+        hide(dismissal)
     }
 
     /// The Dock sends its reopen after the click's mouse-up, so the swallow window runs from there.
@@ -141,11 +152,34 @@ final class ShelfController {
         }
     }
 
-    /// A Dock click activated Hotbar; closing hands focus back unless another Hotbar window is open. After a launch the
-    /// launched app takes focus instead, so this runs only if the launch fails.
-    private func hideAppIfNoOtherWindows() {
-        let otherWindowOpen = NSApp.windows.contains { $0 !== panel && !anchors.contains($0) && $0.isVisible }
-        if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
+    /// A Dock click activated Hotbar, so closing hands focus back to the app that was in front before, unless another
+    /// Hotbar window is open. With no such app, or one that quit or refuses, Hotbar hides and macOS picks. After a launch
+    /// the launched app takes focus instead, so this runs only if the launch fails.
+    private func handBack() {
+        guard NSApp.isActive, !otherWindowOpen else { return }
+        if let app = previousApp, !app.isTerminated {
+            NSApp.yieldActivation(to: app)
+            if app.activate(from: .current, options: []) { return }
+        }
+        NSApp.hide(nil)
+    }
+
+    private var otherWindowOpen: Bool {
+        NSApp.windows.contains { $0 !== panel && !anchors.contains($0) && $0.isVisible }
+    }
+
+    /// Seeds from the app in front at launch and follows every activation of another app. Nothing on the open path.
+    private func trackPreviousApp() {
+        let own = ProcessInfo.processInfo.processIdentifier
+        if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != own { previousApp = front }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier != own
+            else { return }
+            MainActor.assumeIsolated { self?.previousApp = app }
+        }
     }
 
     // MARK: Placement
@@ -203,7 +237,7 @@ final class ShelfController {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: configuration) { [weak self] _, error in
             guard let error else { return }
             Self.log.error("Opening \(app.path) failed: \(error.localizedDescription)")
-            Task { @MainActor in self?.hideAppIfNoOtherWindows() }
+            Task { @MainActor in self?.handBack() }
         }
         signposter.endInterval("launch", interval)
         stateLog?.record(.launch, app: app.bundleID)
