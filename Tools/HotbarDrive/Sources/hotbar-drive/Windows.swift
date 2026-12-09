@@ -38,7 +38,7 @@ let settingsTabs = ["General", "Pages", "Shortcuts"]
 
 extension Run {
     static func controls(_ root: AXUIElement, depth: Int = 20) -> [Control] {
-        AX.all(root, depth: depth) { _ in true }.compactMap { el in
+        AX.all(root, depth: depth) { AX.role($0) != kAXWindowRole }.compactMap { el in
             guard let frame = AX.frame(el) else { return nil }
             let value: AnyObject? = AX.get(el, kAXValueAttribute)
             let text = value.map { ($0 as? String) ?? (($0 as? NSNumber).map { "\($0)" } ?? "") } ?? ""
@@ -58,12 +58,8 @@ extension Run {
 
     private func isSettings(_ w: HotbarWindow) -> Bool { settingsTabs.allSatisfy(w.has) }
 
-    /// The Feedback window: Idea and Bug while editing, or its sent or failed line (Paper 13, 13b).
-    var feedbackWindow: HotbarWindow? {
-        hotbarWindows.first { w in
-            !isSettings(w) && ((w.has("Idea") && w.has("Bug")) || w.has("Thanks. Sent.") || couldNotSend.contains(where: w.has))
-        }
-    }
+    /// The Feedback window, titled Feedback (Paper 13, 13b).
+    var feedbackWindow: HotbarWindow? { hotbarWindows.first { $0.title == "Feedback" && !isSettings($0) } }
 
     /// The shelf's AX window at the logged frame.
     func shelfAX(_ e: StateEvent?) -> HotbarWindow? {
@@ -98,9 +94,10 @@ extension Run {
         check("outside: the \(name) window is gone", gone, "AX windows \(hotbarWindows.map { "\($0.title.debugDescription) at \(rect($0.frame))" })")
     }
 
-    /// A real click on a control. Returns false, after recording what the window holds, when there is no such control.
+    /// A real click on a control, x of the way across it (the middle by default). Returns false, after recording what the
+    /// window holds, when there is no such control.
     @discardableResult
-    func click(_ c: Control?, _ what: String, in w: HotbarWindow?, on target: ClickTarget) throws -> Bool {
+    func click(_ c: Control?, _ what: String, in w: HotbarWindow?, on target: ClickTarget, x: Double = 0.5) throws -> Bool {
         guard let c else {
             if dry { record("would-click", ["control": what]); return true }
             record("no-control", ["control": what, "window": w?.title ?? "none", "controls": w?.controls.filter { !$0.label.isEmpty || !$0.value.isEmpty }.prefix(80).map(\.summary) ?? []])
@@ -108,7 +105,7 @@ extension Run {
             return false
         }
         record("control", ["control": what, "found": c.summary, "frame": rect(c.frame)])
-        try click(c.mid, on: target)
+        try click(CGPoint(x: c.frame.minX + c.frame.width * x, y: c.frame.midY), on: target)
         return true
     }
 
@@ -141,6 +138,3 @@ extension Run {
         }
     }
 }
-
-/// The Feedback window's failed line, with either apostrophe.
-let couldNotSend = ["Couldn't send.", "Couldn\u{2019}t send."]
