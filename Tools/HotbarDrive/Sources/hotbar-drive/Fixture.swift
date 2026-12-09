@@ -79,9 +79,12 @@ enum Fixture {
     }
 
     /// Any pages as a library file, for a case that relaunches the app on its own library. A schema above 1 is a newer
-    /// Hotbar's file.
+    /// Hotbar's file, which holds its toggle (\u{2303}\u{2325}\u{2318}H here): from schema 2 on, a file without one has
+    /// no toggle, as when the user cleared it.
     static func write(_ pages: [Page], to url: URL, schema: Int = 1) throws {
-        try write(["schema": schema, "pages": pages.map(json)], to: url)
+        var file: [String: Any] = ["schema": schema, "pages": pages.map(json)]
+        if schema > 1 { file["toggleShortcut"] = ["keyCode": 4, "modifiers": 13] }
+        try write(file, to: url)
     }
 
     /// Pages as a schema 2 file with settings (HotbarCore's Settings keys, the rest defaulted), holding what a schema 1

@@ -467,6 +467,15 @@ private func holdForTurn(_ r: Run, to page: Fixture.Page, on zone: String, since
     return r.dry || turn != nil
 }
 
+/// A drop a full page can't take: the shelf turns to the page that took it (page, reason drag) and nothing is refused.
+private func expectOverflowTurn(_ r: Run, to page: Fixture.Page, since m: Int) {
+    let turn = r.events(since: m).last { $0.event == "page" && $0.reason == "drag" }
+    r.check("app log: the shelf turns to \(page.title), where the drop landed", r.dry ? nil : turn?.page == page.id,
+            turn?.summary ?? "no page line; saw \(r.events(since: m).map(\.summary))")
+    r.check("app log: nothing is refused", r.dry ? nil : !r.events(since: m).contains { $0.event == "refused" },
+            r.events(since: m).filter { $0.event == "refused" }.map(\.summary).joined(separator: " | "))
+}
+
 private func expectOneTurn(_ r: Run, since m: Int) {
     let turns = r.events(since: m).filter { $0.event == "page" }
     r.check("app log: exactly one page turn in the drag", r.dry ? nil : turns.count == 1, turns.map(\.summary).joined(separator: " | "))
@@ -1211,7 +1220,7 @@ private let checklistCases: [Case] = [
             r.observe("after the drop")
         }
     },
-    Case("J2", "filling", "A drop the page can't take is refused: the same copy again, or any app on a full page", blocked: { noFinderDrag($0, full: true) }) { r in
+    Case("J2", "filling", "The same copy again is refused; a drop on a full page lands at the end of the next page with room", blocked: { noFinderDrag($0, full: true) }) { r in
         let fixture = Fixture.pages()
         try r.restoringFixture {
             var copy = try r.copyApp(chess)
@@ -1225,7 +1234,22 @@ private let checklistCases: [Case] = [
             try r.showInFinder(&copy)
             guard try refusedFinderDrop(r, copy, 2, pages[1], "duplicate", file: written) else { return }
             try closeOn(r, 2)
-            _ = try refusedFinderDrop(r, copy, 1, pages[0], "full", file: written)
+            let full = pages[0], landing = pages[2]
+            let m = r.mark()
+            try r.startFinderDrag(copy)
+            try r.pageShortcut(1)
+            guard let e = try r.expectShow("page_shortcut", since: m) else { return }
+            pageShown(r, e, full, "\u{2325}\u{2318}1 mid-drag")
+            let m2 = try letGo(r, at: r.shelfIconPoint(5, e), on: .shelf, rest: 0.4)
+            let add = try r.next("add", since: m2)
+            r.check("app log: add Chess from the copy at the end of \(landing.title), past \(pages[1].title), which has it",
+                    r.dry ? nil : add.map { $0.app == chessID && $0.page == landing.id && $0.index == landing.items.count && $0.path == copy.app.path },
+                    add?.summary ?? "no add within 1.5 s; saw \(r.events(since: m).map(\.summary))")
+            expectOverflowTurn(r, to: landing, since: m)
+            try expectEnded(r, "dropped", since: m2)
+            let added = Fixture.App(bundleID: chessID, path: copy.app.path)
+            try expectSaved(r, since: m2, edited(pages, landing.id) { $0.append(added) }, "holds Chess at the end of \(landing.title)")
+            r.observe("dropped on a full page")
         }
     },
     Case("J3", "filling", "Dragging an icon to another cell of its page moves it there and saves; nothing launches", blocked: { noFilling($0) }) { r in
@@ -1244,7 +1268,7 @@ private let checklistCases: [Case] = [
             r.observe("after the reorder")
         }
     },
-    Case("J4", "filling", "Holding a drag under the header or on a page dot turns the page; the icon drops there, and a full page refuses it", blocked: { noFilling($0, full: true) }) { r in
+    Case("J4", "filling", "Holding a drag under the header or on a page dot turns the page; the icon drops there, and a full page passes it to the next page with room", blocked: { noFilling($0, full: true) }) { r in
         let pages = Fixture.pages(), app = pages[2].items[0]
         try r.restoringFixture {
             try r.relaunch("J4") { try Fixture.write(pages, to: $0) }
@@ -1265,18 +1289,16 @@ private let checklistCases: [Case] = [
             now = edited(edited(now, pages[1].id) { $0.removeAll { $0 == app } }, pages[2].id) { $0.insert(app, at: 2) }
             try expectMove(r, app, to: pages[2], from: second, index: 2, since: letGo(r, at: r.shelfIconPoint(2, e), on: .shelf), now)
             expectOneTurn(r, since: m2)
-            let third = now[2], before = r.libraryBytes
+            let third = now[2], moved = third.items[0], landing = now[1]
             let m3 = r.mark()
             try pickUp(r, 0, of: third, e, since: m3)
             try r.input.drag(to: Shelf.dot(0, current: 2, of: n, in: frame), duration: 0.1)
             guard try holdForTurn(r, to: pages[0], on: "\(pages[0].title)'s dot", since: m3) else { return }
-            try expectRefused(r, "full", over: pages[0], cell: 5, e, app: third.items[0].bundleID, since: m3)
-            let m4 = r.mark()
-            try r.input.mouseUp()
-            try expectEnded(r, "refused", since: m4)
-            r.check("app log: nothing moves or saves", try r.none("saved", since: m3, for: 0.5).map { $0 && !r.events(since: m3).contains { $0.event == "move" } },
-                    r.events(since: m3).filter { $0.event == "move" || $0.event == "saved" }.map(\.summary).joined(separator: " | "))
-            r.check("outside: the library file keeps its bytes", r.dry ? nil : r.libraryBytes == before, "\(r.libraryBytes?.count ?? 0) bytes, \(before?.count ?? 0) before")
+            let m4 = try letGo(r, at: r.shelfIconPoint(5, e), on: .shelf)
+            now = edited(edited(now, third.id) { $0.removeAll { $0 == moved } }, landing.id) { $0.append(moved) }
+            try expectMove(r, moved, to: landing, from: third, index: landing.items.count, since: m4, now)
+            expectOverflowTurn(r, to: landing, since: m4)
+            r.observe("dropped on a full page")
         }
     },
     Case("J5", "filling", "Dragging an icon off the shelf takes it off that page only; its app stays on disk and the shelf stays open", blocked: { noFilling($0) }) { r in
