@@ -308,8 +308,8 @@ final class PageStrip {
 
     // MARK: Build
 
-    /// One title per page, measured once here so a commit only flips `isHidden`. The chevron sits 6 pt after the title,
-    /// centred on its cap height (Paper 5IH-1).
+    /// One title per page, measured and drawn once here so a commit or an open only flips `isHidden`. The chevron sits
+    /// 6 pt after the title, centred on its cap height (Paper 5IH-1).
     private func buildTitles(_ pages: [Page], on stage: CALayer) {
         let font = Self.titleFont
         let height = layout.size.height
@@ -329,6 +329,7 @@ final class PageStrip {
             title.truncationMode = .end
             title.contentsScale = 2
             title.isHidden = true
+            title.displayIfNeeded()
             stage.addSublayer(title)
             titles.append(title)
             let width = min(ceil((page.title as NSString).size(withAttributes: [.font: font]).width), maxWidth)
