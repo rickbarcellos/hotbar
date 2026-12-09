@@ -128,6 +128,18 @@ public struct Library: Hashable, Sendable {
             let d = try position(of: destination, in: pages)
             pages[s].items.remove(at: try position(of: app, in: pages[s].items))
             try insert(app, into: &pages[d].items, at: index)
+        case let .relinkApp(old, new):
+            var found = false
+            for p in pages.indices {
+                guard let i = pages[p].items.firstIndex(of: old) else { continue }
+                found = true
+                if pages[p].items.indices.contains(where: { $0 != i && pages[p].items[$0].path == new.path }) {
+                    pages[p].items.remove(at: i)
+                } else {
+                    pages[p].items[i] = new
+                }
+            }
+            guard found else { throw .appNotFound(old) }
         case let .setPageShortcut(id, shortcut):
             pages[try position(of: id, in: pages)].shortcut = shortcut
         case let .setColorway(id, colorway):

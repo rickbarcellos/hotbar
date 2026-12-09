@@ -10,6 +10,9 @@ public enum Edit: Hashable, Sendable {
     case removeApp(AppRef, page: PageID)
     /// Moves the app to the index on the destination page, counted after it leaves the source page.
     case moveApp(AppRef, from: PageID, to: PageID, at: Int)
+    /// Points every page that holds the app at another copy, in place. A page that already holds the new path drops the
+    /// old entry instead, so the edit converges however often it runs.
+    case relinkApp(AppRef, to: AppRef)
     case setPageShortcut(PageID, Shortcut?)
     case setColorway(PageID, Colorway?)
     case setToggleShortcut(Shortcut?)

@@ -91,7 +91,17 @@ public struct DockBand: Sendable {
     /// - `screenCentre` centres on the visible frame.
     /// - `free` opens at `freeOrigin`, relative to the screen's bottom-left corner so it follows the display when the
     ///   arrangement changes, or centres like `screenCentre` before the first drag.
-    public func shelfFrame(size: CGSize, placement: Placement, dockAnchor: CGPoint?, freeOrigin: CGPoint?) -> CGRect {
+    /// - `strip` adds a strip of that height above the header (Paper 18a): the shelf grows upward and keeps its header,
+    ///   grid and dots where they would be without it, moving down only as far as the screen needs.
+    public func shelfFrame(size: CGSize, strip: CGFloat = 0, placement: Placement, dockAnchor: CGPoint?, freeOrigin: CGPoint?) -> CGRect {
+        let frame = baseFrame(size: size, placement: placement, dockAnchor: dockAnchor, freeOrigin: freeOrigin)
+        guard strip > 0 else { return frame }
+        let height = size.height + strip
+        let y = Self.clamp(frame.minY, low: screen.minY + Self.gap, high: visible.maxY - Self.gap - height)
+        return CGRect(x: frame.minX, y: y.rounded(), width: size.width, height: height)
+    }
+
+    private func baseFrame(size: CGSize, placement: Placement, dockAnchor: CGPoint?, freeOrigin: CGPoint?) -> CGRect {
         let centred = CGPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2)
         let origin: CGPoint
         switch placement {
