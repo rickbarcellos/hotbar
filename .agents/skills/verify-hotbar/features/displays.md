@@ -1,6 +1,6 @@
 # Two displays
 
-The shelf opens on the display under the pointer. A Dock click on the external opens above that icon, and each display remembers its own Dock-click point for the shortcut, the page shortcuts and other reopens. Both displays open on the same last committed page. A display change logs `screen_changed`, rebuilds the anchors, re-renders the icons at the sharpest scale, and moves an open shelf to the display under the pointer. A full-screen app on one display doesn't make the other switch Spaces.
+The shelf opens on the display under the pointer. A Dock click on the external opens above that icon, and each display remembers its own Dock-click point for the shortcut, the page shortcuts and other reopens. Both displays open on the same last committed page. ⌃⌥⌘H on the other display while the shelf is open closes it rather than moving it, and no case covers that. An edit, or the notice closing, resizes the shelf on the display it's on, even when an icon was let go on the other display ([Filling pages](./filling.md)). A display change logs `screen_changed`, re-reads the Dock's settings, rebuilds Hotbar's invisible anchor windows, re-renders the icons if the sharpest display's scale changed, and moves an open shelf to the display under the pointer. Dock-click points survive the change unadjusted, so after a re-arrangement the shelf can sit clamped at a display's edge until that display's next Dock click. A full-screen app on one display doesn't make the other switch Spaces.
 
 ## Sub-features
 
@@ -20,7 +20,8 @@ The shelf opens on the display under the pointer. A Dock click on the external o
 Preconditions:
 
 - Two displays connected (`doctor` lists them). G1–G4 are blocked with "needs a second display; one is connected" otherwise. The CI runner has one 1024 × 768 Apple Virtual display, so G1–G4 run only on Rick's Mac. G5 is blocked everywhere.
-- G2 and G3 need the Dock at the bottom: the runner moves it to the external by pushing a bottom edge.
+- The cases treat the non-main display as the external. If the external is the main display, G1–G4 run on the built-in instead, and G4's full screen lands on the external.
+- G2 and G3 keep the snapshot's Dock orientation, so start with a bottom Dock. The runner moves the Dock to the external by pushing that display's bottom edge, and with a side Dock the case reports blocked ("the Dock did not move to <display>").
 
 - **Right screen.** Run `run G1`. The pointer glides to the external's centre. `show` logs `screen` equal to the external's display id, and the shelf window lies inside the external's bounds.
 - **Dock on the external.** Run `run G2`. The runner pushes against the external's bottom edge until the Dock's AX list is hosted there, then clicks the icon. `show` logs the external's id and sits above the clicked icon. The case moves the Dock back afterwards.
@@ -30,5 +31,7 @@ Preconditions:
 
 ## Gotchas
 
-- G3 looks for the built-in's last Dock-click `show` anywhere in the state log. Under `run all` that line can come from B4 to B6, which used an auto-hidden or side Dock, so G3 can fail with the app right. Run G3 after a fresh `launch`, or with only G cases, until it records its own built-in Dock click first. That change needs a two-display run to prove, so it isn't made yet.
+- G3 looks for the built-in's last Dock-click `show` anywhere in the state log, but the app keeps Dock-click points in memory only. If that click ran under another Dock (auto-hide in B4, a side Dock in B5 or B6, full screen in D3 or D4), or before a J case relaunched the app, G3 can fail with the app right. Run G3 after a fresh `launch`, or with only G cases, until it records its own built-in Dock click first. That change needs a two-display run to prove, so it isn't made yet.
 - Moving the Dock between displays is pointer state, not a setting, so the snapshot doesn't restore it. If G2 or G3 stops after moving it, the cases after it run with the Dock on the external until the run moves it back after its last case. An aborted run or a crash skips that, and `cleanup.json` reports `dock_host_matches_start: false`.
+- A display without the Dock gets an estimated Dock band, tile size + 30 pt along the Dock's edge. The shelf sits clear of it, centred until that display gets a Dock click. An outside click in that band hands focus back and starts the swallow window, and a Finder or `open` reopen with the pointer there logs `trigger` `dock` and saves a Dock-click point. No case covers it.
+- `screen_changed` carries the shelf's frame from before it moves, so read the moved frame with `hd observe`.
