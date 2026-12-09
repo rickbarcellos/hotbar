@@ -75,8 +75,14 @@ enum Fixture {
     }
 
     static func write(to url: URL, pages count: Int = defaultPages) throws {
-        let pages = pages(count).map { ["id": $0.id, "title": $0.title, "items": $0.items.map { ["bundleID": $0.bundleID, "path": $0.path] }] as [String: Any] }
-        let data = try JSONSerialization.data(withJSONObject: ["schema": 1, "pages": pages], options: [.prettyPrinted, .sortedKeys])
+        try write(pages(count), to: url)
+    }
+
+    /// Any pages as a library file, for a case that relaunches the app on its own library. A schema above 1 is a newer
+    /// Hotbar's file.
+    static func write(_ pages: [Page], to url: URL, schema: Int = 1) throws {
+        let pages = pages.map { ["id": $0.id, "title": $0.title, "items": $0.items.map { ["bundleID": $0.bundleID, "path": $0.path] }] as [String: Any] }
+        let data = try JSONSerialization.data(withJSONObject: ["schema": schema, "pages": pages], options: [.prettyPrinted, .sortedKeys])
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
     }
@@ -88,7 +94,8 @@ enum Fixture {
         return file.pages
     }
 
-    private static func app(_ path: String) -> App? {
+    /// The app at path with its bundle ID, or nil when this Mac lacks it.
+    static func app(_ path: String) -> App? {
         guard let id = Bundle(path: path)?.bundleIdentifier else { return nil }
         return App(bundleID: id, path: path)
     }

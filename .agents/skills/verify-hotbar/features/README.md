@@ -1,6 +1,6 @@
 # Hotbar verification map
 
-This directory is the maintained source for verifying what a Hotbar user sees and feels: the shelf opening, closing, taking or leaving focus, and where it lands across the Dock, Spaces, Stage Manager and displays, plus the pages it shows, moving between them and launching from them. Case ids A to G match the S2 checklist (`hotbar_studio/03_build/spikes/s2_focus_spaces/CHECKLIST.md`), H covers the page M2 added and the pages M3 added, and `.agents/skills/verify-hotbar/scripts/hd run <ID>` drives it.
+This directory is the maintained source for verifying what a Hotbar user sees and feels: the shelf opening, closing, taking or leaving focus, and where it lands across the Dock, Spaces, Stage Manager and displays, plus the pages it shows, moving between them, launching from them and filling them. Case ids A to G match the S2 checklist (`hotbar_studio/03_build/spikes/s2_focus_spaces/CHECKLIST.md`), H covers the page M2 added and the pages M3 added, J covers filling and arranging pages, missing apps and library recovery (M4), and `.agents/skills/verify-hotbar/scripts/hd run <ID>` drives it.
 
 ## Baseline preconditions
 
@@ -13,7 +13,7 @@ This directory is the maintained source for verifying what a Hotbar user sees an
 
 - Use the real user path only: the posted shortcut, a real mouse-up on the Dock icon, a real click outside. Never use AX `AXPress` on the Dock item or call the app's internals.
 - Find the Dock item by its URL in the Dock's AX tree, never by position.
-- Clicks are allowed only on the shelf, Hotbar's page menu, this run's TextEdit, the Dock, bare desktop, or Finder (C1). Scroll events go only to the shelf, with the pointer over its window. Typing goes only to a key shelf or this run's TextEdit.
+- Clicks are allowed only on the shelf, Hotbar's page menu, Hotbar's missing-app popover, this run's TextEdit, the Dock, bare desktop, or Finder (C1). A drag lets go only on the shelf or this run's TextEdit, and a Finder drag starts only on a Finder window. Scroll events go only to the shelf, with the pointer over its window. Typing goes only to a key shelf, this run's TextEdit, or Hotbar's open panel while Hotbar is frontmost and holds focus.
 - A case that changes a setting declares it as its environment. The runner applies it and restores the snapshot afterwards.
 
 ## Proof and skip reporting
@@ -38,3 +38,4 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Two displays](./displays.md): right screen and per-display anchors (G1–G5).
 - [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).
 - [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, and per-page shortcuts (H2–H6).
+- [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, and library recovery (J1–J7).

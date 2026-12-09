@@ -286,6 +286,18 @@ final class Input {
         }
     }
 
+    /// Keeps the held button still where drag left it, as a hand resting mid-drag does: no events, so the app sees only
+    /// its drag session's periodic updates or its own timers.
+    func hold(_ seconds: Double) throws {
+        trace("hold", ["at": heldMouse.map { point($0) as Any } ?? NSNull(), "s": seconds])
+        do {
+            try pause(seconds)
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
     /// Releases the button mouseDown holds, where it went down or where drag left it.
     func mouseUp() throws {
         guard let p = heldMouse else { return }

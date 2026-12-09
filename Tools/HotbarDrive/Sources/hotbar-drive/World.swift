@@ -26,6 +26,11 @@ nonisolated enum AX {
         return nil
     }
 
+    /// Every element under e, e included, that matches, in tree order.
+    static func all(_ e: AXUIElement, depth: Int = 10, _ match: (AXUIElement) -> Bool) -> [AXUIElement] {
+        (match(e) ? [e] : []) + (depth > 0 ? children(e).flatMap { all($0, depth: depth - 1, match) } : [])
+    }
+
     static func label(_ e: AXUIElement) -> String {
         [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute].lazy.compactMap { get(e, $0) as String? }.first { !$0.isEmpty } ?? ""
     }
