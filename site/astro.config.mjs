@@ -17,6 +17,7 @@ export default defineConfig({
       RESEND_SEGMENT_ID: secret(),
       LINEAR_API_KEY: secret(),
       CONFIRM_SECRET: secret(),
+      POSTAL_ADDRESS: envField.string({ context: 'server', access: 'public', optional: true }),
     },
   },
 });

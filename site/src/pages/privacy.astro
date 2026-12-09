@@ -2,7 +2,10 @@
 import Layout from '../layouts/Layout.astro';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
+import { POSTAL_ADDRESS } from 'astro:env/server';
 import { LAUNCHED } from '../config';
+
+const followUp = Boolean(POSTAL_ADDRESS?.trim());
 ---
 <Layout
   title="Privacy · Hotbar for Mac"
@@ -21,7 +24,8 @@ import { LAUNCHED } from '../config';
     <h2>This site</h2>
     <p>This site uses cookieless analytics. It sets no cookies.</p>
     <p><strong>Launch list.</strong> If you leave your email, we send one email to confirm it. You join the list only when you confirm. Then we email once to say you’re on it, and once when Hotbar is out. Every email has an unsubscribe link and no tracking. Resend sends them for us.</p>
-    {LAUNCHED && <p><strong>Email me the link.</strong> The address is used only to send that link, once. It isn’t added to a list.</p>}
+    {LAUNCHED && !followUp && <p><strong>Email me the link.</strong> The address is used only to send that link, once. It isn’t added to a list.</p>}
+    {LAUNCHED && followUp && <p><strong>Email me the link.</strong> We email the link once. Two days later Rick sends one follow-up, which Resend holds until then. The first email has a link to skip it. Neither email has tracking, and the address isn’t added to a list. If you unsubscribe from the follow-up, we keep the address only so we don’t email it again.</p>}
 
     <h2>Contact</h2>
     <p>To ask a question or have your data deleted, write to <a href="mailto:hello@gethotbar.app">hello@gethotbar.app</a>.</p>

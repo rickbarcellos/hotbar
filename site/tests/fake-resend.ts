@@ -24,6 +24,7 @@ export function fakeResend(apiKey = 're_test') {
     if (state.outage) return reply(state.outage);
     if (headers.get('authorization') !== `Bearer ${apiKey}`) return reply(401);
     const body = raw ? JSON.parse(raw) : undefined;
+    if (method === 'POST' && path.endsWith('/cancel')) state.cancels += 1;
     const failure = state.fail?.(method, path, body);
     if (failure) return reply(failure);
     const [, resource, item, sub, segment] = path.split('/');
@@ -46,7 +47,6 @@ export function fakeResend(apiKey = 're_test') {
       return reply(200, { id: item, last_event: scheduled.status === 'sent' ? 'delivered' : scheduled.status });
     }
     if (resource === 'emails' && method === 'POST' && sub === 'cancel') {
-      state.cancels += 1;
       if (scheduled?.status !== 'scheduled') return reply(422, { message: 'Email cannot be canceled' });
       scheduled.status = 'canceled';
       return reply(200, { id: item });

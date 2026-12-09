@@ -1,16 +1,17 @@
 import { BodyError, RateLimiter, isEmail, json, readBody } from './http';
-import { cancelEmail, emailStatus, optOutContact, sendEmail, subscribeContact, unsubscribeContact } from './resend';
-import { confirmEmail, downloadLinkEmail, onTheListEmail } from './emails';
+import { cancelEmail, emailStatus, hasContact, optOutContact, sendEmail, subscribeContact, unsubscribeContact } from './resend';
+import { confirmEmail, downloadLinkEmail, followUpEmail, onTheListEmail } from './emails';
 import { signToken, verifyToken, type Claims, type Purpose } from './token';
 import { SITE_URL } from '../config';
 
-export type ListEnv = { RESEND_API_KEY?: string; RESEND_SEGMENT_ID?: string; CONFIRM_SECRET?: string };
+export type ListEnv = { RESEND_API_KEY?: string; RESEND_SEGMENT_ID?: string; CONFIRM_SECRET?: string; POSTAL_ADDRESS?: string };
 type Intent = 'launch' | 'link';
 type Configured = Required<ListEnv>;
 type Actions<P extends Purpose> = { [K in P]: (env: Configured, token: Claims<K>) => Promise<'done' | 'gone'> };
 
 const FROM = 'Hotbar <hello@gethotbar.app>';
 const MAX_TOKEN_CHARS = 512;
+const FOLLOW_UP_DELAY_MS = 48 * 3600_000;
 
 export function parseSubscribe(body: unknown): { email: string; intent: Intent } | null {
   if (!body || typeof body !== 'object') return null;
@@ -24,10 +25,31 @@ const sha256 = async (text: string) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, '0')).join('');
 
 const unsubscribeUrl = async (secret: string, email: string) => `${SITE_URL}/unsubscribe#${await signToken(secret, { purpose: 'unsubscribe', email })}`;
+const skipUrl = async (secret: string, emailId: string) => `${SITE_URL}/skip#${await signToken(secret, { purpose: 'skip', emailId })}`;
 
 async function launchEmail(secret: string, email: string, nowMs: number) {
   const token = await signToken(secret, { purpose: 'confirm', email, issuedAt: Math.floor(nowMs / 1000) });
   return confirmEmail({ confirm: `${SITE_URL}/confirm#${token}`, unsubscribe: await unsubscribeUrl(secret, email) });
+}
+
+async function scheduleFollowUp(env: ListEnv, email: string, nowMs: number): Promise<string | null> {
+  const address = env.POSTAL_ADDRESS?.trim();
+  if (!address || !env.RESEND_API_KEY || !env.CONFIRM_SECRET) return null;
+  try {
+    if (await hasContact(env.RESEND_API_KEY, email)) return null;
+    const optout = await signToken(env.CONFIRM_SECRET, { purpose: 'optout', email });
+    return await sendEmail(env.RESEND_API_KEY, {
+      from: 'Rick at Hotbar <hello@gethotbar.app>',
+      to: [email],
+      replyTo: 'hello@gethotbar.app',
+      ...followUpEmail({ unsubscribe: `${SITE_URL}/unsubscribe#${optout}`, address }),
+      scheduledAt: new Date(nowMs + FOLLOW_UP_DELAY_MS).toISOString(),
+      idempotencyKey: `follow-up/${await sha256(email.toLowerCase())}`,
+    });
+  } catch (e) {
+    console.error(`follow-up: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000), now = Date.now) {
@@ -46,11 +68,17 @@ export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000), now
       console.error('subscribe: not configured');
       return json(503, { error: 'Unavailable' });
     }
+    const nowMs = now();
+    const followUp = input.intent === 'link' ? await scheduleFollowUp(env, input.email, nowMs) : null;
     try {
-      const email = input.intent === 'launch' ? await launchEmail(env.CONFIRM_SECRET!, input.email, now()) : downloadLinkEmail();
+      const email =
+        input.intent === 'launch'
+          ? await launchEmail(env.CONFIRM_SECRET!, input.email, nowMs)
+          : downloadLinkEmail(followUp ? await skipUrl(env.CONFIRM_SECRET!, followUp) : undefined);
       await sendEmail(env.RESEND_API_KEY, { from: FROM, to: [input.email], ...email });
     } catch (e) {
       console.error(`subscribe: ${(e as Error).message}`);
+      if (followUp) await cancelEmail(env.RESEND_API_KEY, followUp).catch((error: Error) => console.error(`follow-up: ${error.message}`));
       return json(502, { error: 'Could not subscribe' });
     }
     return json(200, { ok: true });
