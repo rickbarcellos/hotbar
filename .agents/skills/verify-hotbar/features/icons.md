@@ -1,22 +1,22 @@
 # Page and icons
 
-The shelf shows the first page of the user's library: its title, a hairline, then up to 24 real app icons in a 6 × 4 grid, as tall as the fullest page needs (Paper "1 Shelf"). There's no hover highlight. Resting the pointer on an icon shows the app's name above it after about half a second, then at once on the next icon until the pointer leaves the grid. Pressing an icon darkens it about 20%, and releasing on it launches the app (A9).
+The shelf shows one page of the user's library at a time: its title, a hairline, then up to 24 real app icons in a 6 × 4 grid, as tall as the fullest page needs (Paper "1 Shelf"). Moving between pages is [Pages](./pages.md). There's no hover highlight. Resting the pointer on an icon shows the app's name above it after about half a second, then at once on the next icon until the pointer leaves the grid. Pressing an icon darkens it about 20%, and releasing on it launches the app (A9).
 
 ## Sub-features
 
 - `H1` resting on an icon shows its name after about 500 ms, then at once on the next icon.
-- The pressed state and the launch on mouse-up are A9, in [Outside click and launch](./outside-click-and-launch.md). On the real app every case runs on the fixture page, so each screenshot of the open shelf shows the real grid.
+- The pressed state and the launch on mouse-up are A9, in [Outside click and launch](./outside-click-and-launch.md). On the real app every case runs on the fixture library, so each screenshot of the open shelf shows the real grid.
 
 ## How to get to it (user POV)
 
-- Open the shelf. The page comes from `~/Library/Application Support/Hotbar/library.json`. With no file, or one this version can't read, it shows up to 24 of the Dock's apps on a page titled "Everyday" and writes nothing.
+- Open the shelf. The pages come from `~/Library/Application Support/Hotbar/library.json`. With no file, or one this version can't read, it shows up to 24 of the Dock's apps on a page titled "Everyday" and writes nothing.
 - Rest the pointer on an icon, then move to the next one.
 
 ## Driving it with hotbar-drive
 
 Preconditions:
 
-- `launch` writes the fixture page to `<evidence dir>/library.json` and starts the app with `HOTBAR_LIBRARY` pointing at it. The page is titled "Fixture" and holds up to 24 apps that ship with macOS, Safari first and Calculator in cell 7 (second row, second column). `hd fixture PATH` writes the same file.
+- `launch` writes the fixture library to `<evidence dir>/library.json` and starts the app with `HOTBAR_LIBRARY` pointing at it. Page 1 (id `fixture`) is titled "Fixture" and holds up to 24 apps that ship with macOS, Safari first and Calculator in cell 7 (second row, second column). Page 2 (`fixture-2`, "Second") holds up to 12 other system apps with System Information first, and page 3 (`fixture-3`, "Third") up to 9 with Audio MIDI Setup first. Neither holds an app from page 1, TextEdit or Calculator. The baseline puts the app on page 1, so every case outside the Pages feature sees page 1. `hd fixture PATH` writes the same file, and `--pages N` writes N pages for a bench.
 - H1 needs the real app and a fixture page of at least 10 apps: it rests on cells 8 and 9 (Preview and Stickies on a full page). Otherwise it reports blocked.
 - Icon points come from the logged frame. Cell i is at column i % 6 and row i / 6, in 96 pt cells that start 32 pt in from the shelf's left edge and 73 pt below its top (HotbarCore's `ShelfLayout`).
 
