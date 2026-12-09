@@ -74,6 +74,15 @@ extension ShelfView {
         }
         resultsView.render(content, layout: layout, icon: { [icons] in icons[$0]?.plain }, scale: iconScale, name: { [unowned self] in name(of: $0) },
                            accent: pages[strip.page].accent, badges: numberKeys)
+        var sections: [ShelfResultsView.Section]?
+        if case let .sections(shown) = content { sections = shown }
+        resultsView.buildAccessibility(sections: sections, name: { [unowned self] in name(of: $0) }, open: { [weak self] index in
+            guard let self, index < resultsView.shown.count else { return }
+            onEvent?(.openResult(resultsView.shown[index], reason: "click"))
+        }, openRow: { [weak self] index in
+            guard let self, index < resultsView.rows.count else { return }
+            onEvent?(.openMacApp(resultsView.rows[index], reason: "click"))
+        })
     }
 
     /// The filter's grid pages: a wheel notch or a trackpad swipe moves one shelf of results, at once.

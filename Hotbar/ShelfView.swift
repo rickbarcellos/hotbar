@@ -156,6 +156,8 @@ final class ShelfView: NSView, NSDraggingSource {
     /// The result under a mouse-down, opened if the mouse-up lands on it too.
     var resultsPress: ResultsPress?
     var pageBadgeLayers: [CALayer] = []
+    /// VoiceOver's elements for the shown page, nil until it asks after a change (ShelfAccessibility.swift).
+    var accessibilityTiles: [NSAccessibilityElement]?
 
     enum ResultsPress {
         case tile(Int), row(Int)
@@ -270,6 +272,7 @@ final class ShelfView: NSView, NSDraggingSource {
     /// rasterized once.
     func setIcons(_ rendered: [String: ShelfIcon], scale: CGFloat) {
         icons.merge(rendered) { $1 }
+        invalidateAccessibility()
         iconScale = scale
         refreshTiles()
         showLabel(pointer.named)
@@ -293,6 +296,7 @@ final class ShelfView: NSView, NSDraggingSource {
     func setMissing(_ missing: [String: Relink]) {
         guard missing != self.missing else { return }
         self.missing = missing
+        invalidateAccessibility()
         refreshTiles()
     }
 
@@ -314,6 +318,7 @@ final class ShelfView: NSView, NSDraggingSource {
         let old = self.library
         self.library = library
         defer { landing = nil }
+        invalidateAccessibility()
         let samePages = old.pages.map(\.id) == library.pages.map(\.id) && old.pages.map(\.title) == library.pages.map(\.title)
         if !samePages || shortcuts != library.pageShortcuts {
             shortcuts = library.pageShortcuts
@@ -410,6 +415,7 @@ final class ShelfView: NSView, NSDraggingSource {
     /// The menu's check moves, the controller hears of the change, then the pointer catches up with the new page.
     func pageChanged(from left: Int, _ change: PageChange) {
         syncMenu()
+        invalidateAccessibility()
         onEvent?(.page(strip.page, change))
         guard change != .drag else { return }
         pointerFollowsPage(from: left)
@@ -581,7 +587,7 @@ final class ShelfView: NSView, NSDraggingSource {
     // MARK: Page menu
 
     /// The system menu under the title (Paper 5MX-1, 6K9-1), with the chevron pointing up while it's open.
-    private func popUpPageMenu() {
+    func popUpPageMenu() {
         strip.setMenuOpen(true)
         onEvent?(.menuOpened)
         pageMenu.popUp(positioning: nil, at: NSPoint(x: 13, y: layout.size.height - 48), in: self)
@@ -690,6 +696,10 @@ final class ShelfView: NSView, NSDraggingSource {
         separator.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
         view.addSubview(separator)
         addSubview(view)
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.group)
+        view.setAccessibilityLabel(notice.text)
+        text.setAccessibilityElement(false)
         noticeView = view
     }
 

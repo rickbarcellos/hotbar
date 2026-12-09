@@ -149,6 +149,10 @@ final class ShelfResultsView: NSView {
         boxes.firstIndex { $0.contains(point) }
     }
 
+    func rowFrame(_ index: Int) -> CGRect {
+        rowFrames[index]
+    }
+
     func row(at point: CGPoint) -> Int? {
         rowFrames.firstIndex { $0.contains(point) }
     }
