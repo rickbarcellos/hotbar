@@ -80,7 +80,10 @@ struct Env {
     var clickRevealsDesktop: Bool?
 }
 
-enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover }
+/// Where a press may land. window is Hotbar's Settings or Feedback window, menu any menu Hotbar shows (the filter menu,
+/// a menu-bar menu), menuBar an item of Hotbar's menu bar while Hotbar is the menu-bar app, and dockBand bare desktop or
+/// the Dock's own background beside its icons (B7).
+enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover, window, menu, menuBar, dockBand }
 
 /// One item of the page menu, read from the app's AX tree.
 struct PageMenuItem {
@@ -342,13 +345,23 @@ final class Run {
         try input.type(text)
     }
 
-    /// Hotbar's open panel takes keys while Hotbar is the menu-bar app and keyboard focus is in it.
+    /// Hotbar's own windows (the open panel, Settings, Feedback) take keys while Hotbar is the menu-bar app and keyboard
+    /// focus is in it.
     private var panelFocused: Bool { World.frontmost()?.pid == targetPID && World.focusedPID() == targetPID }
 
-    /// A key press for Hotbar's open panel (\u{2318}\u{21E7}G, Return), refused unless Hotbar has the keyboard.
+    /// A key press for Hotbar while it has the keyboard: the open panel's \u{2318}\u{21E7}G and Return, \u{2318}, for its
+    /// menu, a combination for the shortcut recorder. Refused otherwise.
     func panelKey(_ combo: String) throws {
         guard dry || panelFocused else {
-            throw DriveError.refused("\(combo) only goes to Hotbar's open panel; frontmost is \(World.frontmost()?.bundle ?? "?"), focus \(World.focused())")
+            throw DriveError.refused("\(combo) only goes to Hotbar while it has the keyboard; frontmost is \(World.frontmost()?.bundle ?? "?"), focus \(World.focused())")
+        }
+        try input.press(combo)
+    }
+
+    /// A key press for the open, key shelf (\u{2318}F, Return, a digit), refused otherwise.
+    func shelfKey(_ combo: String) throws {
+        guard dry || (last?.panelVisible == true && last?.panelKey == true) else {
+            throw DriveError.refused("\(combo) only goes to a visible, key shelf (last state: \(last?.summary ?? "none"))")
         }
         try input.press(combo)
     }
@@ -361,6 +374,13 @@ final class Run {
     /// The click rule for any press or release at p: the window on top there must be the target's.
     func require(_ target: ClickTarget, at p: CGPoint, _ what: String) throws {
         guard !dry else { return }
+        if target == .menuBar {
+            let el = AX.element(at: p)
+            guard World.frontmost()?.pid == targetPID, let el, AX.pid(el) == targetPID, AX.role(el) == kAXMenuBarItemRole else {
+                throw DriveError.refused("\(what) at \(point(p)) would not land on Hotbar's menu bar (frontmost \(World.frontmost()?.bundle ?? "?"), element \(el.map { "\(AX.role($0)) of pid \(AX.pid($0))" } ?? "none"))")
+            }
+            return
+        }
         let w = World.topWindow(at: p)
         guard allows(target, w) else {
             throw DriveError.refused("\(what) at \(point(p)) would land on \(w?.owner ?? "the desktop") (layer \(w?.layer ?? 0)), not \(target.rawValue)")
@@ -376,6 +396,10 @@ final class Run {
         case .desktop: w == nil
         case .finder: w?.owner == "Finder"
         case .popover: w?.pid == targetPID && w?.id != shelfWindow(openState(since: launchMark))?.id
+        case .window: w.map { $0.pid == targetPID && $0.layer == 0 && $0.id != shelfWindow(openState(since: launchMark))?.id } ?? false
+        case .menu: w.map(isPageMenu) ?? false
+        case .menuBar: false
+        case .dockBand: w == nil || w?.pid == World.dockPID
         }
     }
 
@@ -859,7 +883,7 @@ final class Run {
     // MARK: Hotbar's own controls (AX)
 
     /// The target's AX windows, its menu bar left out: the shelf, the missing-app popover, the open panel.
-    private var targetWindows: [AXUIElement] { AX.children(AXUIElementCreateApplication(targetPID)).filter { AX.role($0) != kAXMenuBarRole } }
+    var targetWindows: [AXUIElement] { AX.children(AXUIElementCreateApplication(targetPID)).filter { AX.role($0) != kAXMenuBarRole } }
 
     /// The frame of a target button by its accessibility title (the notice strip's "Close"), inside area when given.
     func targetButton(_ title: String, inside area: CGRect?) -> CGRect? {
