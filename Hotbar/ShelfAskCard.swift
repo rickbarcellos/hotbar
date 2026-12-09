@@ -95,8 +95,11 @@ final class AskCardStrip: NSView {
         let attachment = NSTextAttachment()
         attachment.image = ShelfGlyph.star.tinted(.white)
         attachment.bounds = CGRect(x: 0, y: -1, width: 12, height: 12)
+        let gap = NSTextAttachment()
+        gap.image = NSImage(size: NSSize(width: 6, height: 1))
+        gap.bounds = CGRect(x: 0, y: 0, width: 6, height: 1)
         let text = NSMutableAttributedString(attachment: attachment)
-        text.addAttribute(.kern, value: 6, range: NSRange(location: 0, length: text.length))
+        text.append(NSAttributedString(attachment: gap))
         text.append(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor.white]))
         button.attributedTitle = text
         let width = ceil((title as NSString).size(withAttributes: [.font: font]).width) + 12 + 6 + 22

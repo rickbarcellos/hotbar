@@ -344,6 +344,7 @@ struct PagesTab: View {
                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                presenting: deleting) { page in
             Button("Delete", role: .destructive) { delete(page.id) }
+                .keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Its apps stay on your Mac.")
