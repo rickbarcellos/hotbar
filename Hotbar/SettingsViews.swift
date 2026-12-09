@@ -591,7 +591,7 @@ struct RecorderPill: View {
     }
 
     private func value(recording: Bool, line: String?) -> String {
-        guard recording else { return current?.display ?? "None" }
+        guard recording else { return current?.display ?? "Record" }
         guard let attempt = model.recorder.attempt, let line else { return "Recording" }
         return "Recording, \(attempt.display), \(line)"
     }
