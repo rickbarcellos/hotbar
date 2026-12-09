@@ -757,16 +757,20 @@ final class Run {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try write(file)
         var typed = ""
+        var stopped: [String: Any]?
+        let pid = textPID
+        let input: Input = self.input
         try relaunch(on: file) {
             for ch in letters {
-                guard World.frontmost()?.pid == textPID, World.focusedPID() == textPID else {
-                    record("typing-stopped", ["after": typed, "frontmost": World.frontmost()?.bundle ?? "?", "focused": World.focused()])
+                guard World.frontmost()?.pid == pid, World.focusedPID() == pid else {
+                    stopped = ["after": typed, "frontmost": World.frontmost()?.bundle ?? "?", "focused": World.focused()]
                     return
                 }
                 try input.type(String(ch))
                 typed.append(ch)
             }
         }
+        if let stopped { record("typing-stopped", stopped) }
         try pause(0.3)
         return typed
     }
