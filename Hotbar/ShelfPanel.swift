@@ -23,9 +23,18 @@ final class ShelfPanel: NSPanel {
 
     override var canBecomeKey: Bool { !warming }
 
+    /// Pinned, the shelf floats above other windows and takes keys only when a click needs them (architecture.md,
+    /// Panel level). Set when the setting changes, never while opening.
+    func setPinned(_ pinned: Bool) {
+        let level: NSWindow.Level = pinned ? .floating : .popUpMenu
+        guard level != self.level else { return }
+        self.level = level
+        becomesKeyOnlyIfNeeded = pinned
+    }
+
     /// The shelf sees every key first, so Esc, arrows, Return and number keys work while the search field has the keys.
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, let shelf = contentView as? ShelfView, shelf.handleKey(event) { return }
+        if event.type == .keyDown || event.type == .keyUp, let shelf = contentView as? ShelfView, shelf.handleKey(event) { return }
         super.sendEvent(event)
     }
     override var canBecomeMain: Bool { false }
