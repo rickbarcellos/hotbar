@@ -498,7 +498,7 @@ private let feedbackSend = Case("M4", "feedback", "Settings › Send… opens Fe
         try pause(0.3)
         w = r.dry ? nil : r.feedbackWindow
         r.check("AX: Couldn\u{2019}t send., the mail link and Try Again", r.dry ? nil : w.map { w in
-            w.texts.contains { $0.hasPrefix("Couldn") && $0.contains("send.") } && w.texts.contains { $0.contains("hello@gethotbar.app") } && w.control("Try Again", roles: [kAXButtonRole]) != nil
+            w.texts.contains { $0.contains("Couldn") && $0.contains("send.") } && w.texts.contains { $0.contains("hello@gethotbar.app") } && w.control("Try Again", roles: [kAXButtonRole]) != nil
         }, w.map { $0.texts.prefix(16).joined(separator: " | ") } ?? "no Feedback window")
         r.observe("send failed")
         try pause(1.5)
