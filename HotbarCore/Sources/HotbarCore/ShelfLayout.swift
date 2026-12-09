@@ -30,6 +30,16 @@ public struct ShelfLayout: Hashable, Sendable {
         CGSize(width: Self.width, height: Self.gridTop + CGFloat(rows) * Self.cell + Self.gridBottom)
     }
 
+    /// Everything under the header's separator down to the shelf's bottom edge. Pages scroll inside it.
+    public var viewport: CGRect {
+        CGRect(x: 0, y: 0, width: Self.width, height: size.height - Self.header)
+    }
+
+    /// The distance between two pages on the strip, a whole viewport, so no neighbour shows at rest.
+    public var pitch: CGFloat {
+        viewport.height
+    }
+
     public var grid: CGRect {
         CGRect(x: Self.gridLeft, y: Self.gridBottom, width: CGFloat(Self.columns) * Self.cell, height: CGFloat(rows) * Self.cell)
     }
