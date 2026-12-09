@@ -7,7 +7,8 @@ of round(interval / period) - 1; a tracking commit is late when Core Animation's
 lands after that frame's target timestamp. Each tick's interval is the time since the tick before it. First-visit
 flips, the first flip onto each page, get their own line. The bench forces the springs even with Reduce Motion on, and
 a flip that settles in under MIN_SETTLE_S means it measured something shorter than a spring. Standard library only.
-Exits 1 on any hitch, dropped frame or late commit, a flip shorter than a spring, or fewer than 100 flips.
+Exits 1 on any hitch, dropped frame or late commit, a flip shorter than a spring, or fewer than 100 flips. Also exits 1,
+printing the stage and reason, when the bench stopped early and ended the CSV with an error row, or wrote no CSV.
 """
 import csv
 import statistics
@@ -49,11 +50,23 @@ def line(name, s):
 
 
 def main(path):
-    with open(path) as f:
-        text = f.read()
-    if text.startswith("error,"):
-        print(f"{path}: {text.strip()}")
-        print("FAIL  the bench ran")
+    try:
+        with open(path) as f:
+            text = f.read()
+    except FileNotFoundError:
+        print(f"{path}: no CSV; Hotbar quit or was stopped before writing one")
+        print("FAIL  the bench ran to the end")
+        return 1
+    table = [r for r in csv.reader(text.splitlines()) if r]
+    errors = [r for r in table if r[0] == "error"]
+    if errors:
+        stage = errors[-1][1] if len(errors[-1]) > 1 else "unknown stage"
+        reason = ",".join(errors[-1][2:]) or "no reason given"
+        ticks = [r for r in table[1:] if r[0] != "error"]
+        print(path)
+        print(f"ERROR  the flip bench stopped at {stage}: {reason}")
+        print(f"       {len(ticks)} ticks over {len({r[0] for r in ticks if r[0]})} flips were recorded first")
+        print("FAIL  the bench ran to the end")
         return 1
     rows = list(csv.DictReader(text.splitlines()))
     if len(rows) < 2:

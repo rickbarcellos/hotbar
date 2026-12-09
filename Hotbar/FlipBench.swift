@@ -6,6 +6,8 @@ import QuartzCore
 /// as a trackpad gesture and odd flips as one wheel notch, ping-ponging between the first and last page, and records
 /// every display-link tick. Writes the CSV and quits; `Tools/Bench/analyze_flips.py` checks it for hitches. Pages
 /// aren't visited before, so each one's first flip is measured too. The only place Hotbar runs a display link.
+/// A hide, missing icons, a stalled display link or the hard cap (`BenchWatchdog`) ends the run early: the CSV keeps
+/// the ticks so far and ends with an `error` row.
 final class FlipBench: NSObject {
     static let flips = 100
     /// S3's gesture: 3.5% of the pitch on each of 10 frames, 35% at about 1.6 pt/ms on a 120 Hz display.
@@ -50,7 +52,10 @@ final class FlipBench: NSObject {
     private var tracked = 0
     private var startAt: CFTimeInterval = .infinity
     private var settledAt: CFTimeInterval = 0
-    private var iconWaits = 0
+    private var watchdog = BenchWatchdog(at: CACurrentMediaTime())
+    private var watchTimer: Timer?
+    private var screenObserver: (any NSObjectProtocol)?
+    private var done = false
     private let systemReducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
     init?(shelf: ShelfController) {
@@ -62,24 +67,33 @@ final class FlipBench: NSObject {
         url = URL(fileURLWithPath: path)
         super.init()
         guard view.strip.count >= 2 else {
-            try? "error,fewer than two pages\n".write(to: url, atomically: true, encoding: .utf8)
-            after(0.3) { _ in NSApp.terminate(nil) }
+            finish(failure: "fewer than two pages", stage: "setup")
             return
         }
         view.strip.forcesSprings = true
+        shelf.onHide = { [weak self] reason in self?.finish(failure: "shelf hidden by \(reason.rawValue)") }
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchdog.screensChanged(at: CACurrentMediaTime()) }
+        }
+        let watchTimer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watch() }
+        }
+        RunLoop.main.add(watchTimer, forMode: .common)
+        self.watchTimer = watchTimer
         after(1.0) { $0.start() }
     }
 
     private var strip: PageStrip { view.strip }
 
-    /// Waits up to 10 s more for the icons, so none land mid-run.
+    /// Waits for the icons, so none land mid-run; the watchdog gives up on them.
     private func start() {
-        if !view.hasIcons, iconWaits < 40 {
-            iconWaits += 1
-            return after(0.25) { $0.start() }
-        }
+        guard !done else { return }
+        if !view.hasIcons { return after(0.25) { $0.start() } }
         ticks.reserveCapacity(16_384)
         shelf.trigger(.hotkey)
+        guard !done else { return }
         let fps = Float(shelf.panel.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 120)
         let link = view.displayLink(target: self, selector: #selector(tick(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
@@ -87,6 +101,13 @@ final class FlipBench: NSObject {
         self.link = link
         installCommitStamp()
         startAt = CACurrentMediaTime() + 0.5
+        watchdog.flipping(at: CACurrentMediaTime())
+    }
+
+    private func watch() {
+        guard let stall = watchdog.stall(at: CACurrentMediaTime()) else { return }
+        let panel = shelf.panel
+        finish(failure: "\(stall); panel \(panel.isVisible ? "ordered in" : "ordered out") on display \(panel.screen?.displayID ?? 0)")
     }
 
     /// Runs after Core Animation's commit, like OpenBench's.
@@ -105,6 +126,7 @@ final class FlipBench: NSObject {
 
     @objc private func tick(_ link: CADisplayLink) {
         let fire = MachTime.absoluteNs()
+        watchdog.ticked(at: CACurrentMediaTime())
         let now = link.timestamp
         let period = link.targetTimestamp - link.timestamp
         var drove = false
@@ -162,9 +184,13 @@ final class FlipBench: NSObject {
         settledAt = CACurrentMediaTime() + duration + 2 * period
     }
 
-    private func finish() {
+    /// A failure adds an `error,<stage>,<reason>` row after the ticks so far.
+    private func finish(failure: String? = nil, stage: String? = nil) {
+        guard !done else { return }
+        done = true
         link?.invalidate()
         link = nil
+        watchTimer?.invalidate()
         if let observer { CFRunLoopObserverInvalidate(observer) }
         let rows = ticks.map { t in
             [
@@ -174,8 +200,16 @@ final class FlipBench: NSObject {
                 String(format: "%.2f", t.offset), systemReducesMotion ? "1" : "0",
             ].joined(separator: ",")
         }
-        try? (([Self.header] + rows).joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        let error = failure.map { ["error,\(stage ?? stageName),\($0)"] } ?? []
+        try? (([Self.header] + rows + error).joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
         after(0.3) { _ in NSApp.terminate(nil) }
+    }
+
+    private var stageName: String {
+        switch watchdog.stage {
+        case .icons: "icons"
+        case .flipping: flip < 0 ? "opening" : "flip \(flip + 1) of \(Self.flips)"
+        }
     }
 
     private func after(_ seconds: Double, _ action: @escaping @MainActor (FlipBench) -> Void) {

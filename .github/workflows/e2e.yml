@@ -152,9 +152,9 @@ jobs:
           done
           # The flip bench: this ref flips through the six pages on its own, writes flips.csv and quits.
           open -g -n --env HOTBAR_FLIP_BENCH="$bench/flips.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
-          for _ in $(seq 1 180); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
+          for _ in $(seq 1 200); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
           pkill -f "$head_app/Contents/MacOS/Hotbar" || true
-          python3 Tools/Bench/analyze_flips.py "$bench/flips.csv" > "$bench/flips.txt" 2>&1 || echo "::warning::the flip bench reported a hitch on the VM; see flips.txt"
+          python3 Tools/Bench/analyze_flips.py "$bench/flips.csv" > "$bench/flips.txt" 2>&1 || echo "::warning::the flip bench failed on the VM (a hitch or an early stop); see flips.txt"
           open -g -n --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
           sleep 5
           $HD key ctrl+opt+cmd+h --immediate > /dev/null || true

@@ -9,6 +9,8 @@ final class ShelfController {
     let panel: ShelfPanel
     private(set) var state = ShelfState.hidden(lastDismissal: nil)
     var placement = Placement.dock(.centre)
+    /// The flip bench hears about every hide.
+    var onHide: ((HideReason) -> Void)?
 
     private let view: ShelfView
     private let pages: [Page]
@@ -130,6 +132,7 @@ final class ShelfController {
         case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
         case .esc, .sameTrigger, .outsideClick(inDockBand: true, _): handBack()
         }
+        onHide?(dismissal.reason)
     }
 
     private func outsideClick(_ event: NSEvent) {
