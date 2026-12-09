@@ -95,6 +95,7 @@ extension ShelfController {
         session.factsTask?.cancel()
         macSearch.stop()
         session = SearchSession(query: ShelfQuery(scope: session.query.scope))
+        setAskHidden(false)
         view.show(nil)
     }
 
@@ -114,6 +115,7 @@ extension ShelfController {
 
     /// Redraws the shelf for the session: the plain page with none.
     func refreshResults() {
+        setAskHidden(session.searching)
         guard session.isActive else { return view.show(nil) }
         let results = currentResults
         if case let .search(sections) = results, sections.isEmpty {

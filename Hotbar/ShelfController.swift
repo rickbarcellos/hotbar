@@ -50,6 +50,8 @@ final class ShelfController {
     /// The search or filter on the shelf now (ShelfControllerSearch.swift).
     var session = SearchSession()
     let macSearch = MacAppSearch()
+    private var askCard = AskCardStore.load()
+    private var dayObserver: (any NSObjectProtocol)?
 
     /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another. A load that
     /// found a problem says so in the notice strip.
@@ -66,6 +68,7 @@ final class ShelfController {
             view.setNotice(notice.strip(showsFile: loaded.kept != nil))
             stateLog?.record(.notice, reason: notice.reason)
         }
+        decideAskCard()
         prepareIcons()
         checkPresence()
         installCommitObserver()
@@ -77,7 +80,13 @@ final class ShelfController {
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkPresence() }
+            MainActor.assumeIsolated {
+                self?.checkPresence()
+                self?.decideAskCard()
+            }
+        }
+        dayObserver = NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.decideAskCard() }
         }
         trackPreviousApp()
         warm()
@@ -144,6 +153,7 @@ final class ShelfController {
         panel.warming = false
         panel.makeKey()
         view.syncMenu()
+        countAskDay()
         if outsideClickMonitor == nil {
             outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
                 [weak self] event in self?.outsideClick(event)
@@ -168,6 +178,7 @@ final class ShelfController {
         endSession()
         view.reset()
         stateLog?.record(.hide, reason: logged ?? dismissal.reason.rawValue, page: pages[lastPage].id)
+        decideAskCard()
         switch dismissal {
         case _ where !handsBack, .launch: break
         case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
@@ -319,6 +330,7 @@ final class ShelfController {
         case let .openMacApp(app, reason): launch(app.app, reason: reason)
         case let .addMacApp(app): addFromMac(app)
         case let .focus(index, reason): stateLog?.record(.focus, reason: reason, index: index)
+        case let .askCard(action): askCardPicked(action)
         }
     }
 
@@ -522,6 +534,64 @@ final class ShelfController {
             let copy = AppRef(bundleID: Bundle(url: url)?.bundleIdentifier ?? app.bundleID, path: url.standardizedFileURL.path)
             self?.apply([.relinkApp(app, to: copy)], reason: "locate", page: page)
         }
+    }
+
+    // MARK: Ask card
+
+    /// Whether the next open shows the ask: at launch, after every close, on a new day and on wake, never while opening,
+    /// so the strip is in place before the shelf orders in.
+    private func decideAskCard() {
+        guard !state.isShown else { return }
+        view.setAskCard(askCard != .done && askCard.shows(on: AskCardStore.today))
+    }
+
+    /// After the first frame: this open counts as a day of use, unless a notice strip took the top of the shelf.
+    private func countAskDay() {
+        guard askCard != .done, view.notice == nil else { return }
+        let next = askCard.opened(on: AskCardStore.today)
+        if next != askCard {
+            askCard = next
+            AskCardStore.save(next)
+        }
+        if view.showsAskCard { stateLog?.record(.askCard, reason: "shown") }
+    }
+
+    /// Any button ends the ask for good, and the strip goes with the header, grid and dots staying put (Paper 18b). Star
+    /// opens the repository in the browser; Send feedback closes the shelf for the Feedback window, which would
+    /// otherwise open under it.
+    private func askCardPicked(_ action: AskCardStrip.Action) {
+        askCard = .done
+        AskCardStore.save(.done)
+        stateLog?.record(.askCard, reason: action.rawValue)
+        view.setAskCard(false)
+        if state.isShown { resizeKeepingHeader() }
+        switch action {
+        case .star:
+            if let url = URL(string: "https://github.com/rickbarcellos/hotbar") { NSWorkspace.shared.open(url) }
+        case .feedback:
+            if state.dismiss(.esc) { hide(.esc, logged: "feedback", handsBack: false) }
+            onOpenFeedback?("ask_card")
+        case .close:
+            break
+        }
+    }
+
+    /// The search field hides the ask while it's open.
+    func setAskHidden(_ hidden: Bool) {
+        let before = view.stripHeight
+        view.setAskHidden(hidden)
+        if state.isShown, view.stripHeight != before { resizeKeepingHeader() }
+    }
+
+    /// The strip above the header came or went: the header, grid and dots stay where they are, and a shelf that would
+    /// leave the screen moves down just enough.
+    private func resizeKeepingHeader() {
+        var frame = panel.frame
+        frame.size.height = view.frame.height
+        if let visible = panel.screen?.visibleFrame, frame.maxY > visible.maxY - DockBand.gap {
+            frame.origin.y = max(visible.minY, visible.maxY - DockBand.gap - frame.height)
+        }
+        panel.setFrame(frame, display: true)
     }
 
     // MARK: Notice

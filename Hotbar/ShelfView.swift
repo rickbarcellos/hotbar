@@ -71,6 +71,7 @@ final class ShelfView: NSView, NSDraggingSource {
         case allPages
         /// The keyboard moved the focus ring; `reason` is arrow or page.
         case focus(Int, reason: String)
+        case askCard(AskCardStrip.Action)
     }
 
     /// What a search or a filter shows instead of the plain page.
@@ -176,6 +177,9 @@ final class ShelfView: NSView, NSDraggingSource {
     private var labelTimer: Timer?
     private var gridArea: NSTrackingArea?
     private var noticeView: NSView?
+    private var askStrip: AskCardStrip?
+    /// The ask hides while the search field is open (Captain, 2026-12-09).
+    private var askHidden = false
     private(set) var notice: Notice?
     /// Where the button went down on an icon, until the pointer moves far enough to drag it.
     var pressPoint: NSPoint?
@@ -608,9 +612,37 @@ final class ShelfView: NSView, NSDraggingSource {
 
     // MARK: Notice
 
-    /// The strip above the header, when one shows.
+    /// The strip above the header, when one shows: the notice, or the ask.
     var stripHeight: CGFloat {
-        notice == nil ? 0 : Self.noticeHeight
+        notice != nil || showsAskCard ? Self.noticeHeight : 0
+    }
+
+    var showsAskCard: Bool { askStrip != nil && !askHidden }
+
+    /// The ask's strip, built when the controller decides the next open shows it, never while opening. The notice wins.
+    func setAskCard(_ shown: Bool) {
+        let shown = shown && notice == nil
+        guard shown != (askStrip != nil) else { return }
+        askStrip?.removeFromSuperview()
+        askStrip = nil
+        if shown {
+            let strip = AskCardStrip(width: layout.size.width)
+            strip.frame.origin.y = layout.size.height
+            strip.isHidden = askHidden
+            strip.onAction = { [weak self] in self?.onEvent?(.askCard($0)) }
+            addSubview(strip)
+            askStrip = strip
+        }
+        setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + stripHeight))
+        layoutChrome()
+    }
+
+    func setAskHidden(_ hidden: Bool) {
+        guard hidden != askHidden else { return }
+        askHidden = hidden
+        askStrip?.isHidden = hidden
+        setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + stripHeight))
+        layoutChrome()
     }
 
     /// One line above the header with Show File and ×. The shelf grows 56 pt upward for it and shrinks back without it.
@@ -618,6 +650,10 @@ final class ShelfView: NSView, NSDraggingSource {
         self.notice = notice
         noticeView?.removeFromSuperview()
         noticeView = nil
+        if notice != nil {
+            askStrip?.removeFromSuperview()
+            askStrip = nil
+        }
         setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + stripHeight))
         layoutChrome()
         guard let notice else { return }
@@ -801,6 +837,7 @@ final class ShelfView: NSView, NSDraggingSource {
         buildStage()
         attachStrip()
         if let notice { setNotice(notice) }
+        askStrip?.frame.origin.y = layout.size.height
         header.frame.origin.y = layout.size.height - ShelfLayout.header
         resultsView.frame = NSRect(origin: .zero, size: layout.viewport.size)
         focus = nil
