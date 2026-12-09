@@ -25,14 +25,16 @@ nonisolated final class FeedbackListener: @unchecked Sendable {
         listener.start(queue: queue)
     }
 
-    /// The URL to hand the app as HOTBAR_FEEDBACK_URL, once the listener has a port.
+    /// The URL to hand the app as HOTBAR_FEEDBACK_URL, once the listener has a port. The host is localhost, an unqualified
+    /// name, because App Transport Security refuses plain HTTP to an IP address from macOS 14 on and allows it to an
+    /// unqualified name.
     @MainActor func url(timeout: Double = 3) -> String? {
         let end = Date(timeIntervalSinceNow: timeout)
         while listener.port == nil || listener.port?.rawValue == 0 {
             if Date() >= end { return nil }
             idle(0.02)
         }
-        return listener.port.map { "http://127.0.0.1:\($0.rawValue)/api/feedback" }
+        return listener.port.map { "http://localhost:\($0.rawValue)/api/feedback" }
     }
 
     var requests: [Request] { lock.withLock { received } }
