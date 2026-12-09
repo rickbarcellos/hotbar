@@ -267,11 +267,12 @@ final class ShelfController {
         }
     }
 
-    /// A flip, the page menu or a page shortcut committed another page.
+    /// A flip, the page menu, a page shortcut or a held drag committed another page. A popover over the page left closes.
     private func committed(_ page: Int, _ change: PageChange) {
         _ = state.select(pages[page].id)
         lastPage = page
         stateLog?.record(.page, reason: change.rawValue, page: pages[page].id)
+        closePopover()
     }
 
     /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
