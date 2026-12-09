@@ -67,6 +67,8 @@ final class AskCardStrip: NSView {
         let feedback = ShelfView.pillButton("Send feedback")
         feedback.layer?.backgroundColor = NSColor(white: 1, alpha: 0.10).cgColor
         feedback.frame.origin = NSPoint(x: star.frame.minX - 8 - feedback.frame.width, y: (height - 24) / 2)
+        feedback.setAccessibilityLabel("Send feedback")
+        star.setAccessibilityLabel("Star on GitHub")
         for (button, action) in [(feedback, Action.feedback), (star, .star), (close, .close)] {
             button.refusesFirstResponder = true
             button.target = self
