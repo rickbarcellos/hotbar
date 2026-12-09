@@ -100,6 +100,7 @@ struct Segmented<Value: Hashable>: View {
             }
             .pickerStyle(.segmented)
         }
+        .accessibilityLabel(title)
     }
 }
 

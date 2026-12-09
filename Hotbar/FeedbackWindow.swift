@@ -178,6 +178,7 @@ struct FeedbackView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 8)
                         .accessibilityLabel("Message")
+                        .accessibilityHint(model.form.message.isEmpty ? (model.form.kind == .bug ? "What happened?" : "What’s on your mind?") : "")
                     if model.form.message.isEmpty {
                         Text(model.form.kind == .bug ? "What happened?" : "What’s on your mind?")
                             .foregroundStyle(Color.white.opacity(0.35))
