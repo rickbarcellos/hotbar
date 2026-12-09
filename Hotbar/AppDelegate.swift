@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var feedback: FeedbackWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        MainMenu.install(target: self)
         let loaded = LibraryFile.load()
         let shelf = ShelfController(loaded: loaded)
         self.shelf = shelf
@@ -40,6 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         shelf?.reopen()
         return false
+    }
+
+    @objc func showSettings(_ sender: Any?) {
+        openSettings(reason: "menu")
+    }
+
+    @objc func sendFeedback(_ sender: Any?) {
+        openFeedback(reason: "help")
+    }
+
+    @objc func openWebsite(_ sender: Any?) {
+        NSWorkspace.shared.open(URL(string: "https://gethotbar.app")!)
     }
 
     private func libraryChanged(_ library: Library) {
