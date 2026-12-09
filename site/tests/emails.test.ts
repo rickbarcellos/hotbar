@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { confirmEmail, downloadLinkEmail, onTheListEmail } from '../src/lib/emails';
-import { BREW_COMMAND, DOWNLOAD_URL, X_URL } from '../src/config';
+import { confirmEmail, downloadLinkEmail, followUpEmail, onTheListEmail } from '../src/lib/emails';
+import { BREW_COMMAND, DOWNLOAD_URL, REPO_URL, X_URL } from '../src/config';
 
 const confirm = 'https://gethotbar.app/confirm#abc.123.def';
 const unsubscribe = 'https://gethotbar.app/unsubscribe#abc.def';
+const skip = 'https://gethotbar.app/skip#ghi.jkl';
+const optout = 'https://gethotbar.app/unsubscribe#mno.pqr';
+const address = '1 Infinite Loop, Cupertino, CA 95014';
 
 const emails = [
   { name: '01 confirm', email: confirmEmail({ confirm, unsubscribe }), hrefs: [confirm, unsubscribe, X_URL] },
   { name: '02 on the list', email: onTheListEmail(unsubscribe), hrefs: [unsubscribe, X_URL] },
   { name: '03 download link', email: downloadLinkEmail(), hrefs: [DOWNLOAD_URL, X_URL] },
+  { name: '03 download link with a follow-up', email: downloadLinkEmail(skip), hrefs: [DOWNLOAD_URL, skip, X_URL] },
+  { name: '06 follow-up', email: followUpEmail({ unsubscribe: optout, address }), hrefs: [REPO_URL, optout, X_URL] },
 ];
 
 const attr = (html: string, tag: string, name: string) =>
@@ -73,6 +78,36 @@ describe('emails', () => {
     expect(text).toBe(
       `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Richard Barcellos\n`,
     );
+  });
+
+  it('03 with a follow-up says Rick follows up once and links to skip it', () => {
+    const { subject, html, text } = downloadLinkEmail(skip);
+    expect(subject).toBe('Your Hotbar download link');
+    expect(html).toContain(`You asked at gethotbar.app.<br>Rick follows up once, in two days. <a class="fl" href="${skip}"`);
+    expect(html).toContain('>Skip it</a>');
+    expect(html).not.toContain('Sent once');
+    expect(text).toBe(
+      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked at gethotbar.app.\nRick follows up once, in two days. Skip it: ${skip}\n© 2026 Richard Barcellos\n`,
+    );
+  });
+
+  it('06 asks for a reply and a star, signed by Rick, with an unsubscribe link and the postal address', () => {
+    const { subject, html, text } = followUpEmail({ unsubscribe: optout, address });
+    expect(subject).toBe('How’s Hotbar working for you?');
+    expect(html).toContain('Just hit reply. It comes straight to me.&#847;');
+    expect(html).toContain('>Star on GitHub</a>');
+    expect(html).toContain('>\u2014 Rick</p>');
+    expect(html).toContain(`You asked for the link at gethotbar.app. <a class="fl" href="${optout}"`);
+    expect(html).toContain(`© 2026 Richard Barcellos<br>${address}</p>`);
+    expect(text).toBe(
+      `How’s Hotbar working for you?\n\nYou asked for the download link two days ago. If you’ve had a chance to try it, I’d love to hear what you think. Just hit reply. It comes straight to me.\n\nAnd if it’s earned its spot in your Dock, a star on GitHub helps other people find it:\nhttps://github.com/rickbarcellos/hotbar\n\n\u2014 Rick\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked for the link at gethotbar.app. Unsubscribe: ${optout}\n© 2026 Richard Barcellos\n${address}\n`,
+    );
+  });
+
+  it('06 escapes the postal address', () => {
+    const { html } = followUpEmail({ unsubscribe: optout, address: '<b>1 Main St</b>' });
+    expect(html).not.toContain('<b>1 Main St</b>');
+    expect(html).toContain('&lt;b&gt;1 Main St&lt;/b&gt;');
   });
 
   it('escapes interpolated URLs', () => {

@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const out = process.argv[2] ?? 'emails-out';
 const vite = await createServer({ configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false } });
-const { confirmEmail, onTheListEmail, downloadLinkEmail } = await vite.ssrLoadModule('/src/lib/emails.ts');
+const { confirmEmail, onTheListEmail, downloadLinkEmail, followUpEmail } = await vite.ssrLoadModule('/src/lib/emails.ts');
 await vite.close();
 
 const unsubscribe = 'https://gethotbar.app/unsubscribe#YWRhQGV4YW1wbGUuY29t.c2FtcGxlLXNpZ25hdHVyZQ';
@@ -15,6 +15,8 @@ const emails = {
   '01-confirm': confirmEmail({ confirm: 'https://gethotbar.app/confirm#YWRhQGV4YW1wbGUuY29t.1765238400.c2FtcGxlLXNpZ25hdHVyZQ', unsubscribe }),
   '02-on-the-list': onTheListEmail(unsubscribe),
   '03-download-link': downloadLinkEmail(),
+  '03-download-link-skip': downloadLinkEmail('https://gethotbar.app/skip#NGVmOWE0MTctMDJlOS00ZDM5LWFkNzUtOTYxMWUwZmNjMzNj.c2FtcGxlLXNpZ25hdHVyZQ'),
+  '06-follow-up': followUpEmail({ unsubscribe: 'https://gethotbar.app/unsubscribe#YWRhQGV4YW1wbGUuY29t.b3B0b3V0LXNpZ25hdHVyZQ', address: '[Mailing address, City, ST ZIP]' }),
 };
 
 fs.mkdirSync(out, { recursive: true });

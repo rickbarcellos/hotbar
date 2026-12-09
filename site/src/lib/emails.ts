@@ -1,4 +1,4 @@
-import { BREW_COMMAND, DOWNLOAD_URL, SITE_URL, X_URL } from '../config';
+import { BREW_COMMAND, DOWNLOAD_URL, REPO_URL, SITE_URL, X_URL } from '../config';
 
 export type Rendered = { subject: string; html: string; text: string };
 
@@ -86,19 +86,23 @@ function code(command: string, after: number) {
   );
 }
 
-function footer({ reason, unsubscribe }: { reason: string; unsubscribe?: string }) {
+const lines = (s: string) => esc(s).replace(/\n/g, '<br>');
+
+function footer({ reason, link, address }: { reason: string; link?: { label: string; href: string }; address?: string }) {
   const line = `margin:0;font-family:${SANS};font-size:13px;line-height:20px;color:${LIGHT.secondary}`;
-  const link = unsubscribe
-    ? ` <a class="fl" href="${esc(unsubscribe)}" style="color:${LIGHT.text};text-decoration:underline">Unsubscribe</a>`
+  const anchor = link
+    ? ` <a class="fl" href="${esc(link.href)}" style="color:${LIGHT.text};text-decoration:underline">${esc(link.label)}</a>`
     : '';
-  return (
-    `<tr><td style="padding:48px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
-    `<td class="hl" align="center" style="padding:24px 0 0;border-top:1px solid ${LIGHT.hairline}">` +
-    `<p style="margin:0 0 12px"><a href="${X_URL}" style="display:inline-block;text-decoration:none"><img src="${ASSETS}/x@2x.png" width="16" height="16" alt="Hotbar on X" style="display:block;width:16px;height:16px;border:0"></a></p>` +
-    `<p class="s" style="${line}">${esc(reason)}${link}</p>` +
-    `<p class="s" style="${line};margin-top:4px">${COPYRIGHT}</p>` +
-    '</td></tr></table></td></tr>'
-  );
+  return {
+    html:
+      `<tr><td style="padding:48px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
+      `<td class="hl" align="center" style="padding:24px 0 0;border-top:1px solid ${LIGHT.hairline}">` +
+      `<p style="margin:0 0 12px"><a href="${X_URL}" style="display:inline-block;text-decoration:none"><img src="${ASSETS}/x@2x.png" width="16" height="16" alt="Hotbar on X" style="display:block;width:16px;height:16px;border:0"></a></p>` +
+      `<p class="s" style="${line}">${lines(reason)}${anchor}</p>` +
+      `<p class="s" style="${line};margin-top:4px">${COPYRIGHT}${address ? `<br>${lines(address)}` : ''}</p>` +
+      '</td></tr></table></td></tr>',
+    text: `--\n${ON_X}\n${reason}${link ? ` ${link.label}: ${link.href}` : ''}\n${COPYRIGHT}\n${address ? `${address}\n` : ''}`,
+  };
 }
 
 const header = row(
@@ -141,20 +145,22 @@ ${[header, ...body, foot].join('\n')}
 
 export function confirmEmail(urls: { confirm: string; unsubscribe: string }): Rendered {
   const subject = 'Confirm your email';
+  const foot = footer({ reason: SIGNED_UP, link: { label: 'Unsubscribe', href: urls.unsubscribe } });
   return {
     subject,
     html: layout(
       subject,
       'One tap to join the Hotbar list.',
       [heading('Confirm your email', 12), text('One tap and you’re on the list.', { after: 32 }), button('Confirm email', urls.confirm, 0)],
-      footer({ reason: SIGNED_UP, unsubscribe: urls.unsubscribe }),
+      foot.html,
     ),
-    text: `Confirm your email\n\nOne tap and you’re on the list:\n${urls.confirm}\n\n--\n${ON_X}\n${SIGNED_UP} Unsubscribe: ${urls.unsubscribe}\n${COPYRIGHT}\n`,
+    text: `Confirm your email\n\nOne tap and you’re on the list:\n${urls.confirm}\n\n${foot.text}`,
   };
 }
 
 export function onTheListEmail(unsubscribe: string): Rendered {
   const subject = 'You’re on the list';
+  const foot = footer({ reason: SIGNED_UP, link: { label: 'Unsubscribe', href: unsubscribe } });
   return {
     subject,
     html: layout(
@@ -166,16 +172,20 @@ export function onTheListEmail(unsubscribe: string): Rendered {
         image('shelf@2x.png', 520, 340, 'The Hotbar shelf: app icons on a dark panel above the Dock.', 32),
         text('We’ll email once, when it ships.', { tone: 'primary' }),
       ],
-      footer({ reason: SIGNED_UP, unsubscribe }),
+      foot.html,
     ),
-    text: `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n--\n${ON_X}\n${SIGNED_UP} Unsubscribe: ${unsubscribe}\n${COPYRIGHT}\n`,
+    text: `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n${foot.text}`,
   };
 }
 
-export function downloadLinkEmail(): Rendered {
+export function downloadLinkEmail(skip?: string): Rendered {
   const subject = 'Your Hotbar download link';
-  const reason = 'Sent once, because you asked at gethotbar.app.';
   const requires = 'Requires an Apple silicon Mac with macOS 26 or later.';
+  const foot = footer(
+    skip
+      ? { reason: 'You asked at gethotbar.app.\nRick follows up once, in two days.', link: { label: 'Skip it', href: skip } }
+      : { reason: 'Sent once, because you asked at gethotbar.app.' },
+  );
   return {
     subject,
     html: layout(
@@ -188,8 +198,30 @@ export function downloadLinkEmail(): Rendered {
         code(BREW_COMMAND, 20),
         text(requires, { size: 15 }),
       ],
-      footer({ reason }),
+      foot.html,
     ),
-    text: `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\n${requires}\n\n--\n${ON_X}\n${reason}\n${COPYRIGHT}\n`,
+    text: `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\n${requires}\n\n${foot.text}`,
+  };
+}
+
+export function followUpEmail({ unsubscribe, address }: { unsubscribe: string; address: string }): Rendered {
+  const subject = 'How’s Hotbar working for you?';
+  const ask = 'You asked for the download link two days ago. If you’ve had a chance to try it, I’d love to hear what you think. Just hit reply. It comes straight to me.';
+  const foot = footer({ reason: 'You asked for the link at gethotbar.app.', link: { label: 'Unsubscribe', href: unsubscribe }, address });
+  return {
+    subject,
+    html: layout(
+      subject,
+      'Just hit reply. It comes straight to me.',
+      [
+        heading('How’s Hotbar working for you?', 12),
+        text(ask, { after: 20 }),
+        text('And if it’s earned its spot in your Dock, a star on GitHub helps other people find it.', { after: 32 }),
+        button('Star on GitHub', REPO_URL, 28),
+        text('— Rick', { tone: 'primary' }),
+      ],
+      foot.html,
+    ),
+    text: `How’s Hotbar working for you?\n\n${ask}\n\nAnd if it’s earned its spot in your Dock, a star on GitHub helps other people find it:\n${REPO_URL}\n\n— Rick\n\n${foot.text}`,
   };
 }
