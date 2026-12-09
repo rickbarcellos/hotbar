@@ -701,28 +701,57 @@ final class Run {
     // MARK: Own libraries (filling cases)
 
     /// Writes this case's library into a fresh folder, <out>/libraries/<name>/ (write gets its library.json), relaunches
-    /// the app on it and converges to the case's environment again. The app keeps its backup and any file it sets
-    /// aside in the same folder, which the evidence keeps.
+    /// the app on it with any extra environment, on an empty preferences domain when freshDefaults, and converges to the
+    /// case's environment again. The app keeps its backup and any file it sets aside in the same folder, which the
+    /// evidence keeps.
     @discardableResult
-    func relaunch(_ name: String, _ write: (URL) throws -> Void) throws -> URL {
+    func relaunch(_ name: String, env extra: [String: String] = [:], freshDefaults: Bool = false, _ write: (URL) throws -> Void) throws -> URL {
         let file = URL(fileURLWithPath: s.out).appending(path: "libraries/\(name)/library.json")
         guard !dry else {
-            record("would-relaunch", ["library": file.path])
+            record("would-relaunch", ["library": file.path, "env": extra, "fresh_defaults": freshDefaults])
             return file
         }
         try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try write(file)
-        try relaunch(on: file)
+        try relaunch(on: file, env: extra, freshDefaults: freshDefaults)
         try baseline(env)
         return file
     }
 
-    private func relaunch(on library: URL) throws {
+    /// Like relaunch, and types letters one at a time into TextEdit from the moment the open is requested, as a user
+    /// typing through a login launch does. Each letter goes out only while TextEdit is the menu-bar app and holds keyboard
+    /// focus, so nothing is typed into Hotbar. Returns the letters it posted.
+    func relaunchTyping(_ name: String, letters: String, _ write: (URL) throws -> Void) throws -> String {
+        let file = URL(fileURLWithPath: s.out).appending(path: "libraries/\(name)/library.json")
+        guard !dry else {
+            record("would-relaunch-typing", ["library": file.path, "letters": letters])
+            try input.type(letters)
+            return letters
+        }
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try write(file)
+        var typed = ""
+        try relaunch(on: file) {
+            for ch in letters {
+                guard World.frontmost()?.pid == textPID, World.focusedPID() == textPID else {
+                    record("typing-stopped", ["after": typed, "frontmost": World.frontmost()?.bundle ?? "?", "focused": World.focused()])
+                    return
+                }
+                try input.type(String(ch))
+                typed.append(ch)
+            }
+        }
+        try pause(0.3)
+        return typed
+    }
+
+    private func relaunch(on library: URL, env extra: [String: String] = [:], freshDefaults: Bool = false, whileOpening: () throws -> Void = {}) throws {
         let old = targetPID
-        let r = try Lifecycle.relaunch(&s, library: library)
+        let r = try Lifecycle.relaunch(&s, library: library, env: extra, freshDefaults: freshDefaults, whileOpening: whileOpening)
         launchMark = r.mark
-        record("relaunch", ["old_pid": old, "quit": r.quit, "pid": r.pid, "library": library.path, "state_log_line": r.mark])
+        record("relaunch", ["old_pid": old, "quit": r.quit, "pid": r.pid, "library": library.path, "state_log_line": r.mark, "env": extra, "fresh_defaults": freshDefaults])
     }
 
     /// Runs body, then relaunches the app on a fresh copy of the standard fixture whatever body did, so the cases after
