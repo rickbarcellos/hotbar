@@ -233,7 +233,9 @@ struct FeedbackView: View {
                 if model.phase == .failed {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(SettingsStyle.warning)
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(Color(white: 0x1E / 255), SettingsStyle.warning)
                             Text("Couldn’t send.")
                         }
                         .accessibilityElement(children: .combine)
