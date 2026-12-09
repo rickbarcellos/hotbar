@@ -1,12 +1,13 @@
 import { BodyError, RateLimiter, isEmail, json, readBody } from './http';
-import { sendEmail, subscribeContact, unsubscribeContact } from './resend';
+import { cancelEmail, emailStatus, optOutContact, sendEmail, subscribeContact, unsubscribeContact } from './resend';
 import { confirmEmail, downloadLinkEmail, onTheListEmail } from './emails';
-import { signToken, verifyToken } from './token';
+import { signToken, verifyToken, type Claims, type Purpose } from './token';
 import { SITE_URL } from '../config';
 
 export type ListEnv = { RESEND_API_KEY?: string; RESEND_SEGMENT_ID?: string; CONFIRM_SECRET?: string };
 type Intent = 'launch' | 'link';
 type Configured = Required<ListEnv>;
+type Actions<P extends Purpose> = { [K in P]: (env: Configured, token: Claims<K>) => Promise<'done' | 'gone'> };
 
 const FROM = 'Hotbar <hello@gethotbar.app>';
 const MAX_TOKEN_CHARS = 512;
@@ -56,13 +57,8 @@ export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000), now
   };
 }
 
-function tokenHandler(
-  purpose: 'confirm' | 'unsubscribe',
-  needs: (keyof ListEnv)[],
-  limiter: RateLimiter,
-  now: () => number,
-  act: (env: Configured, email: string) => Promise<void>,
-) {
+function tokenHandler<P extends Purpose>(needs: (keyof ListEnv)[], limiter: RateLimiter, now: () => number, actions: Actions<P>) {
+  const purposes = Object.keys(actions) as P[];
   return async (request: Request, env: ListEnv, ip: string): Promise<Response> => {
     if (request.method !== 'POST') return json(405, { error: 'Method not allowed' }, { allow: 'POST' });
     const wait = limiter.retryAfter(ip);
@@ -76,35 +72,61 @@ function tokenHandler(
     const token = body && typeof body === 'object' ? (body as Record<string, unknown>).token : undefined;
     if (typeof token !== 'string' || !token || token.length > MAX_TOKEN_CHARS) return json(400, { error: 'invalid' });
     if (needs.some((name) => !env[name])) {
-      console.error(`${purpose}: not configured`);
+      console.error(`${purposes[0]}: not configured`);
       return json(503, { error: 'Unavailable' });
     }
-    const verified = await verifyToken(env.CONFIRM_SECRET!, purpose, token, now());
-    if (!verified.ok) return json(verified.reason === 'expired' ? 410 : 400, { error: verified.reason });
-    try {
-      await act(env as Configured, verified.email);
-    } catch (e) {
-      console.error(`${purpose}: ${(e as Error).message}`);
-      return json(502, { error: 'Unavailable' });
+    for (const purpose of purposes) {
+      const verified = await verifyToken(env.CONFIRM_SECRET!, purpose, token, now());
+      if (!verified.ok) {
+        if (verified.reason === 'expired') return json(410, { error: 'expired' });
+        continue;
+      }
+      try {
+        const outcome = await actions[purpose](env as Configured, verified);
+        return outcome === 'done' ? json(200, { ok: true }) : json(410, { error: 'expired' });
+      } catch (e) {
+        console.error(`${purpose}: ${(e as Error).message}`);
+        return json(502, { error: 'Unavailable' });
+      }
     }
-    return json(200, { ok: true });
+    return json(400, { error: 'invalid' });
   };
 }
 
 export function confirmHandler(limiter = new RateLimiter(10, 10 * 60_000), now = Date.now) {
-  return tokenHandler('confirm', ['RESEND_API_KEY', 'RESEND_SEGMENT_ID', 'CONFIRM_SECRET'], limiter, now, async (env, email) => {
-    await subscribeContact(env.RESEND_API_KEY, env.RESEND_SEGMENT_ID, email);
-    await sendEmail(env.RESEND_API_KEY, {
-      from: FROM,
-      to: [email],
-      ...onTheListEmail(await unsubscribeUrl(env.CONFIRM_SECRET, email)),
-      idempotencyKey: `on-the-list/${await sha256(email.toLowerCase())}`,
-    });
+  return tokenHandler(['RESEND_API_KEY', 'RESEND_SEGMENT_ID', 'CONFIRM_SECRET'], limiter, now, {
+    confirm: async (env, { email }) => {
+      await subscribeContact(env.RESEND_API_KEY, env.RESEND_SEGMENT_ID, email);
+      await sendEmail(env.RESEND_API_KEY, {
+        from: FROM,
+        to: [email],
+        ...onTheListEmail(await unsubscribeUrl(env.CONFIRM_SECRET, email)),
+        idempotencyKey: `on-the-list/${await sha256(email.toLowerCase())}`,
+      });
+      return 'done';
+    },
   });
 }
 
 export function unsubscribeHandler(limiter = new RateLimiter(10, 10 * 60_000)) {
-  return tokenHandler('unsubscribe', ['RESEND_API_KEY', 'CONFIRM_SECRET'], limiter, Date.now, (env, email) =>
-    unsubscribeContact(env.RESEND_API_KEY, email),
-  );
+  return tokenHandler(['RESEND_API_KEY', 'CONFIRM_SECRET'], limiter, Date.now, {
+    unsubscribe: async (env, { email }) => {
+      await unsubscribeContact(env.RESEND_API_KEY, email);
+      return 'done';
+    },
+    optout: async (env, { email }) => {
+      await optOutContact(env.RESEND_API_KEY, email);
+      return 'done';
+    },
+  });
+}
+
+export function skipHandler(limiter = new RateLimiter(10, 10 * 60_000)) {
+  return tokenHandler(['RESEND_API_KEY', 'CONFIRM_SECRET'], limiter, Date.now, {
+    skip: async (env, { emailId }) => {
+      const status = await emailStatus(env.RESEND_API_KEY, emailId);
+      if (status === 'scheduled') await cancelEmail(env.RESEND_API_KEY, emailId);
+      return status === 'sent' ? 'gone' : 'done';
+    },
+  });
 }

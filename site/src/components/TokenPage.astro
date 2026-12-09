@@ -5,7 +5,7 @@ import Footer from './Footer.astro';
 
 type Copy = { title: string; text?: string };
 type States = { pending: Copy; done: Copy; invalid: Copy; error: Copy; expired?: Copy };
-interface Props { title: string; description: string; endpoint: '/api/confirm' | '/api/unsubscribe'; states: States }
+interface Props { title: string; description: string; endpoint: '/api/confirm' | '/api/unsubscribe' | '/api/skip'; states: States }
 const { title, description, endpoint, states } = Astro.props;
 ---
 <Layout title={title} description={description} image={{ path: '/og/home.png', alt: 'Hotbar for Mac' }} robots="noindex" analytics={false}>

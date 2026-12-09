@@ -10,7 +10,7 @@ export default defineConfig({
   adapter: adapter(),
   trailingSlash: 'never',
   build: { inlineStylesheets: 'always' },
-  integrations: [sitemap({ filter: (page) => !['/confirm', '/unsubscribe'].includes(new URL(page).pathname) })],
+  integrations: [sitemap({ filter: (page) => !['/confirm', '/unsubscribe', '/skip'].includes(new URL(page).pathname) })],
   env: {
     schema: {
       RESEND_API_KEY: secret(),

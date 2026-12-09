@@ -1,0 +1,18 @@
+---
+import TokenPage from '../components/TokenPage.astro';
+---
+<TokenPage
+  title="Skip the follow-up · Hotbar for Mac"
+  description="Skip the follow-up email from Hotbar."
+  endpoint="/api/skip"
+  states={{
+    pending: { title: 'Skipping…' },
+    done: { title: 'Skipped.', text: 'You won’t get the follow-up.' },
+    expired: { title: 'It’s already sent.', text: 'It has an unsubscribe link at the bottom.' },
+    invalid: {
+      title: 'This link doesn’t work.',
+      text: 'Write to <a href="mailto:hello@gethotbar.app">hello@gethotbar.app</a> and we’ll cancel it.',
+    },
+    error: { title: 'Something went wrong.', text: 'Open the link again in a minute.' },
+  }}
+/>
