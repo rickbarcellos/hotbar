@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bench: OpenBench?
     private var flipBench: FlipBench?
     private var settings: SettingsWindow?
+    private var feedback: FeedbackWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let loaded = LibraryFile.load()
@@ -27,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.hotKeys = hotKeys
         shelf.onLibraryChange = { [weak self] library in self?.libraryChanged(library) }
         shelf.onOpenSettings = { [weak self] in self?.openSettings(reason: "gear") }
+        shelf.onOpenFeedback = { [weak self] reason in self?.openFeedback(reason: reason) }
         bench = OpenBench(shelf: shelf)
         flipBench = FlipBench(shelf: shelf)
     }
@@ -49,12 +51,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openSettings(reason: String) {
         guard let shelf, let hotKeys else { return }
         let settings = settings ?? {
-            let window = SettingsWindow(model: SettingsModel(shelf: shelf, hotKeys: hotKeys, openFeedback: {}))
+            let window = SettingsWindow(model: SettingsModel(shelf: shelf, hotKeys: hotKeys) { [weak self] in
+                self?.openFeedback(reason: "settings")
+            })
             window.onClose = { [weak shelf] in shelf?.stateLog?.record(.settingsClosed) }
             return window
         }()
         self.settings = settings
         settings.show()
         shelf.stateLog?.record(.settingsOpened, reason: reason)
+    }
+
+    /// Built on first use, never at launch.
+    private func openFeedback(reason: String) {
+        guard let shelf else { return }
+        let feedback = feedback ?? {
+            let window = FeedbackWindow(stateLog: shelf.stateLog)
+            window.onClose = { [weak shelf] in shelf?.stateLog?.record(.feedbackClosed) }
+            return window
+        }()
+        self.feedback = feedback
+        feedback.show()
+        shelf.stateLog?.record(.feedbackOpened, reason: reason)
     }
 }
