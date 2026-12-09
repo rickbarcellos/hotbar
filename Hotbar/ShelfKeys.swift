@@ -57,6 +57,10 @@ extension ShelfView {
     /// The ring hides when the pointer moves or the shelf scrolls.
     func hideFocus() {
         resultsView.hideRing()
+        hidePageFocus()
+    }
+
+    func hidePageFocus() {
         guard focus != nil else { return }
         focus = nil
         focusFill.isHidden = true

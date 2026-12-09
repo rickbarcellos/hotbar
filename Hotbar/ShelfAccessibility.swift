@@ -27,13 +27,16 @@ extension ShelfView {
         if showsResults {
             children.append(resultsView)
         } else {
-            if accessibilityTiles == nil { accessibilityTiles = makePageElements() }
-            children += accessibilityTiles ?? []
+            if accessibilityTiles?.page != strip.page || accessibilityTiles?.plain != (display == nil) {
+                accessibilityTiles = (strip.page, display == nil, makePageElements())
+            }
+            children += accessibilityTiles?.elements ?? []
         }
         return NSAccessibility.unignoredChildren(from: children)
     }
 
-    /// The page or its names changed: the elements are built again on VoiceOver's next look.
+    /// The page's apps or names changed: the elements are built again on VoiceOver's next look. A page change is noticed
+    /// then too, so a flip does nothing here.
     func invalidateAccessibility() {
         accessibilityTiles = nil
     }

@@ -9,6 +9,7 @@ extension ShelfView {
 
     /// Shows a search or filter, or the plain page for nil. Only what changed is redrawn.
     func show(_ display: Display?, force: Bool = false) {
+        guard display != nil || self.display != nil || force else { return }
         let old = self.display
         self.display = display
         let results = display?.results ?? .page
@@ -22,7 +23,7 @@ extension ShelfView {
         if display?.searching != true, let editor = header.field.currentEditor(), window?.firstResponder === editor {
             window?.makeFirstResponder(self)
         }
-        if display != nil { hideFocus() }
+        if display != nil { hidePageFocus() }
         guard body else { return }
         if force || old?.results != results || old?.macApps != display?.macApps || old?.scope != display?.scope {
             if old?.results != results { resultsPage = 0 }

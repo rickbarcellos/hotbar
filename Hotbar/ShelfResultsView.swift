@@ -124,9 +124,10 @@ final class ShelfResultsView: NSView {
 
     /// Icons that landed after the results were drawn.
     func refreshIcons(_ icon: (String) -> CGImage?, scale: CGFloat) {
-        for (app, tile) in zip(shown, tiles) where tile.icon.contents == nil || tile.icon.contentsScale != scale {
+        for (app, tile) in zip(shown, tiles) {
+            guard let image = icon(app.path) else { continue }
             tile.icon.contentsScale = scale
-            tile.icon.contents = icon(app.path) ?? ShelfView.placeholder
+            tile.icon.contents = image
         }
     }
 

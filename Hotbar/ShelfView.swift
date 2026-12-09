@@ -156,8 +156,8 @@ final class ShelfView: NSView, NSDraggingSource {
     /// The result under a mouse-down, opened if the mouse-up lands on it too.
     var resultsPress: ResultsPress?
     var pageBadgeLayers: [CALayer] = []
-    /// VoiceOver's elements for the shown page, nil until it asks after a change (ShelfAccessibility.swift).
-    var accessibilityTiles: [NSAccessibilityElement]?
+    /// VoiceOver's elements and the page they were built for, nil until it asks after a change (ShelfAccessibility.swift).
+    var accessibilityTiles: (page: Int, plain: Bool, elements: [NSAccessibilityElement])?
 
     enum ResultsPress {
         case tile(Int), row(Int)
@@ -392,11 +392,11 @@ final class ShelfView: NSView, NSDraggingSource {
     /// wheel.
     override func scrollWheel(with event: NSEvent) {
         guard event.momentumPhase.isEmpty else { return }
-        hideFocus()
         guard display == nil else { return scrollResults(event) }
         let time = event.timestamp
         switch event.phase {
         case .began:
+            hideFocus()
             strip.began(at: time)
             strip.changed(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, at: time)
         case .changed:
@@ -406,6 +406,7 @@ final class ShelfView: NSView, NSDraggingSource {
         case .cancelled:
             strip.cancelled()
         case []:
+            hideFocus()
             strip.notch(wheel.scroll(dy: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas, at: time))
         default:
             break
@@ -415,7 +416,6 @@ final class ShelfView: NSView, NSDraggingSource {
     /// The menu's check moves, the controller hears of the change, then the pointer catches up with the new page.
     func pageChanged(from left: Int, _ change: PageChange) {
         syncMenu()
-        invalidateAccessibility()
         onEvent?(.page(strip.page, change))
         guard change != .drag else { return }
         pointerFollowsPage(from: left)
