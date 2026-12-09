@@ -49,15 +49,15 @@ extension ShelfView {
         context == .withinApplication ? .move : []
     }
 
-    /// A drop on the shelf has already finished the drag. Anything else ends here: off the shelf the app leaves the
-    /// page (never the Mac) and its icon fades where it was let go; on the shelf nothing changes and the icon springs
-    /// back to its cell from there.
+    /// A drop on the shelf has already finished the drag. Anything else ends here: let go off the shelf, the app leaves
+    /// the page (never the Mac) and its icon fades where it was let go. Let go on the shelf, cancelled with Esc (the
+    /// button is still down) or after the shelf closed, nothing changes and the icon springs back to its cell.
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         guard let drag, let window, case let .shelf(app, from) = drag.source else { return }
         let point = convert(window.convertPoint(fromScreen: screenPoint), from: nil)
         let icon = CGPoint(x: point.x - drag.grab.x, y: point.y - drag.grab.y)
-        if window.frame.contains(screenPoint) {
-            return finishDrag(isRefused(drag.outcome) ? "refused" : "cancelled", returningFrom: icon)
+        if window.frame.contains(screenPoint) || !window.isVisible || !Self.letGo {
+            return finishDrag(Self.letGo && isRefused(drag.outcome) ? "refused" : "cancelled", returningFrom: icon)
         }
         switch library.dropOutcome(of: drag.source, at: .outside, on: from, writable: writable) {
         case let .apply(edits):
@@ -135,8 +135,11 @@ extension ShelfView {
     /// An outside drag that ended anywhere without dropping here. The shelf's own drags end in the source callback.
     func dragEnded() {
         guard let drag, case .outside = drag.source else { return }
-        finishDrag(isRefused(drag.outcome) ? "refused" : "cancelled")
+        finishDrag(Self.letGo && isRefused(drag.outcome) ? "refused" : "cancelled")
     }
+
+    /// Whether the drag ended with the button let go rather than with Esc, which ends it with the button still down.
+    private static var letGo: Bool { NSEvent.pressedMouseButtons & 1 == 0 }
 
     /// Clears the drag first, so a second callback for the same drag does nothing. Without an edit, every page the gap
     /// visited goes back to its own order, and an icon let go on the shown page springs home from `point`.
