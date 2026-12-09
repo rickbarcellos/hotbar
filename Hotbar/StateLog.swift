@@ -14,6 +14,14 @@ final class StateLog {
         case appActivated = "app_activated"
         case spaceChanged = "space_changed"
         case screenChanged = "screen_changed"
+        case dragEntered = "drag_entered"
+        case dragBegan = "drag_began"
+        case dragEnded = "drag_ended"
+        case refused, add, move, remove, relink, saved, missing, notice
+        case saveFailed = "save_failed"
+        case popoverOpened = "popover_opened"
+        case popoverClosed = "popover_closed"
+        case noticeClosed = "notice_closed"
     }
 
     private struct Line: Encodable {
@@ -30,9 +38,12 @@ final class StateLog {
         let frame: [Double]
         let app: String?
         let page: String?
+        let index: Int?
+        let from: String?
+        let path: String?
 
         enum CodingKeys: String, CodingKey {
-            case tNs = "t_ns", event, trigger, reason, app, page
+            case tNs = "t_ns", event, trigger, reason, app, page, index, from, path
             case panelVisible = "panel_visible", panelKey = "panel_key", appActive = "app_active"
             case frontmost, onActiveSpace = "on_active_space", screen, frame
         }
@@ -67,15 +78,17 @@ final class StateLog {
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification, as: .spaceChanged)
     }
 
-    /// `page` is the committed page, or a page shortcut's own page on its trigger line.
-    func record(_ event: Event, trigger: Trigger? = nil, reason: String? = nil, app: String? = nil, page: PageID? = nil) {
+    /// `page` is the committed page, or a page shortcut's own page on its trigger line, or the page an edit touched.
+    func record(_ event: Event, trigger: Trigger? = nil, reason: String? = nil, app: String? = nil, page: PageID? = nil,
+                index: Int? = nil, from: PageID? = nil, path: String? = nil) {
         let frame = panel.frame
         let line = Line(
             tNs: MachTime.continuousNs(), event: event, trigger: trigger?.rawValue, reason: reason,
             panelVisible: panel.isVisible, panelKey: panel.isKeyWindow, appActive: NSApp.isActive,
             frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
             onActiveSpace: panel.isOnActiveSpace, screen: panel.screen?.displayID ?? 0,
-            frame: [frame.minX, frame.minY, frame.width, frame.height], app: app, page: page?.rawValue)
+            frame: [frame.minX, frame.minY, frame.width, frame.height], app: app, page: page?.rawValue,
+            index: index, from: from?.rawValue, path: path)
         guard var data = try? encoder.encode(line) else { return }
         data.append(0x0A)
         try? file.write(contentsOf: data)

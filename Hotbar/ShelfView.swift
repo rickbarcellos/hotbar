@@ -3,12 +3,12 @@ import Carbon.HIToolbox
 import HotbarCore
 import QuartzCore
 
-/// Implicit actions are off; only animations added by name may run, and every name starts with "flip".
+/// Implicit actions are off; only animations added by name may run, and every name starts with "flip" or "drag".
 nonisolated final class NoActionLayer: CALayer {
     override func action(forKey event: String) -> (any CAAction)? { nil }
 
     override func add(_ anim: CAAnimation, forKey key: String?) {
-        assert(key?.hasPrefix("flip") == true, "unexpected animation key \(key ?? "nil")")
+        assert(key.map { $0.hasPrefix("flip") || $0.hasPrefix("drag") } == true, "unexpected animation key \(key ?? "nil")")
         super.add(anim, forKey: key)
     }
 }
@@ -21,24 +21,61 @@ nonisolated final class NoActionShapeLayer: CAShapeLayer {
     override func action(forKey event: String) -> (any CAAction)? { nil }
 }
 
+/// A button that takes the click that also makes its window key.
+final class ShelfButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+extension NSPasteboard.PasteboardType {
+    /// An icon dragged on the shelf: its app's path. Private, so no other app accepts the drop and Finder never copies
+    /// or trashes the app.
+    static let hotbarTile = NSPasteboard.PasteboardType("app.hotbar.tile")
+}
+
 /// Every page on one strip under the committed page's title (Paper "1 Shelf"), with the pointer states of Paper
-/// "11 States". The trackpad and the wheel flip pages here.
-final class ShelfView: NSView {
+/// "11 States". The trackpad and the wheel flip pages here, icons drag in, around and out (ShelfDragging.swift), and a
+/// notice strip can sit above the header (Paper 18a's pattern).
+final class ShelfView: NSView, NSDraggingSource {
     enum Event {
         case escape
+        /// Any mouse-down on the shelf, before it is handled.
+        case pointerDown
         case press(AppRef)
         case label(AppRef)
         case launch(AppRef)
-        /// A flip, the page menu or a page shortcut committed the page.
+        /// Mouse-up on an icon whose app isn't on disk: never a launch.
+        case missing(AppRef, index: Int)
+        /// A flip, the page menu, a page shortcut or a held drag committed the page.
         case page(Int, PageChange)
         case menuOpened
         case menuClosed
+        case drag(DragEvent)
+        /// A drop to apply; reason is the remove line's reason.
+        case edit([Edit], reason: String?)
+        case notice(NoticeAction)
+    }
+
+    enum DragEvent {
+        case entered(AppRef)
+        case began(AppRef, page: PageID, index: Int)
+        case refused(DropRefusal, AppRef, page: PageID)
+        case ended(String)
+    }
+
+    enum NoticeAction {
+        case showFile, close
+    }
+
+    struct Notice {
+        let text: String
+        let showsFile: Bool
     }
 
     static let radius: CGFloat = 24
+    static let noticeHeight: CGFloat = 56
     private static let opacity: CGFloat = 0.6
     private static let nearBlack = NSColor(srgbRed: 0.055, green: 0.055, blue: 0.063, alpha: 1)
-    private static let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+    static let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
     private static let labelHeight: CGFloat = 24
     private static let labelPadding: CGFloat = 10
     private static let labelMaxWidth: CGFloat = 240
@@ -46,40 +83,65 @@ final class ShelfView: NSView {
     private static let iconInset: CGFloat = 6
     /// From the top of the app's tile to the bottom of its name label.
     private static let labelGap: CGFloat = 17
+    /// How far the pointer moves with the button down on an icon before the icon lifts into a drag.
+    static let dragThreshold: CGFloat = 5
+    static let placeholder = placeholderImage()
+    private static let badge = badgeImage()
 
-    let layout: ShelfLayout
-    let strip: PageStrip
+    private(set) var layout: ShelfLayout
+    private(set) var strip: PageStrip
     var onEvent: ((Event) -> Void)?
 
-    private let pages: [Page]
+    private(set) var library: Library
+    /// False for a library this run must not save: every drop is refused.
+    let writable: Bool
+    var pages: [Page] { library.pages }
+    private let shortcuts: [Shortcut?]
     private let stage = NSView()
+    private let tint = NoActionLayer()
+    private let border = NoActionLayer()
     private let pageMenu = NSMenu()
-    private let label = NoActionLayer()
+    let label = NoActionLayer()
     private let labelText = NoActionTextLayer()
-    private var icons: [[ShelfIcon?]]
+    /// Where an app dragged in from outside will land (Paper 66I-1): a dashed 64 pt tile in Hotbar yellow.
+    let marker = NoActionShapeLayer()
+    /// Rasterized icons by app path, so an app on several pages is drawn once.
+    private var icons: [String: ShelfIcon] = [:]
+    /// Apps not on disk, by path, with what the popover offers.
+    private(set) var missing: [String: Relink] = [:]
+    private var iconScale: CGFloat = 2
     private var pointer = GridPointer()
     private var wheel = PageWheel()
     private var labelTimer: Timer?
+    private var gridArea: NSTrackingArea?
+    private var noticeView: NSView?
+    private(set) var notice: Notice?
+    /// Where the button went down on an icon, until the pointer moves far enough to drag it.
+    var pressPoint: NSPoint?
+    var drag: ShelfDragState?
+    /// The drop the next library update lands: the page, the item index and the point it falls from.
+    var landing: (page: Int, index: Int, point: CGPoint)?
 
     /// `shortcuts` are `Library.pageShortcuts`, shown beside each page in the page menu.
-    init(pages: [Page], shortcuts: [Shortcut?], layout: ShelfLayout) {
-        self.pages = pages
-        self.layout = layout
-        icons = pages.map { $0.items.map { _ in nil } }
+    init(library: Library, writable: Bool, shortcuts: [Shortcut?]) {
+        self.library = library
+        self.writable = writable
+        self.shortcuts = shortcuts
+        layout = ShelfLayout(fullestPage: library.pages.map(\.items.count).max() ?? 0)
         let stageLayer = NoActionLayer()
-        strip = PageStrip(pages: pages, layout: layout, on: stageLayer, placeholder: Self.placeholderImage())
+        strip = PageStrip(pages: library.pages, layout: layout, on: stageLayer, placeholder: Self.placeholder)
         super.init(frame: NSRect(origin: .zero, size: layout.size))
         wantsLayer = true
         addSubview(makeBackdrop())
         stage.frame = bounds
+        stage.autoresizingMask = [.width, .height]
         stage.layer = stageLayer
         stage.wantsLayer = true
         addSubview(stage)
         buildStage()
-        buildMenu(shortcuts: shortcuts)
-        strip.host = self
-        strip.onCommit = { [weak self] _, left, change in self?.pageChanged(from: left, change) }
-        addTrackingArea(NSTrackingArea(rect: layout.grid, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
+        buildMenu()
+        attachStrip()
+        registerForDraggedTypes([.fileURL, .hotbarTile])
     }
 
     required init?(coder: NSCoder) { nil }
@@ -87,14 +149,21 @@ final class ShelfView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// Every click lands here, not on the backdrop or the stage.
+    /// Every click lands here, not on the backdrop or the stage, except the notice strip's buttons.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit is NSButton ? hit : self
     }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == UInt16(kVK_Escape) { onEvent?(.escape) }
     }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { dragEntered(sender) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { dragUpdated(sender) }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragExited() }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { performDrop(sender) }
+    override func draggingEnded(_ sender: any NSDraggingInfo) { dragEnded() }
 
     /// The open path: only the strip's precomputed state for the page.
     func open(on page: Int) {
@@ -116,29 +185,109 @@ final class ShelfView: NSView {
         }
     }
 
-    /// Swaps the placeholders for real icons in place. Icons are keyed by app path, so an app on several pages is
+    /// Swaps placeholders for real icons in place. Icons are keyed by app path, so an app on several pages is
     /// rasterized once.
     func setIcons(_ rendered: [String: ShelfIcon], scale: CGFloat) {
-        icons = pages.map { $0.items.map { rendered[$0.path] } }
-        for (page, tiles) in strip.tiles.enumerated() {
-            for (index, tile) in tiles.enumerated() {
-                guard let icon = icons[page][index] else { continue }
-                tile.contentsScale = scale
-                tile.contents = page == strip.page && index == pointer.darkened ? icon.pressed : icon.plain
-            }
-        }
+        icons.merge(rendered) { $1 }
+        iconScale = scale
+        refreshTiles()
         showLabel(pointer.named)
     }
 
-    /// Whether any icon has landed, for the flip bench.
-    var hasIcons: Bool {
-        icons.contains { $0.contains { $0 != nil } }
+    /// Paths whose icon hasn't been rasterized at the current scale.
+    func unrendered(_ apps: [AppRef]) -> [AppRef] {
+        apps.filter { icons[$0.path] == nil }
     }
 
-    /// Back to rest for the next open: nothing pressed, no label, and a flip in flight ended on its page.
+    /// The app's name for the popover and the open panel: the label's name, or the bundle's file name.
+    func name(of app: AppRef) -> String {
+        icons[app.path]?.name ?? URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent
+    }
+
+    /// Whether any icon has landed, for the flip bench.
+    var hasIcons: Bool { !icons.isEmpty }
+
+    /// The apps that aren't on disk changed: their tiles go grey with "?", and returning ones come back.
+    func setMissing(_ missing: [String: Relink]) {
+        guard missing != self.missing else { return }
+        self.missing = missing
+        refreshTiles()
+    }
+
+    /// Back to rest for the next open: nothing pressed, no label, a flip in flight ended on its page, and an outside
+    /// drag that never said it ended let go.
     func reset() {
+        if let drag, case .outside = drag.source { finishDrag("cancelled") }
         update { $0 = GridPointer() }
+        pressPoint = nil
         strip.settle()
+    }
+
+    /// After an edit: changed pages' tiles move to their new cells, and a new fullest page height rebuilds the shelf.
+    /// Returns true when the shelf's size changed.
+    @discardableResult
+    func update(_ library: Library) -> Bool {
+        let old = self.library
+        self.library = library
+        defer { landing = nil }
+        let fits = ShelfLayout(fullestPage: library.pages.map(\.items.count).max() ?? 0)
+        guard fits == layout, old.pages.count == library.pages.count else {
+            layout = fits
+            rebuild()
+            return true
+        }
+        for (index, page) in library.pages.enumerated() where page.items != old.pages[index].items {
+            strip.setItems(page.items, on: index, placeholder: Self.placeholder)
+        }
+        refreshTiles()
+        if let landing {
+            strip.land(landing.page, index: landing.index, from: strip.pagePoint(landing.point))
+        }
+        return false
+    }
+
+    // MARK: Tiles
+
+    /// What a tile shows: the icon, darkened while pressed, or grey at 35% with a "?" badge when the app isn't on disk.
+    private func refreshTiles() {
+        for (page, tiles) in strip.tiles.enumerated() {
+            for (index, tile) in tiles.enumerated() where index < pages[page].items.count {
+                let path = pages[page].items[index].path
+                let gone = missing[path] != nil
+                if let icon = icons[path] {
+                    tile.contentsScale = iconScale
+                    tile.contents = gone ? icon.dimmed : page == strip.page && index == pointer.darkened ? icon.pressed : icon.plain
+                }
+                setBadge(gone, on: tile)
+            }
+        }
+    }
+
+    private func setBadge(_ shown: Bool, on tile: NoActionLayer) {
+        let current = tile.sublayers?.first { $0.name == "badge" }
+        if shown, current == nil {
+            let badge = NoActionLayer()
+            badge.name = "badge"
+            badge.contents = Self.badge
+            badge.contentsScale = 2
+            badge.frame = CGRect(x: ShelfLayout.icon - 4 - 10, y: ShelfLayout.icon - 4 - 10, width: 20, height: 20)
+            tile.addSublayer(badge)
+        } else if !shown {
+            current?.removeFromSuperlayer()
+        }
+    }
+
+    /// The image a tile shows now, for a drag image.
+    func tileImage(page: Int, index: Int) -> CGImage? {
+        let path = pages[page].items[index].path
+        guard let icon = icons[path] else { return Self.placeholder }
+        return missing[path] != nil ? icon.dimmed : icon.plain
+    }
+
+    /// The icon's frame on screen, for the missing-app popover.
+    func iconScreenFrame(_ index: Int) -> NSRect? {
+        guard let window else { return nil }
+        return window.convertToScreen(convert(layout.icon(index), to: nil))
     }
 
     // MARK: Scrolling
@@ -166,15 +315,20 @@ final class ShelfView: NSView {
     }
 
     /// The menu's check moves, the controller hears of the change, then the pointer catches up with the new page.
-    private func pageChanged(from left: Int, _ change: PageChange) {
+    func pageChanged(from left: Int, _ change: PageChange) {
         syncMenu()
         onEvent?(.page(strip.page, change))
+        guard change != .drag else { return }
         pointerFollowsPage(from: left)
     }
 
     /// A press on the page being left is cancelled, and the name label follows to the tile that lands under the pointer.
     private func pointerFollowsPage(from left: Int) {
-        if let index = pointer.darkened, let icon = icons[left][index] { strip.tiles[left][index].contents = icon.plain }
+        if let index = pointer.darkened, index < pages[left].items.count, let icon = icons[pages[left].items[index].path],
+           missing[pages[left].items[index].path] == nil {
+            strip.tiles[left][index].contents = icon.plain
+        }
+        pressPoint = nil
         let landing = window.flatMap { strip.landingTileIndex(at: convert($0.mouseLocationOutsideOfEventStream, from: nil)) }
         update {
             _ = $0.up(on: nil)
@@ -185,22 +339,40 @@ final class ShelfView: NSView {
     // MARK: Pointer
 
     override func mouseDown(with event: NSEvent) {
-        if strip.titleArea.contains(convert(event.locationInWindow, from: nil)) { return popUpPageMenu() }
+        onEvent?(.pointerDown)
+        let point = convert(event.locationInWindow, from: nil)
+        if strip.titleArea.contains(point) { return popUpPageMenu() }
         let icon = icon(at: event)
+        pressPoint = icon == nil ? nil : point
         update { $0.down(on: icon) }
         if let icon { onEvent?(.press(app(icon))) }
     }
 
+    /// Within the threshold the press holds (and dragging off and back restores it); past it the icon lifts into a drag.
     override func mouseDragged(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let start = pressPoint, let index = pointer.pressed, hypot(point.x - start.x, point.y - start.y) > Self.dragThreshold,
+           index < pages[strip.page].items.count {
+            pressPoint = nil
+            return beginIconDrag(index, event: event)
+        }
         let icon = icon(at: event)
         update { $0.drag(to: icon) }
     }
 
+    /// A launch opens the app from its saved path. An app that isn't there opens the missing-app popover instead.
     override func mouseUp(with event: NSEvent) {
+        pressPoint = nil
         let icon = icon(at: event)
         var launch: Int?
         update { launch = $0.up(on: icon) }
-        if let launch { onEvent?(.launch(app(launch))) }
+        guard let launch else { return }
+        let app = app(launch)
+        if FileManager.default.fileExists(atPath: app.path) {
+            onEvent?(.launch(app))
+        } else {
+            onEvent?(.missing(app, index: launch))
+        }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -222,21 +394,25 @@ final class ShelfView: NSView {
 
     /// Indexes are on the committed page. A press left over from the page before a switch can be past its end.
     private func icon(_ index: Int) -> ShelfIcon? {
-        index < icons[strip.page].count ? icons[strip.page][index] : nil
+        index < pages[strip.page].items.count ? icons[pages[strip.page].items[index].path] : nil
     }
 
-    private func app(_ index: Int) -> AppRef {
+    private func isMissing(_ index: Int) -> Bool {
+        index < pages[strip.page].items.count && missing[pages[strip.page].items[index].path] != nil
+    }
+
+    func app(_ index: Int) -> AppRef {
         pages[strip.page].items[index]
     }
 
     /// Applies one pointer change: the darkened tile, the label's timer, and the label.
-    private func update(_ change: (inout GridPointer) -> Void) {
+    func update(_ change: (inout GridPointer) -> Void) {
         let old = pointer
         change(&pointer)
         if old.darkened != pointer.darkened {
             let tiles = strip.tiles[strip.page]
-            if let index = old.darkened, let icon = icon(index) { tiles[index].contents = icon.plain }
-            if let index = pointer.darkened, let icon = icon(index) { tiles[index].contents = icon.pressed }
+            if let index = old.darkened, index < tiles.count, !isMissing(index), let icon = icon(index) { tiles[index].contents = icon.plain }
+            if let index = pointer.darkened, index < tiles.count, !isMissing(index), let icon = icon(index) { tiles[index].contents = icon.pressed }
         }
         if old.label != pointer.label {
             labelTimer?.invalidate()
@@ -259,21 +435,26 @@ final class ShelfView: NSView {
     /// A Dock-style name label centred above the icon, kept inside the shelf. Returns whether it shows.
     @discardableResult
     private func showLabel(_ index: Int?) -> Bool {
-        guard let index, let name = icon(index)?.name else {
-            label.isHidden = true
+        guard drag == nil, let index, let name = icon(index)?.name else {
+            if drag == nil { label.isHidden = true }
             return false
         }
-        let text = ceil((name as NSString).size(withAttributes: [.font: Self.labelFont]).width)
-        let width = min(text + 2 * Self.labelPadding, Self.labelMaxWidth)
+        showMessage(name, above: index)
+        return true
+    }
+
+    /// The label's pill with any text above a cell of the shown page: an app's name, or why a drop is refused.
+    func showMessage(_ text: String, above index: Int) {
+        let textWidth = ceil((text as NSString).size(withAttributes: [.font: Self.labelFont]).width)
+        let width = min(textWidth + 2 * Self.labelPadding, Self.labelMaxWidth)
         let icon = layout.icon(index)
         let x = min(max(icon.midX - width / 2, 8), bounds.width - 8 - width)
         label.frame = CGRect(x: x.rounded(), y: icon.maxY - Self.iconInset + Self.labelGap, width: width, height: Self.labelHeight)
         let line = ceil(Self.labelFont.ascender - Self.labelFont.descender)
         labelText.frame = CGRect(x: Self.labelPadding, y: ((Self.labelHeight - line) / 2).rounded(), width: width - 2 * Self.labelPadding, height: line)
         labelText.contentsScale = window?.backingScaleFactor ?? 2
-        labelText.string = name
+        labelText.string = text
         label.isHidden = false
-        return true
     }
 
     // MARK: Page menu
@@ -282,7 +463,7 @@ final class ShelfView: NSView {
     private func popUpPageMenu() {
         strip.setMenuOpen(true)
         onEvent?(.menuOpened)
-        pageMenu.popUp(positioning: nil, at: NSPoint(x: 13, y: bounds.height - 48), in: self)
+        pageMenu.popUp(positioning: nil, at: NSPoint(x: 13, y: layout.size.height - 48), in: self)
         strip.setMenuOpen(false)
         onEvent?(.menuClosed)
     }
@@ -292,12 +473,12 @@ final class ShelfView: NSView {
         switchPage(to: item.tag, .menu)
     }
 
-    private func buildMenu(shortcuts: [Shortcut?]) {
+    private func buildMenu() {
         pageMenu.appearance = NSAppearance(named: .darkAqua)
         pageMenu.autoenablesItems = false
         for (index, page) in pages.enumerated() {
             let item = NSMenuItem(title: page.title, action: #selector(pickPage(_:)), keyEquivalent: "")
-            if let shortcut = shortcuts[index], let key = shortcut.menuKey {
+            if index < shortcuts.count, let shortcut = shortcuts[index], let key = shortcut.menuKey {
                 item.keyEquivalent = key
                 item.keyEquivalentModifierMask = shortcut.menuModifiers
             }
@@ -306,6 +487,77 @@ final class ShelfView: NSView {
             item.state = index == strip.page ? .on : .off
             pageMenu.addItem(item)
         }
+    }
+
+    // MARK: Notice
+
+    /// One line above the header with Show File and ×. The shelf grows 56 pt upward for it and shrinks back without it.
+    func setNotice(_ notice: Notice?) {
+        self.notice = notice
+        noticeView?.removeFromSuperview()
+        noticeView = nil
+        setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + (notice == nil ? 0 : Self.noticeHeight)))
+        layoutChrome()
+        guard let notice else { return }
+        let height = Self.noticeHeight
+        let view = NSView(frame: NSRect(x: 0, y: layout.size.height, width: bounds.width, height: height))
+        let inset = ShelfLayout.gridLeft + (ShelfLayout.cell - ShelfLayout.icon) / 2
+        let close = ShelfButton(frame: NSRect(x: bounds.width - inset + 14 - 28, y: (height - 28) / 2, width: 28, height: 28))
+        close.isBordered = false
+        close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        close.contentTintColor = NSColor(white: 1, alpha: 0.7)
+        close.setAccessibilityTitle("Close")
+        close.target = self
+        close.action = #selector(closeNotice)
+        view.addSubview(close)
+        var textRight = close.frame.minX - 8
+        if notice.showsFile {
+            let show = Self.pillButton("Show File")
+            show.frame.origin = NSPoint(x: close.frame.minX - 8 - show.frame.width, y: (height - show.frame.height) / 2)
+            show.target = self
+            show.action = #selector(showNoticeFile)
+            view.addSubview(show)
+            textRight = show.frame.minX - 12
+        }
+        let text = NSTextField(labelWithString: notice.text)
+        text.font = Self.labelFont
+        text.textColor = NSColor(white: 1, alpha: 0.85)
+        text.lineBreakMode = .byTruncatingTail
+        text.sizeToFit()
+        text.frame = NSRect(x: inset, y: ((height - text.frame.height) / 2).rounded(), width: textRight - inset, height: text.frame.height)
+        view.addSubview(text)
+        let separator = NSView(frame: NSRect(x: inset, y: 0, width: bounds.width - 2 * inset, height: 1))
+        separator.wantsLayer = true
+        separator.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
+        view.addSubview(separator)
+        addSubview(view)
+        noticeView = view
+    }
+
+    @objc private func closeNotice() {
+        onEvent?(.notice(.close))
+    }
+
+    @objc private func showNoticeFile() {
+        onEvent?(.notice(.showFile))
+    }
+
+    /// A 24 pt rounded button with 12 pt sides, white at 12% (Paper 16's secondary button).
+    static func pillButton(_ title: String, primary: Bool = false) -> ShelfButton {
+        let button = ShelfButton(frame: .zero)
+        button.isBordered = false
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 7
+        button.layer?.cornerCurve = .continuous
+        button.layer?.backgroundColor = primary ? NSColor(srgbRed: 0.04, green: 0.52, blue: 1, alpha: 1).cgColor : NSColor(white: 1, alpha: 0.12).cgColor
+        button.attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white,
+        ])
+        button.setAccessibilityTitle(title)
+        let width = ceil((title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 24
+        button.frame.size = NSSize(width: width, height: 24)
+        return button
     }
 
     // MARK: Build
@@ -321,13 +573,17 @@ final class ShelfView: NSView {
         return blur
     }
 
+    /// The tint and border follow the whole view, notice strip included.
+    private func layoutChrome() {
+        tint.frame = bounds
+        border.frame = bounds
+    }
+
     /// The strip's titles, chevron, viewport and dots are already on the stage; the tint and separator go under them.
     private func buildStage() {
         guard let s = stage.layer else { return }
-        let b = bounds
+        let b = CGRect(origin: .zero, size: layout.size)
 
-        let tint = NoActionLayer()
-        tint.frame = b
         tint.cornerRadius = Self.radius
         tint.cornerCurve = .continuous
         tint.backgroundColor = Self.nearBlack.withAlphaComponent(Self.opacity).cgColor
@@ -339,13 +595,12 @@ final class ShelfView: NSView {
         separator.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
         s.insertSublayer(separator, above: tint)
 
-        let border = NoActionLayer()
-        border.frame = b
         border.cornerRadius = Self.radius
         border.cornerCurve = .continuous
         border.borderWidth = 0.5
         border.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
         s.addSublayer(border)
+        layoutChrome()
 
         label.cornerRadius = 7
         label.cornerCurve = .continuous
@@ -359,7 +614,40 @@ final class ShelfView: NSView {
         labelText.alignmentMode = .center
         labelText.truncationMode = .end
         label.addSublayer(labelText)
+
+        let yellow = NSColor(srgbRed: 1, green: 0.839, blue: 0.039, alpha: 1)
+        marker.path = CGPath(roundedRect: CGRect(x: 0.75, y: 0.75, width: ShelfLayout.icon - 1.5, height: ShelfLayout.icon - 1.5),
+                             cornerWidth: 16, cornerHeight: 16, transform: nil)
+        marker.fillColor = yellow.withAlphaComponent(0.08).cgColor
+        marker.strokeColor = yellow.cgColor
+        marker.lineWidth = 1.5
+        marker.lineDashPattern = [4, 3]
+        marker.isHidden = true
+        s.addSublayer(marker)
         s.addSublayer(label)
+    }
+
+    private func attachStrip() {
+        strip.host = self
+        strip.onCommit = { [weak self] _, left, change in self?.pageChanged(from: left, change) }
+        if let gridArea { removeTrackingArea(gridArea) }
+        let area = NSTrackingArea(rect: layout.grid, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self)
+        addTrackingArea(area)
+        gridArea = area
+    }
+
+    /// A new fullest page height: the stage and strip are built again for the new layout on the same page, as at launch.
+    private func rebuild() {
+        let page = strip.page
+        stage.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+        strip = PageStrip(pages: pages, layout: layout, on: stage.layer ?? NoActionLayer(), placeholder: Self.placeholder)
+        strip.show(page)
+        setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + (notice == nil ? 0 : Self.noticeHeight)))
+        buildStage()
+        attachStrip()
+        if let notice { setNotice(notice) }
+        refreshTiles()
+        syncMenu()
     }
 
     /// The tile an icon will fill, faint, shown until the icons are rasterized.
@@ -374,6 +662,29 @@ final class ShelfView: NSView {
         context.setFillColor(CGColor(gray: 1, alpha: 0.08))
         context.addPath(CGPath(roundedRect: body, cornerWidth: body.width * 0.225, cornerHeight: body.width * 0.225, transform: nil))
         context.fillPath()
+        return context.makeImage()
+    }
+
+    /// Paper 16's missing badge: a 20 pt #3A3A3C circle in a 1.5 pt dark ring with a bold white "?".
+    private static func badgeImage() -> CGImage? {
+        let scale: CGFloat = 2, side = 20 * scale
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let circle = CGRect(x: 0, y: 0, width: side, height: side)
+        context.setFillColor(CGColor(srgbRed: 0.078, green: 0.078, blue: 0.078, alpha: 1))
+        context.fillEllipse(in: circle)
+        context.setFillColor(CGColor(srgbRed: 0.227, green: 0.227, blue: 0.235, alpha: 1))
+        context.fillEllipse(in: circle.insetBy(dx: 1.5 * scale, dy: 1.5 * scale))
+        let text = NSAttributedString(string: "?", attributes: [
+            .font: NSFont.systemFont(ofSize: 12 * scale, weight: .bold), .foregroundColor: NSColor.white,
+        ])
+        let size = text.size()
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        text.draw(at: NSPoint(x: (side - size.width) / 2, y: (side - size.height) / 2))
+        NSGraphicsContext.restoreGraphicsState()
         return context.makeImage()
     }
 
