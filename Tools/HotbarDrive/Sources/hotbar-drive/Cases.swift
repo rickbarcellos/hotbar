@@ -1213,9 +1213,14 @@ let cases: [Case] = [
             try r.relaunch("J5") { try Fixture.write(pages, to: $0) }
             guard let e = try openOn(r, 3, page) else { return }
             let p = r.shelfIconPoint(0, e), frame = e.cg
-            let spots = [CGPoint(x: frame.minX - 60, y: p.y), CGPoint(x: p.x, y: frame.maxY + 60)]
+            var spots = [CGPoint(x: frame.minX - 60, y: p.y), CGPoint(x: p.x, y: frame.maxY + 60)]
+            if let te = r.textEditBounds()?.insetBy(dx: 30, dy: 40), !te.isNull {
+                spots += [CGPoint(x: te.minX, y: te.midY), CGPoint(x: te.maxX, y: te.midY), CGPoint(x: te.midX, y: te.minY),
+                          CGPoint(x: te.midX, y: te.maxY), CGPoint(x: te.minX, y: te.maxY), CGPoint(x: te.maxX, y: te.maxY)]
+            }
+            spots = spots.filter { !frame.insetBy(dx: -20, dy: -20).contains($0) }
             guard let out = spots.first(where: { World.display(containing: $0) != nil && r.allows(.textEdit, World.topWindow(at: $0)) }) ?? (r.dry ? spots[0] : nil) else {
-                throw DriveError.setup("no point 60 pt left of or below the shelf lands on this run's TextEdit: \(spots.map { "\(point($0)) on \(World.topWindow(at: $0)?.owner ?? "no window")" })")
+                throw DriveError.setup("no point off the shelf lands on this run's TextEdit: \(spots.map { "\(point($0)) on \(World.topWindow(at: $0)?.owner ?? "no window")" })")
             }
             let text = r.text()
             let m = r.mark()

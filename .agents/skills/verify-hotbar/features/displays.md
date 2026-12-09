@@ -19,7 +19,7 @@ The shelf opens on the display under the pointer. A Dock click on the external o
 
 Preconditions:
 
-- Two displays connected (`doctor` lists them). G1–G4 are blocked with "needs a second display; one is connected" otherwise. The CI runner has one 1024 × 768 Apple Virtual display, so G1–G4 run only on Rick's Mac. G5 is blocked everywhere.
+- Two displays connected (`doctor` lists them). G1–G4 are blocked with "needs a second display; one is connected" otherwise. The CI runner has one Apple Virtual display, so G1–G4 run only on Rick's Mac. G5 is blocked everywhere.
 - The cases treat the non-main display as the external. If the external is the main display, G1–G4 run on the built-in instead, and G4's full screen lands on the external.
 - G2 and G3 keep the snapshot's Dock orientation, so start with a bottom Dock. The runner moves the Dock to the external by pushing that display's bottom edge, and with a side Dock the case reports blocked ("the Dock did not move to <display>").
 
