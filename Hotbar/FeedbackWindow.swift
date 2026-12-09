@@ -190,14 +190,18 @@ struct FeedbackView: View {
                 .frame(height: 140)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.12)))
-                TextField("Email (optional, for a reply)", text: $model.form.email)
-                    .textFieldStyle(.roundedBorder)
+                TextField("Email", text: $model.form.email,
+                          prompt: Text("Email (optional, for a reply)").foregroundStyle(Color.white.opacity(0.35)))
+                    .textFieldStyle(.plain)
                     .textContentType(.emailAddress)
                     .focused($emailFocused)
-                    .focusEffectDisabled(emailWrong)
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.05)))
                     .overlay {
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(emailWrong ? FeedbackView.danger : Color.white.opacity(0.12), lineWidth: 1)
                         if emailWrong {
-                            RoundedRectangle(cornerRadius: 7).strokeBorder(FeedbackView.danger, lineWidth: 1)
                             RoundedRectangle(cornerRadius: 10).strokeBorder(FeedbackView.danger.opacity(0.25), lineWidth: 3)
                                 .padding(-3)
                         }
