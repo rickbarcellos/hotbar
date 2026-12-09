@@ -204,6 +204,35 @@ final class Input {
         }
     }
 
+    /// Holds one unmodified key down, typed as type() types it, for checks between key-down and key-up; keyUp lets go.
+    func keyDown(_ key: String) throws {
+        guard let code = keyCodes[key.lowercased()] else { throw DriveError.usage("unknown key \(key)") }
+        trace("key-down", ["key": key])
+        do {
+            var units = Array(key.utf16)
+            let e = self.key(code, down: true, flags: [])
+            e.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
+            try post(e)
+            heldKeys.append((code, []))
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
+    /// Lets go of the key keyDown holds.
+    func keyUp() throws {
+        guard let (code, flags) = heldKeys.last else { return }
+        trace("key-up", ["code": Int(code)])
+        do {
+            try post(key(code, down: false, flags: flags))
+            heldKeys.removeLast()
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
     private func mouse(_ type: CGEventType, _ p: CGPoint) -> CGEvent {
         CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!
     }

@@ -81,8 +81,27 @@ enum Fixture {
     /// Any pages as a library file, for a case that relaunches the app on its own library. A schema above 1 is a newer
     /// Hotbar's file.
     static func write(_ pages: [Page], to url: URL, schema: Int = 1) throws {
-        let pages = pages.map { ["id": $0.id, "title": $0.title, "items": $0.items.map { ["bundleID": $0.bundleID, "path": $0.path] }] as [String: Any] }
-        let data = try JSONSerialization.data(withJSONObject: ["schema": schema, "pages": pages], options: [.prettyPrinted, .sortedKeys])
+        try write(["schema": schema, "pages": pages.map(json)], to: url)
+    }
+
+    /// Pages as a schema 2 file with settings (HotbarCore's Settings keys, the rest defaulted), holding what a schema 1
+    /// file migrates to: \u{2303}\u{2325}\u{2318}H as the toggle and \u{2325}\u{2318}N on each of the first nine pages.
+    static func write(_ pages: [Page], to url: URL, settings: [String: Any]) throws {
+        let digits = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+        let pages = pages.enumerated().map { n, page in
+            var p = json(page)
+            if n < digits.count { p["shortcut"] = ["keyCode": digits[n], "modifiers": 5] }
+            return p
+        }
+        try write(["schema": 2, "pages": pages, "toggleShortcut": ["keyCode": 4, "modifiers": 13], "settings": settings], to: url)
+    }
+
+    private static func json(_ page: Page) -> [String: Any] {
+        ["id": page.id, "title": page.title, "items": page.items.map { ["bundleID": $0.bundleID, "path": $0.path] }]
+    }
+
+    private static func write(_ file: [String: Any], to url: URL) throws {
+        let data = try JSONSerialization.data(withJSONObject: file, options: [.prettyPrinted, .sortedKeys])
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
     }

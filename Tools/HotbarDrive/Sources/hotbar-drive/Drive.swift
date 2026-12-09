@@ -372,6 +372,16 @@ final class Run {
         try input.press(combo)
     }
 
+    /// Holds a key down on the open, key shelf (a digit), refused otherwise. releaseKey lets go.
+    func holdKey(_ key: String) throws {
+        guard dry || (last?.panelVisible == true && last?.panelKey == true) else {
+            throw DriveError.refused("\(key) only goes to a visible, key shelf (last state: \(last?.summary ?? "none"))")
+        }
+        try input.keyDown(key)
+    }
+
+    func releaseKey() throws { try input.keyUp() }
+
     func click(_ p: CGPoint, on target: ClickTarget, count: Int = 1) throws {
         try require(target, at: p, "a click")
         try input.click(at: p, count: count)

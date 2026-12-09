@@ -9,9 +9,11 @@ struct Control {
     let value: String
     let enabled: Bool
     let frame: CGRect
+    /// A text field's placeholder (AXPlaceholderValue), empty for every other role.
+    var placeholder = ""
 
     var mid: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
-    var summary: String { "\(role) \(label.debugDescription)\(value.isEmpty ? "" : " = \(value.debugDescription)")\(enabled ? "" : " (disabled)")" }
+    var summary: String { "\(role) \(label.debugDescription)\(value.isEmpty ? "" : " = \(value.debugDescription)")\(placeholder.isEmpty ? "" : " placeholder \(placeholder.debugDescription)")\(enabled ? "" : " (disabled)")" }
     func names(_ text: String) -> Bool { label == text || value == text }
 }
 
@@ -42,7 +44,9 @@ extension Run {
             guard let frame = AX.frame(el) else { return nil }
             let value: AnyObject? = AX.get(el, kAXValueAttribute)
             let text = value.map { ($0 as? String) ?? (($0 as? NSNumber).map { "\($0)" } ?? "") } ?? ""
-            return Control(role: AX.role(el), label: AX.label(el), value: text, enabled: (AX.get(el, kAXEnabledAttribute) as Bool?) ?? true, frame: frame)
+            let role = AX.role(el)
+            let placeholder = role == kAXTextFieldRole ? (AX.get(el, kAXPlaceholderValueAttribute) as String?) ?? "" : ""
+            return Control(role: role, label: AX.label(el), value: text, enabled: (AX.get(el, kAXEnabledAttribute) as Bool?) ?? true, frame: frame, placeholder: placeholder)
         }
     }
 

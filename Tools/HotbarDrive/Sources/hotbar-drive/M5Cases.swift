@@ -272,38 +272,103 @@ private let search = Case("L1", "search", "Typing on the open shelf searches eve
     try r.expectHide("esc", since: m3)
 }
 
-private let numberKeys = Case("L2", "number-keys", "A digit opens that tile of the page, and with a search the numbered result", blocked: { r in
+/// Mean luma of an icon's middle 32 \u{00D7} 32 pt, sampled every 4 pt, from a capture saved under screens/. Nil without
+/// the screen-capture grant.
+private func iconLuma(_ r: Run, at p: CGPoint?, _ label: String) -> Double? {
+    guard !r.dry, let p, Shots.allowed else { return nil }
+    let file = URL(fileURLWithPath: r.s.out).appending(path: "screens/\(r.caseID)_tile_\(label).png")
+    guard let pixels = Shots.capture(CGRect(x: p.x - 24, y: p.y - 24, width: 48, height: 48), to: file) else { return nil }
+    r.record("screenshot", ["label": "tile \(label)", "files": [file.path]])
+    let steps = stride(from: -16.0, through: 16.0, by: 4.0)
+    let values = steps.flatMap { dy in steps.map { dx in pixels.luma(at: CGPoint(x: p.x + dx, y: p.y + dy)) } }.filter { $0 >= 0 }
+    return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+}
+
+private let numberKeys = Case("L2", "number-keys", "With Launch with 1\u{2013}9 on, a digit darkens its tile on key-down and opens it on key-up, and with a search opens the numbered result", blocked: { r in
     if let why = standIn(r) { return why }
     guard let i = r.calculatorIndex else { return "Calculator is not on this run's page" }
     if i >= 9 { return "Calculator is in cell \(i + 1); digits reach the first nine" }
     return expectedMatches(r, "calc").first.map(appName) == "Calculator" ? nil : "\"calc\" doesn't put Calculator first on this Mac"
 }) { r in
     let digit = (r.calculatorIndex ?? 0) + 1
-    try r.launching([calculatorID]) {
-        _ = try openShelf(r)
-        let m = r.mark()
-        try r.type("\(digit)")
-        let launch = try r.next("launch", since: m)
-        r.check("app log: \(digit) launches Calculator, reason number", r.dry ? nil : launch.map { $0.app == calculatorID && $0.reason == "number" }, launch?.summary ?? "no launch within 1.5 s; \(saw(r, m))")
-        try r.expectHide("launch", since: m)
-        try r.expectFront(calculatorID, "Calculator comes to the front", timeout: 5)
-        try pause(0.5)
-        try r.clickTextEdit(avoiding: nil)
-        try r.expectFront(textEditID, "TextEdit back in front, Calculator still running")
-        _ = try openShelf(r)
-        let m2 = r.mark()
-        try r.type("calc")
-        try pause(0.3)
-        let searched = r.events(since: m2).last { $0.event == "search" }
-        r.check("app log: the search for \"calc\" has \(expectedMatches(r, "calc").count) results", r.dry ? nil : searched.map { $0.reason == "calc" && $0.index == expectedMatches(r, "calc").count }, searched?.summary ?? "no search line")
-        let m3 = r.mark()
-        try r.type("1")
-        let result = try r.next("launch", since: m3)
-        r.check("app log: 1 opens the first result, Calculator, reason number", r.dry ? nil : result.map { $0.app == calculatorID && $0.reason == "number" }, result?.summary ?? "no launch within 1.5 s; \(saw(r, m3))")
-        r.check("app log: the digit doesn't join the search text", r.dry ? nil : !r.events(since: m3).contains { $0.event == "search" && $0.reason == "calc1" }, saw(r, m3))
-        try r.expectHide("launch", since: m3)
-        try r.expectFront(calculatorID, "the running Calculator comes to the front", timeout: 3)
+    try r.restoringFixture {
+        try r.relaunch("L2") { try Fixture.write(Fixture.pages(), to: $0, settings: ["numberKeys": true]) }
+        r.check("outside: the library file has number keys on", r.dry ? nil : librarySettings(r)["numberKeys"] as? Bool == true, "settings \(librarySettings(r))")
+        try r.launching([calculatorID]) { try launchByDigit(r, digit) }
     }
+}
+
+/// L2 on a library with number keys on: the held digit, its launch, then the numbered search result.
+private func launchByDigit(_ r: Run, _ digit: Int) throws {
+    let e = try openShelf(r)
+    try pause(0.3)
+    let tile = e.map { r.shelfIconPoint(digit - 1, $0) }
+    let rest = iconLuma(r, at: tile, "rest")
+    let m = r.mark()
+    try r.holdKey("\(digit)")
+    try pause(0.3)
+    let held = iconLuma(r, at: tile, "held")
+    r.check("app log: nothing launches while \(digit) is held", try r.none("launch", since: m, for: 0.2), saw(r, m))
+    r.check("pixels: Calculator's tile darkens while \(digit) is held", rest.flatMap { a in held.map { b in a > 0 && b <= a * 0.9 } },
+            "mean luma \(rest.map { String(format: "%.1f", $0) } ?? "none") at rest, \(held.map { String(format: "%.1f", $0) } ?? "none") held; darker needs 10% or more (the pressed icon is 20% black over the icon)")
+    if let press = r.events(since: m).first(where: { $0.event == "press" }) { r.note("key-down logged \(press.summary)") }
+    r.observe("digit held")
+    let m1 = r.mark()
+    try r.releaseKey()
+    let launch = try r.next("launch", since: m1)
+    r.check("app log: \(digit)'s key-up launches Calculator, reason number", r.dry ? nil : launch.map { $0.app == calculatorID && $0.reason == "number" }, launch?.summary ?? "no launch within 1.5 s; \(saw(r, m1))")
+    try r.expectHide("launch", since: m1)
+    try r.expectFront(calculatorID, "Calculator comes to the front", timeout: 5)
+    try pause(0.5)
+    try r.clickTextEdit(avoiding: nil)
+    try r.expectFront(textEditID, "TextEdit back in front, Calculator still running")
+    _ = try openShelf(r)
+    let m2 = r.mark()
+    try r.type("calc")
+    try pause(0.3)
+    let searched = r.events(since: m2).last { $0.event == "search" }
+    r.check("app log: the search for \"calc\" has \(expectedMatches(r, "calc").count) results", r.dry ? nil : searched.map { $0.reason == "calc" && $0.index == expectedMatches(r, "calc").count }, searched?.summary ?? "no search line")
+    let m3 = r.mark()
+    try r.type("1")
+    let result = try r.next("launch", since: m3)
+    r.check("app log: 1 opens the first result, Calculator, reason number", r.dry ? nil : result.map { $0.app == calculatorID && $0.reason == "number" }, result?.summary ?? "no launch within 1.5 s; \(saw(r, m3))")
+    r.check("app log: the digit doesn't join the search text", r.dry ? nil : !r.events(since: m3).contains { $0.event == "search" && $0.reason == "calc1" }, saw(r, m3))
+    try r.expectHide("launch", since: m3)
+    try r.expectFront(calculatorID, "the running Calculator comes to the front", timeout: 3)
+}
+
+/// The shelf's search field, an AX text field (or search field) named Search.
+private func searchField(_ w: HotbarWindow?) -> Control? {
+    w?.control { ($0.role == kAXTextFieldRole || $0.role == "AXSearchField") && $0.label == "Search" }
+}
+
+private let emptySearch = Case("L4", "search", "The header's search button opens an empty field reading Search over the unchanged page; Esc ends the search, then closes", blocked: standIn) { r in
+    let names = onDisk(Array(r.pages.prefix(1))).map(appName)
+    let tiles = { (w: HotbarWindow?) in w.map { w in names.filter { n in !w.controls.contains { $0.label == n } } } }
+    let e = try openShelf(r)
+    let ax = r.dry ? nil : r.shelfAX(e)
+    r.check("AX: a tile for each of page 1's \(names.count) apps before the click", r.dry ? nil : tiles(ax).map(\.isEmpty), tiles(ax).map { "missing \($0)" } ?? "no shelf in the AX tree")
+    let m = r.mark()
+    guard try r.click(ax?.control("Search", roles: [kAXButtonRole]), "the header's Search button", in: ax, on: .shelf) else { return }
+    try pause(0.4)
+    let open = r.dry ? nil : r.shelfAX(e)
+    let field = searchField(open)
+    r.check("AX: an empty search field reading Search", r.dry ? nil : field.map { $0.value.isEmpty && $0.placeholder == "Search" },
+            field?.summary ?? open.map { $0.controls.filter { $0.role == kAXTextFieldRole }.map(\.summary).joined(separator: "; ") } ?? "no shelf in the AX tree")
+    r.check("AX: the page's tiles stay, all \(names.count)", r.dry ? nil : tiles(open).map(\.isEmpty), tiles(open).map { "missing \($0)" } ?? "no shelf in the AX tree")
+    r.check("app log: no search with text and the shelf stays open", r.dry ? nil : !r.events(since: m).contains { ($0.event == "search" && !($0.reason ?? "").isEmpty) || $0.event == "hide" }, saw(r, m))
+    r.check("outside: the shelf keeps its frame", r.dry ? nil : r.shelfWindow(e) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+    r.observe("empty search")
+    let m2 = r.mark()
+    try r.esc()
+    let closed = try r.next("search_closed", since: m2)
+    r.check("app log: the first Esc ends the search (search_closed esc)", closed.map { $0.reason == "esc" }, closed?.summary ?? "no search_closed within 1.5 s; \(saw(r, m2))")
+    r.check("app log: the first Esc leaves the shelf open", try r.none("hide", since: m2, for: 0.4), saw(r, m2))
+    let after = r.dry ? nil : r.shelfAX(e)
+    r.check("AX: the search field is gone", r.dry ? nil : after.map { searchField($0) == nil }, after.map { $0.controls.filter { $0.role == kAXTextFieldRole }.map(\.summary).joined(separator: "; ") } ?? "no shelf in the AX tree")
+    let m3 = r.mark()
+    try r.esc()
+    try r.expectHide("esc", since: m3)
 }
 
 /// The fixture apps that run now, in a filter's scope (this_page or all_pages).
@@ -564,4 +629,4 @@ private let feedbackSend = Case("M4", "feedback", "Settings › Send… opens Fe
     }
 }
 
-let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, search, numberKeys, filter, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend]
+let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend]
