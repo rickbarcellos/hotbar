@@ -56,10 +56,10 @@ public enum ShortcutVerdict: Hashable, Sendable {
         switch self {
         case .available: nil
         case .invalid: "Add ⌘, ⌥ or ⌃"
-        case .hotbar(.toggle): "In use by Show shelf"
-        case let .hotbar(.page(id)): "In use by \(pageTitle(id) ?? "another page")"
-        case let .system(name): "In use by \(name)"
-        case .otherApp: "In use by another app"
+        case .hotbar(.toggle): "Used by Show shelf"
+        case let .hotbar(.page(id)): "Used by \(pageTitle(id) ?? "another page")"
+        case let .system(name): "Used by \(name)"
+        case .otherApp: "Used by another app"
         }
     }
 

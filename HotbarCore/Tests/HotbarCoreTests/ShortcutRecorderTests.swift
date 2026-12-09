@@ -160,11 +160,11 @@ struct ShortcutVerdictTests {
         let title = { (id: PageID) in id == PageID(rawValue: "work") ? "Work" : nil }
         #expect(ShortcutVerdict.available.message(pageTitle: title) == nil)
         #expect(ShortcutVerdict.invalid.message(pageTitle: title) == "Add ⌘, ⌥ or ⌃")
-        #expect(ShortcutVerdict.hotbar(.toggle).message(pageTitle: title) == "In use by Show shelf")
-        #expect(ShortcutVerdict.hotbar(.page(PageID(rawValue: "work"))).message(pageTitle: title) == "In use by Work")
-        #expect(ShortcutVerdict.hotbar(.page(PageID(rawValue: "gone"))).message(pageTitle: title) == "In use by another page")
-        #expect(ShortcutVerdict.system("Spotlight").message(pageTitle: title) == "In use by Spotlight")
-        #expect(ShortcutVerdict.otherApp.message(pageTitle: title) == "In use by another app")
+        #expect(ShortcutVerdict.hotbar(.toggle).message(pageTitle: title) == "Used by Show shelf")
+        #expect(ShortcutVerdict.hotbar(.page(PageID(rawValue: "work"))).message(pageTitle: title) == "Used by Work")
+        #expect(ShortcutVerdict.hotbar(.page(PageID(rawValue: "gone"))).message(pageTitle: title) == "Used by another page")
+        #expect(ShortcutVerdict.system("Spotlight").message(pageTitle: title) == "Used by Spotlight")
+        #expect(ShortcutVerdict.otherApp.message(pageTitle: title) == "Used by another app")
     }
 }
 
