@@ -12,9 +12,15 @@ final class ShelfController {
     /// The flip bench keeps the shelf open through outside clicks and hears about every other hide.
     var ignoresOutsideClicks = false
     var onHide: ((HideReason) -> Void)?
+    /// After every edit that applied, from the shelf or from another window.
+    var onLibraryChange: ((Library) -> Void)?
+    /// The header's Settings button; the shelf has already closed.
+    var onOpenSettings: (() -> Void)?
+    /// The ask card's Send feedback, with where it came from for the state log.
+    var onOpenFeedback: ((String) -> Void)?
 
     private let view: ShelfView
-    private var library: Library
+    private(set) var library: Library
     private var pages: [Page] { library.pages }
     /// Nil for a run that must never write the library: every edit is refused.
     private let writer: LibraryWriter?
@@ -27,7 +33,7 @@ final class ShelfController {
     private var lastPage = 0
     private var iconScale: CGFloat = 0
     private let signposter = OSSignposter(subsystem: "app.hotbar.Hotbar", category: "open")
-    private let stateLog: StateLog?
+    let stateLog: StateLog?
     private var dockPreferences = DockPreferences.read()
     private var dockAnchors: [CGDirectDisplayID: CGPoint] = [:]
     private var outsideClickMonitor: Any?
@@ -338,7 +344,7 @@ final class ShelfController {
 
     /// Applies a drop or a popover choice, then writes the file in the background. `reason` names a removal (drag_out,
     /// remove) or a relink (use, locate); `page` is the clicked tile's page for a relink. A run that can't save refuses.
-    private func apply(_ edits: [Edit], reason: String?, page: PageID? = nil) {
+    func apply(_ edits: [Edit], reason: String?, page: PageID? = nil) {
         guard let writer else {
             if let app = edits.lazy.compactMap(\.app).first {
                 stateLog?.record(.refused, reason: DropRefusal.readOnly.reason, app: app.bundleID, page: page ?? pages[view.strip.page].id)
@@ -364,6 +370,7 @@ final class ShelfController {
         if view.update(library), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
         renderIcons(view.unrendered(allApps))
         checkPresence()
+        onLibraryChange?(library)
         writer.save(library) { [weak self] error in
             if let error {
                 self?.stateLog?.record(.saveFailed, reason: error.localizedDescription)
