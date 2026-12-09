@@ -24,7 +24,7 @@ extension ShelfView {
             window?.makeFirstResponder(self)
         }
         if display != nil { hidePageFocus() }
-        guard body else { return }
+        guard body else { return removeResultsStrip() }
         if force || old?.results != results || old?.macApps != display?.macApps || old?.scope != display?.scope {
             if old?.results != results { resultsPage = 0 }
             renderResults()
@@ -55,9 +55,12 @@ extension ShelfView {
     /// The filter's grid holds one shelf of results.
     var gridCapacity: Int { layout.rows * ShelfLayout.columns }
 
-    private func renderResults() {
+    /// Draws the results. A filter's pages go on their own strip, rebuilt unless `rebuildingStrip` is false because only
+    /// the page changed; the results view keeps the shown page's cells for the ring, clicks and VoiceOver.
+    private func renderResults(rebuildingStrip: Bool = true) {
         guard let display else { return }
         let content: ShelfResultsView.Content
+        var filterPages: [[AppRef]]?
         switch display.results {
         case .page:
             return
@@ -68,10 +71,15 @@ extension ShelfView {
         case let .filtered(apps) where apps.isEmpty:
             content = .empty(display.filter?.emptyLine(display.scope) ?? "", allPages: display.scope == .thisPage)
         case let .filtered(apps):
-            let pages = max(1, (apps.count + gridCapacity - 1) / gridCapacity)
-            resultsPage = min(resultsPage, pages - 1)
-            let start = resultsPage * gridCapacity
-            content = .grid(Array(apps[start..<min(start + gridCapacity, apps.count)]))
+            let shelves = stride(from: 0, to: apps.count, by: gridCapacity).map { Array(apps[$0..<min($0 + gridCapacity, apps.count)]) }
+            resultsPage = min(resultsPage, shelves.count - 1)
+            filterPages = shelves
+            content = .grid(shelves[resultsPage])
+        }
+        if let filterPages {
+            if rebuildingStrip || resultsStrip == nil { buildResultsStrip(filterPages) }
+        } else {
+            removeResultsStrip()
         }
         resultsView.render(content, layout: layout, icon: { [icons] in icons[$0]?.plain }, scale: iconScale, name: { [unowned self] in name(of: $0) },
                            accent: pages[strip.page].accent, badges: numberKeys)
@@ -86,35 +94,60 @@ extension ShelfView {
         })
     }
 
-    /// The filter's grid pages: a wheel notch or a trackpad swipe moves one shelf of results, at once.
-    func scrollResults(_ event: NSEvent) {
-        guard case let .filtered(apps) = display?.results, apps.count > gridCapacity else { return }
-        let step: Int
-        switch event.phase {
-        case .ended:
-            step = (resultsSwipe ?? 0) > 0 ? -1 : (resultsSwipe ?? 0) < 0 ? 1 : 0
-            resultsSwipe = nil
-        case .began, .changed:
-            resultsSwipe = (resultsSwipe ?? 0) + event.scrollingDeltaY
-            return
-        case []:
-            step = event.scrollingDeltaY > 0 ? -1 : event.scrollingDeltaY < 0 ? 1 : 0
-        default:
-            return
-        }
-        turnResults(step)
+    // MARK: Filter pages
+
+    /// The filter's pages of one shelf each, on a strip of their own with its dots, so the trackpad and the wheel turn
+    /// them with the shelf's springs (Paper 20h). Built when the results change, never on the open or flip path.
+    private func buildResultsStrip(_ pages: [[AppRef]]) {
+        removeResultsStrip()
+        let strip = PageStrip(pages: pages.map { Page(title: "", items: $0) }, layout: layout, on: resultsView.filterStage, placeholder: Self.placeholder)
+        strip.setTitleHidden(true)
+        strip.host = self
+        strip.onCommit = { [weak self] page, _, _ in self?.resultsTurned(to: page) }
+        strip.show(resultsPage)
+        resultsStrip = (strip, pages)
+        fillResultsStrip()
     }
 
-    /// Moves the filter's grid one shelf of results; returns whether it moved.
+    func removeResultsStrip() {
+        guard resultsStrip != nil else { return }
+        resultsView.filterStage.sublayers?.forEach { $0.removeFromSuperlayer() }
+        resultsStrip = nil
+    }
+
+    /// The filter's tiles show the shelf's icons, and pick up ones that land later.
+    func fillResultsStrip() {
+        guard let (strip, pages) = resultsStrip else { return }
+        for (page, apps) in pages.enumerated() {
+            for (tile, app) in zip(strip.tiles[page], apps) {
+                guard let icon = icons[app.path]?.plain else { continue }
+                tile.contentsScale = iconScale
+                tile.contents = icon
+            }
+        }
+    }
+
+    /// A trackpad flip or a wheel notch committed another page of results.
+    private func resultsTurned(to page: Int) {
+        resultsPage = page
+        hideFocus()
+        renderResults(rebuildingStrip: false)
+    }
+
+    /// Page Up/Down: the filter's next or previous page at once. Returns whether it moved.
     @discardableResult
     func turnResults(_ step: Int) -> Bool {
-        guard step != 0, case let .filtered(apps) = display?.results else { return false }
-        let pages = (apps.count + gridCapacity - 1) / gridCapacity
-        let target = resultsPage + step
-        guard (0..<pages).contains(target) else { return false }
-        resultsPage = target
-        renderResults()
+        guard let (strip, pages) = resultsStrip, pages.indices.contains(resultsPage + step), step != 0 else { return false }
+        resultsPage += step
+        strip.show(resultsPage)
+        renderResults(rebuildingStrip: false)
         return true
+    }
+
+    /// The result under a point in the shelf: the filter's tile where its strip is on screen now, or the results view's.
+    private func resultTile(at point: NSPoint) -> Int? {
+        if let resultsStrip, case .grid = resultsView.content { return resultsStrip.strip.tileIndex(at: point) }
+        return resultsView.tile(at: resultsView.convert(point, from: self))
     }
 
     // MARK: Pointer on results
@@ -126,7 +159,7 @@ extension ShelfView {
             guard let row = resultsView.row(at: local) else { return }
             resultsPress = .row(row)
             resultsView.setHighlight(row, ring: false)
-        } else if let tile = resultsView.tile(at: local) {
+        } else if let tile = resultTile(at: point) {
             resultsPress = .tile(tile)
             if case .sections = resultsView.content { resultsView.setHighlight(tile, ring: false) }
         }
@@ -136,7 +169,7 @@ extension ShelfView {
         let local = resultsView.convert(point, from: self)
         switch pressed {
         case let .tile(index):
-            guard resultsView.tile(at: local) == index, index < resultsView.shown.count else { return }
+            guard resultTile(at: point) == index, index < resultsView.shown.count else { return }
             onEvent?(.openResult(resultsView.shown[index], reason: "click"))
         case let .row(index):
             guard resultsView.row(at: local) == index, index < resultsView.rows.count else { return }

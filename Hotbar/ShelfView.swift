@@ -136,8 +136,9 @@ final class ShelfView: NSView, NSDraggingSource {
     let resultsView: ShelfResultsView
     let filterMenu = NSMenu()
     var filterCategories: [String] = []
-    /// A trackpad swipe's travel over the filter's grid, until it ends.
-    var resultsSwipe: CGFloat?
+    /// The filter's pages of one shelf each, on a strip of their own that flips like the shelf's pages (Paper 20h). Nil
+    /// unless a filter with results shows.
+    var resultsStrip: (strip: PageStrip, pages: [[AppRef]])?
     /// Nil on the plain page.
     var display: Display?
     /// The filter's grid shows one shelf of results at a time; Page Up/Down and the wheel or trackpad page through them.
@@ -181,6 +182,7 @@ final class ShelfView: NSView, NSDraggingSource {
     private(set) var iconScale: CGFloat = 2
     private var pointer = GridPointer()
     private var wheel = PageWheel()
+    private var resultsWheel = PageWheel()
     private var labelTimer: Timer?
     private var gridArea: NSTrackingArea?
     private var noticeView: NSView?
@@ -281,6 +283,7 @@ final class ShelfView: NSView, NSDraggingSource {
         refreshTiles()
         showLabel(pointer.named)
         if !resultsView.isHidden { resultsView.refreshIcons({ [icons] in icons[$0]?.plain }, scale: scale) }
+        fillResultsStrip()
     }
 
     /// Paths whose icon hasn't been rasterized at the current scale.
@@ -393,10 +396,17 @@ final class ShelfView: NSView, NSDraggingSource {
     // MARK: Scrolling
 
     /// Trackpad gestures track and spring; momentum is ignored, so one swipe is one page. Scrolling without a phase is a
-    /// wheel.
+    /// wheel. A filter's pages turn the same way; search results never scroll.
     override func scrollWheel(with event: NSEvent) {
         guard event.momentumPhase.isEmpty else { return }
-        guard display == nil else { return scrollResults(event) }
+        if display == nil {
+            scroll(strip, wheel: &wheel, with: event)
+        } else if let resultsStrip {
+            scroll(resultsStrip.strip, wheel: &resultsWheel, with: event)
+        }
+    }
+
+    private func scroll(_ strip: PageStrip, wheel: inout PageWheel, with event: NSEvent) {
         let time = event.timestamp
         switch event.phase {
         case .began:

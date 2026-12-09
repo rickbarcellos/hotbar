@@ -26,7 +26,8 @@ final class ShelfResultsView: NSView {
 
     enum Content {
         case sections([Section])
-        /// One page of the filter's grid; `first` is the page's first cell in the whole result.
+        /// The shown page of the filter's grid. Its icons are on the shelf's filter strip, which turns the pages; this view
+        /// keeps their cells for the ring, clicks and VoiceOver.
         case grid([AppRef])
         /// `full`: the committed page has no room, so Add to <page> is off.
         case noMatches([MacApp], page: String, full: Bool)
@@ -58,6 +59,9 @@ final class ShelfResultsView: NSView {
     private let canvas = NoActionLayer()
     private let highlight = NoActionLayer()
     private let ring = NoActionLayer()
+    /// The filter strip's host, between the highlight and the ring, in the shelf's own bottom-up coordinates: this
+    /// view's origin is the shelf's.
+    let filterStage = NoActionLayer()
     private var tiles: [(icon: NoActionLayer, name: NoActionTextLayer?)] = []
     private var subviewsAdded: [NSView] = []
     private var layout = ShelfLayout(fullestPage: 0)
@@ -71,6 +75,8 @@ final class ShelfResultsView: NSView {
         wantsLayer = true
         layer?.addSublayer(canvas)
         canvas.frame = bounds
+        filterStage.isGeometryFlipped = true
+        filterStage.frame = bounds
         highlight.cornerRadius = 14
         highlight.cornerCurve = .continuous
         highlight.backgroundColor = Self.selected.cgColor
@@ -86,6 +92,7 @@ final class ShelfResultsView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         canvas.frame = bounds
+        filterStage.frame = bounds
     }
 
     /// Builds the layers for the content. `icon` is the shelf's rasterized icon for a path, `name` the app's name.
@@ -105,13 +112,14 @@ final class ShelfResultsView: NSView {
         ringShown = false
         ring.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.7).cgColor
         canvas.addSublayer(highlight)
+        canvas.addSublayer(filterStage)
         highlight.isHidden = true
         switch content {
         case let .sections(sections):
             layOutSections(sections, icon: icon, scale: scale, name: name, accent: accent, badges: badges)
             highlighted = shown.isEmpty ? nil : 0
         case let .grid(apps):
-            layOutGrid(apps, icon: icon, scale: scale)
+            layOutGrid(apps)
         case let .noMatches(apps, page, full):
             layOutNoMatches(apps, page: page, full: full, scale: scale)
             highlighted = rows.isEmpty ? nil : 0
@@ -234,16 +242,11 @@ final class ShelfResultsView: NSView {
         }
     }
 
-    /// The page grid's own cells, icons only (Paper 14c).
-    private func layOutGrid(_ apps: [AppRef], icon: (String) -> CGImage?, scale: CGFloat) {
+    /// The page grid's own cells (Paper 14c); the icons are drawn under them on the filter strip.
+    private func layOutGrid(_ apps: [AppRef]) {
         for (index, app) in apps.enumerated() {
-            let cell = flip(layout.cell(index))
-            let iconLayer = iconLayer(app, icon: icon, scale: scale)
-            iconLayer.frame = cell.insetBy(dx: 16, dy: 16)
-            canvas.addSublayer(iconLayer)
             shown.append(app)
-            boxes.append(cell)
-            tiles.append((iconLayer, nil))
+            boxes.append(flip(layout.cell(index)))
         }
     }
 
