@@ -103,8 +103,15 @@ private func noSpaceSwitch(_ r: Run, since m: Int, spaces: [String: Int], wait: 
 /// (hand_back reason hide) instead of activating TextEdit, which would switch Spaces back to TextEdit's desktop.
 private func escStaysOnDesktop(_ r: Run, spaces: [String: Int]) throws {
     let m = r.mark()
-    try r.close()
-    try pause(0.6)
+    let key = r.last?.panelKey == true
+    r.check("app log: the shelf is key on this desktop, so Esc reaches it", r.dry ? nil : key, r.last?.summary ?? "no state line")
+    if key || r.dry {
+        try r.esc()
+        _ = try r.expectHide("esc", since: m)
+    } else {
+        try r.close()
+    }
+    try pause(0.9)
     let back = r.events(since: m).last { $0.event == "hand_back" }
     r.check("app log: Hotbar steps aside instead of activating an app with no window here", back.map { $0.reason == "hide" } ?? true,
             back?.summary ?? "no hand_back: Hotbar wasn't active")
@@ -139,6 +146,7 @@ private let finder = "com.apple.finder"
 
 private func noPages(_ r: Run) -> String? {
     if r.isStandIn { return "the stand-in has one page" }
+    if r.noticeStrip > 0 { return "a notice strip shows; the Pages cases measure the title, grid, pitch and dots without one" }
     let pages = r.pages
     guard pages.count == Fixture.defaultPages, pages.allSatisfy({ !$0.items.isEmpty }) else {
         return "the Pages cases need the \(Fixture.defaultPages)-page fixture with apps on every page; this run's library has \(pages.map { "\($0.id): \($0.items.count) apps" })"
@@ -690,7 +698,7 @@ let cases: [Case] = [
         }
         r.check("outside: the shelf stays in front of every Dock window it overlaps through a sweep of the magnified Dock", problems.isEmpty,
                 problems.isEmpty ? "\(n + 1) pointer positions, shelf frontmost each time" : problems.joined(separator: "; "))
-        r.note("Window-server stacking, not pixels: screen capture is not permitted on this Mac.")
+        r.note("Window-server stacking, not pixels.")
         try r.close()
     },
     Case("B4", "dock-click", "Auto-hidden Dock: Dock click sits above it; after it hides the shortcut reuses that point", env: Env(autohide: true)) { r in

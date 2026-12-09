@@ -551,7 +551,7 @@ final class Run {
             if dry { record("would-hover-shelf-header", [:]); return }
             throw DriveError.setup("no shelf frame to find the header in")
         }
-        let p = CGPoint(x: e.frame[0] + e.frame[2] / 2, y: CGDisplayBounds(CGMainDisplayID()).height - (e.frame[1] + e.frame[3] - 28))
+        let p = CGPoint(x: e.frame[0] + e.frame[2] / 2, y: CGDisplayBounds(CGMainDisplayID()).height - (e.frame[1] + e.frame[3] - 28 - noticeStrip))
         try requireShelf(at: p)
         try input.move(to: p, duration: 0)
     }
@@ -847,8 +847,9 @@ final class Run {
     /// The titles of the target's AX windows, for finding the open panel and for evidence.
     var targetWindowTitles: [String] { targetWindows.compactMap { AX.get($0, kAXTitleAttribute) as String? } }
 
-    /// The page the app last committed, from the newest state-log line since its launch that names one.
-    var lastPage: String? { events(since: launchMark).last { $0.page != nil }?.page }
+    /// The page the app last committed, from the newest show, hide or page line since its launch. Edit, drag and missing
+    /// lines name the page they touched, which needn't be the committed one.
+    var lastPage: String? { events(since: launchMark).last { ["show", "hide", "page"].contains($0.event) && $0.page != nil }?.page }
 
     /// With the shelf closed on another page, ⌥⌘1 opens it on page 1 and ⌥⌘1 again closes it, so every case
     /// starts on page 1. Builds without pages log no page and skip this.
