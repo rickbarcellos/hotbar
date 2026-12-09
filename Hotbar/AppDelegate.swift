@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeys: HotKeyCenter?
     private var bench: OpenBench?
     private var flipBench: FlipBench?
+    private var settings: SettingsWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let loaded = LibraryFile.load()
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys.reconcile(shelf.library)
         self.hotKeys = hotKeys
         shelf.onLibraryChange = { [weak self] library in self?.libraryChanged(library) }
+        shelf.onOpenSettings = { [weak self] in self?.openSettings(reason: "gear") }
         bench = OpenBench(shelf: shelf)
         flipBench = FlipBench(shelf: shelf)
     }
@@ -40,5 +42,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func libraryChanged(_ library: Library) {
         hotKeys?.reconcile(library)
+        settings?.model.libraryChanged(library)
+    }
+
+    /// Built on first use, never at launch.
+    private func openSettings(reason: String) {
+        guard let shelf, let hotKeys else { return }
+        let settings = settings ?? {
+            let window = SettingsWindow(model: SettingsModel(shelf: shelf, hotKeys: hotKeys, openFeedback: {}))
+            window.onClose = { [weak shelf] in shelf?.stateLog?.record(.settingsClosed) }
+            return window
+        }()
+        self.settings = settings
+        settings.show()
+        shelf.stateLog?.record(.settingsOpened, reason: reason)
     }
 }
