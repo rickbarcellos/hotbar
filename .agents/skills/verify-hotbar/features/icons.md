@@ -1,6 +1,6 @@
 # Page and icons
 
-The shelf shows one page of the user's library at a time: its title, a hairline, then up to 24 real app icons in a 6 × 4 grid, as tall as the fullest page needs (Paper "1 Shelf"). Moving between pages is [Pages](./pages.md). There's no hover highlight. Resting the pointer on an icon shows the app's name above it after about half a second, then at once on the next icon until the pointer leaves the grid. Pressing an icon darkens it about 20%, and releasing on it launches the app (A9).
+The shelf shows one page of the user's library at a time: its title, a hairline, then up to 24 real app icons in a 6 × 4 grid, as tall as the fullest page needs (Paper "1 Shelf"). Moving between pages is [Pages](./pages.md). There's no hover highlight. Resting the pointer on an icon shows the app's name above it after about half a second, then at once on the next icon until the pointer leaves the grid or the shelf closes. A press before the delay keeps that icon's name from showing. When a flip or a page switch commits, a label already showing moves to the icon that lands under the pointer and logs a new `label` line. Pressing an icon darkens it about 20%, and releasing on it launches the app (A9).
 
 ## Sub-features
 

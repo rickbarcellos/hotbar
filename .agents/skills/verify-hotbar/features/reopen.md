@@ -1,6 +1,6 @@
 # Reopen from elsewhere
 
-Opening Hotbar again from Finder, Spotlight, Apps or Terminal shows the shelf anchored like the shortcut does (the last Dock-click point on that display, else the midpoint of that screen's Dock edge), never at the pointer.
+Opening Hotbar again from Finder, Spotlight, Apps or Terminal shows the shelf anchored like the shortcut does (the last Dock-click point on that display, else the midpoint of that screen's Dock edge), never at the pointer. It opens on the page the user committed last.
 
 ## Sub-features
 
@@ -27,5 +27,5 @@ Preconditions:
 
 - `open -R` may reuse a Finder window you already had open. C1 closes only a window whose title wasn't there before.
 - An app in a build folder isn't indexed. A real app in /Applications will be, so recheck C2 and C3 against it.
-- A reopen while the shelf is open closes it (`same_trigger`), and a reopen within 500 ms of an outside click in the Dock band is swallowed, because `reopen_other` counts as a reopen.
+- A reopen while the shelf is open closes it (`same_trigger`), and a reopen within 500 ms of an outside click in the Dock band is swallowed, because `reopen_other` counts as a reopen. A reopen makes Hotbar active, so closing a reopened shelf hands focus back: in run 48336257635 C1's Esc logged `hand_back` to `com.apple.finder` and C4's to `com.apple.TextEdit`. No C case checks that line.
 - On the 1024 pt runner screen a fresh shelf is centred at x = 512, so C1 would fail falsely if the Finder item landed within 4 pt of it.

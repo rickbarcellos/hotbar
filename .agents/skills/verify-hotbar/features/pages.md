@@ -1,6 +1,6 @@
 # Pages
 
-The shelf holds every page of the user's library on a vertical strip and shows one at a time. A trackpad swipe moves the strip with the fingers and, on release, settles on the next or previous page. A mouse-wheel notch flips one page. Dots at the right edge mark the current page when there are two or more. The title opens a menu of the pages with a check on the current one, and choosing a page jumps to it. Each page has a shortcut, ⌥⌘1 to ⌥⌘9 by position unless the user set another: it opens the shelf on that page without taking focus, switches to that page while the shelf is open, and closes the shelf when it's already on that page. ⌃⌥⌘H and the Dock open on the page the user saw last, until Hotbar quits.
+The shelf holds every page of the user's library on a vertical strip and shows one at a time. A trackpad swipe moves the strip with the fingers and, on release, settles on the next or previous page. A mouse-wheel notch flips one page. Dots at the right edge mark the current page when there are two or more. The title opens a menu of the pages with a check on the current one, and choosing a page jumps to it. A page without a shortcut of its own takes ⌥⌘1 to ⌥⌘9 by position; the tenth page on gets none, and a positional shortcut that the toggle or another page already uses is skipped. A page shortcut opens the shelf on that page without taking focus, switches to that page while the shelf is open, and closes the shelf when it's already on that page. ⌃⌥⌘H, the Dock and reopens from Finder, Spotlight or `open -a` open on the page committed last, until Hotbar quits.
 
 ## Sub-features
 
@@ -21,7 +21,7 @@ The shelf holds every page of the user's library on a vertical strip and shows o
 Preconditions:
 
 - The real app's Debug build. The stand-in has one page, so every Pages case reports blocked there.
-- The fixture library from `launch`: page 1 is the Fixture page (`fixture`), page 2 is "Second" (`fixture-2`, System Information first), and page 3 is "Third" (`fixture-3`, Audio MIDI Setup first). See [Page and icons](./icons.md). With fewer than three pages that have apps, the cases report blocked.
+- The fixture library from `launch`: page 1 is the Fixture page (`fixture`), page 2 is "Second" (`fixture-2`, System Information first), and page 3 is "Third" (`fixture-3`, Audio MIDI Setup first). See [Page and icons](./icons.md). Unless the library has exactly the fixture's three pages, each with apps, the cases report blocked.
 - Baseline, which also puts the app back on page 1 (*Baseline page reset* in SKILL.md).
 
 - **Swipe.** Run `.agents/skills/verify-hotbar/scripts/hd run H2`. It opens with ⌃⌥⌘H, checks that `show` names `fixture`, and posts each swipe over the middle of the grid with `hd scroll --gesture`'s events. Three swipes on page 1 log no `page` line within 1 s: 12 steps of −3 pt 60 ms apart, a long swipe toward earlier pages, and 12 steps that each go four times as far across as up, about 0.47 pitch up in all. A long swipe toward later pages (24 steps, at least 1.5 pitches in all, where the pitch is the shelf's height less 56 pt) logs exactly one `page` line, reason `trackpad`, page `fixture-2`, and the shelf stays open. The runner then holds cell 0, drags off the shelf and lets go: the log gains `press` with System Information's bundle ID and no `launch`. Another long swipe reaches `fixture-3` (`press` names Audio MIDI Setup), a swipe toward later pages there logs no `page` line and cell 0 still names Audio MIDI Setup, and two swipes back log `fixture-2` and `fixture`, where cell 0 names Safari. Esc closes it.
@@ -39,3 +39,6 @@ Preconditions:
 - With the menu open, Esc goes to the menu only. Inside `hd run` the runner sends that Esc only while the menu window is on screen. The baseline closes a menu a failed case left open.
 - H4 needs screen capture, which the CI runner grants and Rick's Mac doesn't, so H4 reports blocked there. A bright sample must be at least 140 of 255 and each background sample at least 60 below the dimmer bright one. The capture is at the display's backing scale, 1× on the VM.
 - The page the toggle triggers open on lives in memory, so a relaunched app starts on page 1.
+- GitHub's macOS image has Reduce Motion on, so on the runner a trackpad release settles in 150 ms and a wheel notch swaps at once instead of springing. H2 and H3 check pages and hit-testing, which don't change. The flip bench forces the springs and records the system setting (*Where to drive* in SKILL.md).
+- A page-shortcut open never makes Hotbar active, so closing with the same page shortcut logs no `hand_back` (H4 to H6 in run 48336257635).
+- Precise scrolling without a gesture phase flips one page per 30 pt. Trackpads and the posted swipes always carry a phase.
