@@ -51,6 +51,8 @@ final class FeedbackModel {
     static let address = "hello@gethotbar.app"
 
     var form = FeedbackForm()
+    /// Set once the email field has been left with something in it; from then on a malformed address shows its ring.
+    var emailChecked = false
     private(set) var phase = FeedbackPhase.editing
     let version = VersionInfo.current()
     @ObservationIgnored var onDone: (() -> Void)?
@@ -96,6 +98,7 @@ final class FeedbackModel {
         request?.cancel()
         request = nil
         form = FeedbackForm()
+        emailChecked = false
         phase = .editing
     }
 }
@@ -134,6 +137,9 @@ final class FeedbackWindow: NSObject, NSWindowDelegate {
 
 struct FeedbackView: View {
     @Bindable var model: FeedbackModel
+    @FocusState private var emailFocused: Bool
+
+    private var emailWrong: Bool { model.emailChecked && !model.form.emailIsValid }
 
     var body: some View {
         Group {
@@ -173,7 +179,7 @@ struct FeedbackView: View {
                         .padding(.vertical, 8)
                         .accessibilityLabel("Message")
                     if model.form.message.isEmpty {
-                        Text("What’s on your mind?")
+                        Text(model.form.kind == .bug ? "What happened?" : "What’s on your mind?")
                             .foregroundStyle(Color.white.opacity(0.35))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
@@ -184,10 +190,26 @@ struct FeedbackView: View {
                 .frame(height: 140)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.12)))
-                TextField("Email (optional, for a reply)", text: $model.form.email)
-                    .textFieldStyle(.roundedBorder)
+                TextField("Email", text: $model.form.email,
+                          prompt: Text("Email (optional, for a reply)").foregroundStyle(Color.white.opacity(0.35)))
+                    .textFieldStyle(.plain)
                     .textContentType(.emailAddress)
+                    .focused($emailFocused)
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.05)))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(emailWrong ? FeedbackView.danger : Color.white.opacity(0.12), lineWidth: 1)
+                        if emailWrong {
+                            RoundedRectangle(cornerRadius: 10).strokeBorder(FeedbackView.danger.opacity(0.25), lineWidth: 3)
+                                .padding(-3)
+                        }
+                    }
                     .accessibilityLabel("Email")
+                    .onChange(of: emailFocused) { _, focused in
+                        if !focused, !model.form.email.isEmpty { model.emailChecked = true }
+                    }
                 HStack(spacing: 8) {
                     Toggle("Include version info", isOn: $model.form.includeVersion)
                         .toggleStyle(.checkbox)
@@ -198,10 +220,22 @@ struct FeedbackView: View {
             }
             .disabled(sending)
             HStack(alignment: .top) {
+                if model.phase != .failed, emailWrong {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Color(white: 0x1E / 255), SettingsStyle.warning)
+                        Text("Check the email.")
+                    }
+                    .accessibilityElement(children: .combine)
+                    .frame(height: 22)
+                }
                 if model.phase == .failed {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(SettingsStyle.warning)
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(Color(white: 0x1E / 255), SettingsStyle.warning)
                             Text("Couldn’t send.")
                         }
                         .accessibilityElement(children: .combine)
@@ -230,6 +264,8 @@ struct FeedbackView: View {
             .padding(.top, 4)
         }
     }
+
+    static let danger = Color(red: 1, green: 0x45 / 255, blue: 0x3A / 255)
 
     private var sent: some View {
         VStack {

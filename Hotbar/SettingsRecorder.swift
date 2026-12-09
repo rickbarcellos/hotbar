@@ -5,13 +5,10 @@ import Observation
 
 /// One recorder listens at a time, for the toggle or a page. While it listens Hotbar's own hotkeys are off and every key
 /// goes to it: Esc cancels, Delete clears, and any other combination is judged by `ShortcutVerdict`. An available one is
-/// assigned and recording ends; anything else shows its verdict line and keeps listening (Paper 2b).
+/// assigned and recording ends; anything else shows its verdict line and keeps listening (Paper 20c–e). A clash with
+/// another of Hotbar's shortcuts also offers Replace, which moves the combination here and clears it from its owner.
 @Observable
 final class ShortcutRecorder {
-    /// Rick's open pick: on a clash with another of Hotbar's shortcuts, take it and clear it from the other instead of
-    /// asking for another combination.
-    static let replacesClashes = false
-
     private(set) var target: ShortcutTarget?
     /// The last combination refused, shown in the pill with the verdict line beside it.
     private(set) var attempt: Shortcut?
@@ -21,6 +18,10 @@ final class ShortcutRecorder {
     @ObservationIgnored private let hotKeys: HotKeyCenter
     @ObservationIgnored private var system: [Shortcut: String] = [:]
     @ObservationIgnored private var monitors: [Any] = []
+    /// The window holding the recorders, and each recorder's controls in its content view's top-left coordinates: a
+    /// click there is the recorder's own (the pill, Replace) and doesn't end recording.
+    @ObservationIgnored weak var window: NSWindow?
+    @ObservationIgnored var frames: [ShortcutTarget: CGRect] = [:]
 
     init(shelf: ShelfController, hotKeys: HotKeyCenter) {
         self.shelf = shelf
@@ -41,7 +42,8 @@ final class ShortcutRecorder {
             return nil
         }
         let clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            self?.stop()
+            guard let self else { return event }
+            if !self.isOwnClick(event) { self.stop() }
             return event
         }
         monitors = [keys, clicks].compactMap { $0 }
@@ -57,6 +59,14 @@ final class ShortcutRecorder {
         attempt = nil
         verdict = nil
         hotKeys.suspended = false
+    }
+
+    private func isOwnClick(_ event: NSEvent) -> Bool {
+        guard let target, let frame = frames[target], let window, event.window === window,
+              let view = window.contentView else { return false }
+        var point = view.convert(event.locationInWindow, from: nil)
+        if !view.isFlipped { point.y = view.bounds.height - point.y }
+        return frame.contains(point)
     }
 
     private func received(_ event: NSEvent) {
@@ -86,8 +96,6 @@ final class ShortcutRecorder {
         switch verdict {
         case .available:
             finish([Library.assign(shortcut, to: target)])
-        case let .hotbar(owner) where Self.replacesClashes:
-            finish(replacing(shortcut, from: owner, in: library) + [Library.assign(shortcut, to: target)])
         default:
             attempt = shortcut
             self.verdict = verdict
@@ -100,13 +108,15 @@ final class ShortcutRecorder {
         verdict?.message { [shelf] id in shelf.library.page(id)?.title }
     }
 
-    /// Clears the combination from its owner. A page holding it only as its positional default needs no edit: the
-    /// target taking it explicitly removes the default.
-    private func replacing(_ shortcut: Shortcut, from owner: ShortcutTarget, in library: Library) -> [Edit] {
-        switch owner {
-        case .toggle: [.setToggleShortcut(nil)]
-        case let .page(id): library.page(id)?.shortcut == shortcut ? [.setPageShortcut(id, nil)] : []
-        }
+    /// Whether the refused combination belongs to another of Hotbar's shortcuts, so Replace can take it.
+    var canReplace: Bool {
+        if case .hotbar = verdict { true } else { false }
+    }
+
+    /// Clears the refused combination from its owner and gives it to the target.
+    func replace() {
+        guard let target, let attempt, case let .hotbar(owner) = verdict else { return }
+        finish([Library.assign(nil, to: owner), Library.assign(attempt, to: target)])
     }
 
     /// Applies while Hotbar's hotkeys are still off, so they come back once, already reconciled.

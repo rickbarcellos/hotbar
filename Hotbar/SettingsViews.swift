@@ -13,7 +13,7 @@ enum SettingsStyle {
     static let grey400 = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
     static let grey500 = Color(red: 0x6E / 255, green: 0x6E / 255, blue: 0x73 / 255)
     static let warning = Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255)
-    static let recording = Color(red: 1, green: 0x45 / 255, blue: 0x3A / 255)
+    static let recordingFill = Color.white.opacity(0.06)
 }
 
 struct SettingsView: View {
@@ -50,11 +50,12 @@ struct SettingsGroup<Content: View>: View {
 struct SettingsRow<Control: View>: View {
     let title: String
     var height: CGFloat = 44
+    var dimmed = false
     @ViewBuilder let control: Control
 
     var body: some View {
         HStack {
-            Text(title).accessibilityHidden(true)
+            Text(title).opacity(dimmed ? 0.4 : 1).accessibilityHidden(true)
             Spacer(minLength: 12)
             control
         }
@@ -139,6 +140,12 @@ struct GeneralTab: View {
                 SettingsRow(title: "Open at login") { login }
             }
             SettingsGroup {
+                SettingsRow(title: "Pin open") {
+                    Toggle("Pin open", isOn: model.toggle(\.pinned, log: "pinned"))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                RowDivider()
                 SettingsRow(title: "Opacity") {
                     HStack(spacing: 10) {
                         Image(systemName: "square.dashed").foregroundStyle(SettingsStyle.grey500).accessibilityHidden(true)
@@ -201,12 +208,23 @@ struct GeneralTab: View {
         }
     }
 
-    @ViewBuilder private var login: some View {
-        if model.login == .requiresApproval {
-            Button("Allow…") { model.allowLogin() }
-                .accessibilityLabel("Allow open at login")
-        } else {
-            Toggle("Open at login", isOn: Binding(get: { model.login == .enabled }, set: { model.setLogin($0) }))
+    /// The switch shows the system's status; registered but waiting for approval, it stays on beside "Needs approval"
+    /// and Allow…, which opens Login Items (Paper 20a).
+    private var login: some View {
+        HStack(spacing: 10) {
+            if model.login == .requiresApproval {
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
+                    Text("Needs approval")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(SettingsStyle.warning)
+                .lineLimit(1)
+                Button("Allow…") { model.allowLogin() }
+                    .accessibilityLabel("Allow open at login")
+            }
+            Toggle("Open at login", isOn: Binding(get: { model.login == .enabled || model.login == .requiresApproval },
+                                                  set: { model.setLogin($0) }))
                 .toggleStyle(.switch)
                 .labelsHidden()
         }
@@ -277,6 +295,7 @@ struct PagesTab: View {
     let model: SettingsModel
     @State private var selection: PageID?
     @State private var editing: PageID?
+    @State private var deleting: Page?
     @State private var draft = ""
     @FocusState private var titleFocused: Bool
 
@@ -323,6 +342,14 @@ struct PagesTab: View {
         .onChange(of: titleFocused) { _, focused in
             if !focused { commitTitle() }
         }
+        .alert(Text("Delete “\(deleting?.title ?? "")”?"),
+               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+               presenting: deleting) { page in
+            Button("Delete", role: .destructive) { delete(page.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its apps stay on your Mac.")
+        }
     }
 
     private func row(_ page: Page, shortcut: Shortcut?) -> some View {
@@ -356,11 +383,10 @@ struct PagesTab: View {
         .frame(height: 42)
     }
 
-    /// The selected page, when it's empty and not the last one. A page with apps waits for a confirmation board.
-    private var removable: PageID? {
-        guard let selection, model.library.pages.count > 1, let page = model.library.page(selection), page.items.isEmpty
-        else { return nil }
-        return page.id
+    /// The selected page, unless it's the last one.
+    private var removable: Page? {
+        guard let selection, model.library.pages.count > 1 else { return nil }
+        return model.library.page(selection)
     }
 
     private func add() {
@@ -369,8 +395,14 @@ struct PagesTab: View {
         if let page = model.library.page(id) { beginEditing(page) }
     }
 
+    /// An empty page goes at once; a page with apps asks first (Paper 20b).
     private func remove() {
-        guard let id = removable else { return }
+        guard let page = removable else { return }
+        if page.items.isEmpty { delete(page.id) } else { deleting = page }
+    }
+
+    private func delete(_ id: PageID) {
+        guard model.library.pages.count > 1, model.library.page(id) != nil else { return }
         model.change([.removePage(id)], log: "page_removed", page: id)
         selection = nil
     }
@@ -470,42 +502,32 @@ struct ShortcutsTab: View {
         VStack(spacing: 20) {
             SettingsGroup {
                 SettingsRow(title: "Global shortcuts") {
-                    Toggle("Global shortcuts", isOn: toggle(\.globalShortcuts, log: "global_shortcuts"))
+                    Toggle("Global shortcuts", isOn: model.toggle(\.globalShortcuts, log: "global_shortcuts"))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
                 RowDivider()
-                SettingsRow(title: "Show shelf") {
+                SettingsRow(title: "Show shelf", dimmed: !settings.globalShortcuts) {
                     RecorderPill(model: model, target: .toggle, label: "Show shelf", current: model.library.toggleShortcut)
                 }
             }
             SettingsGroup {
                 SettingsRow(title: "Launch with 1–9") {
-                    Toggle("Launch with 1–9", isOn: toggle(\.numberKeys, log: "number_keys"))
+                    Toggle("Launch with 1–9", isOn: model.toggle(\.numberKeys, log: "number_keys"))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
+                .help("Press 1–9 to launch the first nine apps on the open shelf.")
             }
-        }
-    }
-
-    private func toggle(_ field: WritableKeyPath<HotbarCore.Settings, Bool>, log: String) -> Binding<Bool> {
-        Binding {
-            settings[keyPath: field]
-        } set: { on in
-            var next = settings
-            next[keyPath: field] = on
-            guard next != settings else { return }
-            model.change(next, log: "\(log)=\(on)")
         }
     }
 }
 
 // MARK: Recorder
 
-/// The key-cap pill on Paper 9b and 9c, with 2a's and 2b's recording states: the shortcut, or Record when there's
-/// none; a click listens ("Press a shortcut" with the red dot, an accent edge); a refused combination stays in the
-/// pill with an amber edge and its verdict line beside it.
+/// The key-cap pill on Paper 9b and 9c, with 20c–e's states: the shortcut, or Record when there's none; a click
+/// listens ("Type shortcut" in an accent ring); a refused combination stays in the pill in an orange ring with its
+/// verdict line beside it, and Replace when another of Hotbar's shortcuts has it. Global shortcuts off dims it.
 struct RecorderPill: View {
     let model: SettingsModel
     let target: ShortcutTarget
@@ -516,16 +538,21 @@ struct RecorderPill: View {
         let recorder = model.recorder
         let recording = recorder.target == target
         let line = recording ? recorder.message(recorder.verdict) : nil
-        HStack(spacing: 8) {
+        let off = !model.library.settings.globalShortcuts
+        HStack(spacing: 10) {
             if let line {
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle")
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
                     Text(line)
                 }
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12))
                 .foregroundStyle(SettingsStyle.warning)
                 .lineLimit(1)
                 .accessibilityHidden(true)
+            }
+            if recording, recorder.canReplace {
+                Button("Replace") { recorder.replace() }
+                    .accessibilityLabel("Replace")
             }
             Button {
                 if recording { recorder.stop() } else { recorder.start(target) }
@@ -534,8 +561,7 @@ struct RecorderPill: View {
                     if recording, let attempt = recorder.attempt {
                         Text(attempt.display)
                     } else if recording {
-                        Circle().fill(SettingsStyle.recording).frame(width: 6, height: 6)
-                        Text("Press a shortcut").foregroundStyle(SettingsStyle.grey300)
+                        Text("Type shortcut").tracking(0).foregroundStyle(SettingsStyle.grey400)
                     } else if let current {
                         Text(current.display)
                     } else {
@@ -547,7 +573,8 @@ struct RecorderPill: View {
                 .padding(.horizontal, 10)
                 .frame(minWidth: 92)
                 .frame(height: 24)
-                .background(RoundedRectangle(cornerRadius: 7).fill(SettingsStyle.control))
+                .background(RoundedRectangle(cornerRadius: 7)
+                    .fill(recording && recorder.attempt == nil ? SettingsStyle.recordingFill : SettingsStyle.control))
                 .overlay {
                     if recording {
                         RoundedRectangle(cornerRadius: 7)
@@ -559,7 +586,10 @@ struct RecorderPill: View {
             .buttonStyle(.plain)
             .accessibilityLabel(label)
             .accessibilityValue(value(recording: recording, line: line))
+            .opacity(off ? 0.4 : 1)
+            .disabled(off)
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { recorder.frames[target] = $0 }
     }
 
     private func value(recording: Bool, line: String?) -> String {
