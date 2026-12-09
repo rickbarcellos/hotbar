@@ -13,7 +13,8 @@ struct SettingsCodingTests {
         #expect(settings.opacity == 0.6)
         #expect(settings.placement == .dock(.centre))
         #expect(settings.globalShortcuts)
-        #expect(settings.numberKeys)
+        #expect(!settings.numberKeys)
+        #expect(!settings.pinned)
         #expect(settings.icon == .original)
     }
 
@@ -156,7 +157,7 @@ struct SchemaMigrationTests {
              "settings": {"opacity": 0.9, "placement": {"kind": "dock", "alignment": "end"}, "globalShortcuts": false, "icon": "frost"}}
             """#
         let settings = try decode(json).library.settings
-        #expect(settings == Settings(opacity: 0.9, placement: .dock(.end), globalShortcuts: false, numberKeys: true, icon: .frost))
+        #expect(settings == Settings(opacity: 0.9, placement: .dock(.end), globalShortcuts: false, numberKeys: false, icon: .frost))
     }
 
     @Test func aSavedMigrationIsSchemaTwoAndStable() throws {

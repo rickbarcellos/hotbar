@@ -172,40 +172,65 @@ private func pages(_ count: Int) -> [Page] {
     (0..<count).map { page("p\($0)") }
 }
 
-struct PageShortcutTests {
+struct PositionalShortcutTests {
     @Test func pagesWithoutTheirOwnGetOptionCommandDigitsInPageOrder() throws {
         let library = try Library(pages: pages(9))
-        #expect(library.pageShortcuts == [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19].map(optionCommand))
+        let positional = Library.positionalShortcuts(library.pages, toggle: library.toggleShortcut)
+        #expect(positional == [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19].map(optionCommand))
     }
 
     @Test func theTenthPageOnGetsNone() throws {
         let library = try Library(pages: pages(11))
-        #expect(library.pageShortcuts.count == 11)
-        #expect(library.pageShortcuts[8] == optionCommand(0x19))
-        #expect(library.pageShortcuts[9] == nil)
-        #expect(library.pageShortcuts[10] == nil)
+        let positional = Library.positionalShortcuts(library.pages, toggle: library.toggleShortcut)
+        #expect(positional.count == 11)
+        #expect(positional[8] == optionCommand(0x19))
+        #expect(positional[9] == nil)
+        #expect(positional[10] == nil)
     }
 
     @Test func aPagesOwnShortcutWinsOverItsPosition() throws {
         let own = Shortcut(keyCode: 0x02, modifiers: [.control, .command])
         let library = try Library(pages: [page("a"), page("b", shortcut: own), page("c")])
-        #expect(library.pageShortcuts == [optionCommand(0x12), own, optionCommand(0x14)])
+        let positional = Library.positionalShortcuts(library.pages, toggle: library.toggleShortcut)
+        #expect(positional == [optionCommand(0x12), own, optionCommand(0x14)])
     }
 
     @Test func aPositionalDefaultAnotherPageOwnsIsSkipped() throws {
         let library = try Library(pages: [page("a"), page("b"), page("c", shortcut: pageOne)])
-        #expect(library.pageShortcuts == [nil, optionCommand(0x13), pageOne])
+        let positional = Library.positionalShortcuts(library.pages, toggle: library.toggleShortcut)
+        #expect(positional == [nil, optionCommand(0x13), pageOne])
     }
 
     @Test func aPositionalDefaultThatIsTheToggleIsSkipped() throws {
         let library = try Library(pages: [page("a"), page("b")], toggleShortcut: optionCommand(0x13))
-        #expect(library.pageShortcuts == [optionCommand(0x12), nil])
+        let positional = Library.positionalShortcuts(library.pages, toggle: library.toggleShortcut)
+        #expect(positional == [optionCommand(0x12), nil])
     }
 
     @Test func eachPageShortcutIsDistinct() throws {
         let library = try Library(pages: [page("a"), page("b", shortcut: optionCommand(0x12)), page("c")] + pages(8), toggleShortcut: toggle)
-        let assigned = library.pageShortcuts.compactMap { $0 }
+        let positional = Library.positionalShortcuts(library.pages, toggle: library.toggleShortcut)
+        let assigned = positional.compactMap { $0 }
         #expect(Set(assigned).count == assigned.count)
         #expect(!assigned.contains(toggle))
+    }
+}
+
+struct PageShortcutTests {
+    @Test func aPageWithoutAShortcutHasNone() throws {
+        let library = try Library(pages: [page("a"), page("b", shortcut: pageOne)])
+        #expect(library.pageShortcuts == [nil, pageOne])
+    }
+
+    @Test func aNewPageGetsTheLowestFreeOptionCommandDigit() throws {
+        let library = try Library(pages: [page("a", shortcut: optionCommand(0x12)), page("b", shortcut: optionCommand(0x14))],
+                                  toggleShortcut: optionCommand(0x13))
+        #expect(library.nextFreePageShortcut == optionCommand(0x15))
+    }
+
+    @Test func noneOnceAllNineAreTaken() throws {
+        let digits: [UInt16] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19]
+        let library = try Library(pages: digits.enumerated().map { page("p\($0.offset)", shortcut: optionCommand($0.element)) })
+        #expect(library.nextFreePageShortcut == nil)
     }
 }

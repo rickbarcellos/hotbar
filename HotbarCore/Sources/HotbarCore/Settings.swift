@@ -10,24 +10,28 @@ public struct Settings: Hashable, Sendable {
     public var placement: Placement
     /// Off unregisters the toggle and every page shortcut (Paper 9c, Global shortcuts).
     public var globalShortcuts: Bool
-    /// 1 to 9 open the matching app on the page or in the results (Paper 9c, Launch with 1–9).
+    /// 1 to 9 open the matching app on the page or in the results (Paper 9c, Launch with 1–9). Off until asked: with no
+    /// marks on the shelf, 7 to 9 are hard to place on a six-wide grid.
     public var numberKeys: Bool
+    /// The shelf stays open through outside clicks and launches and floats above other windows (Paper 20k–m).
+    public var pinned: Bool
     /// The Dock icon's colourway while Hotbar runs. Original is the bundle's own icon.
     public var icon: Colorway
 
     public init(opacity: Double = 0.6, placement: Placement = .dock(.centre), globalShortcuts: Bool = true,
-                numberKeys: Bool = true, icon: Colorway = .original) {
+                numberKeys: Bool = false, pinned: Bool = false, icon: Colorway = .original) {
         self.opacity = opacity
         self.placement = placement
         self.globalShortcuts = globalShortcuts
         self.numberKeys = numberKeys
+        self.pinned = pinned
         self.icon = icon
     }
 }
 
 extension Settings: Codable {
     private enum CodingKeys: String, CodingKey {
-        case opacity, placement, globalShortcuts, numberKeys, icon
+        case opacity, placement, globalShortcuts, numberKeys, pinned, icon
     }
 
     public init(from decoder: any Decoder) throws {
@@ -38,6 +42,7 @@ extension Settings: Codable {
         placement = (try? c.decodeIfPresent(Placement.self, forKey: .placement)) ?? defaults.placement
         globalShortcuts = try c.decodeIfPresent(Bool.self, forKey: .globalShortcuts) ?? defaults.globalShortcuts
         numberKeys = try c.decodeIfPresent(Bool.self, forKey: .numberKeys) ?? defaults.numberKeys
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? defaults.pinned
         icon = (try? c.decodeIfPresent(Colorway.self, forKey: .icon)) ?? defaults.icon
     }
 }

@@ -8,6 +8,7 @@ extension Library {
         var library = Library(emptyPage: "Everyday")
         let page = library.pages[0].id
         try? library.apply(.setToggleShortcut(.legacyToggle))
+        try? library.apply(.setPageShortcut(page, library.nextFreePageShortcut))
         for app in dockApps {
             try? library.apply(.addApp(app, page: page))
         }

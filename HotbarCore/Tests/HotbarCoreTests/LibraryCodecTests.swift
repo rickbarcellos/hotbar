@@ -36,6 +36,26 @@ struct LibraryCodecTests {
         #expect(decoded.library.toggleShortcut == .legacyToggle)
     }
 
+    @Test func aSchemaOneFileKeepsTheShortcutsItsPagesHadByPosition() throws {
+        let json = #"{"schema": 1, "pages": [{"id": "a", "title": "A", "items": []}, {"id": "b", "title": "B", "items": []}]}"#
+        let library = try LibraryCodec.decode(Data(json.utf8)).library
+        #expect(library.pageShortcuts == [Shortcut(keyCode: 0x12, modifiers: [.option, .command]),
+                                          Shortcut(keyCode: 0x13, modifiers: [.option, .command])])
+        let again = try LibraryCodec.decode(LibraryCodec.encode(library)).library
+        #expect(again == library)
+    }
+
+    @Test func aSchemaTwoPageWithoutAShortcutKeepsNone() throws {
+        let json = #"{"schema": 2, "pages": [{"id": "a", "title": "A", "items": []}]}"#
+        #expect(try LibraryCodec.decode(Data(json.utf8)).library.pageShortcuts == [nil])
+    }
+
+    @Test func pinnedRoundTrips() throws {
+        var library = Library(emptyPage: "A")
+        try library.apply(.setSettings(Settings(pinned: true)))
+        #expect(try LibraryCodec.decode(LibraryCodec.encode(library)).library.settings.pinned)
+    }
+
     @Test func opensANewerSchemaReadOnly() throws {
         let json = #"{"schema": 3, "pages": [{"id": "p", "title": "Work", "items": []}]}"#
         let decoded = try LibraryCodec.decode(Data(json.utf8))

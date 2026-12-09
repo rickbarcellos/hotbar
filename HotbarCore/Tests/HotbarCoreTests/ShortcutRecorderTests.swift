@@ -57,9 +57,10 @@ struct LibraryShortcutOwnerTests {
     let work = Page(id: PageID(rawValue: "work"), title: "Work")
     let dev = Page(id: PageID(rawValue: "dev"), title: "Dev")
 
-    @Test func findsTheToggleAPageOwnAndAPositionalDefault() throws {
+    @Test func findsTheToggleAndEachPagesOwn() throws {
         let own = combo(0x28, [.control, .option])
-        let library = try Library(pages: [work, Page(id: dev.id, title: "Dev", shortcut: own)], toggleShortcut: optionSpace)
+        let library = try Library(pages: [Page(id: work.id, title: "Work", shortcut: optionCommand1), Page(id: dev.id, title: "Dev", shortcut: own)],
+                                  toggleShortcut: optionSpace)
         #expect(library.owner(of: optionSpace) == .toggle)
         #expect(library.owner(of: own) == .page(dev.id))
         #expect(library.owner(of: optionCommand1) == .page(work.id))
@@ -67,20 +68,19 @@ struct LibraryShortcutOwnerTests {
         #expect(library.owner(of: commandSpace) == nil)
     }
 
-    @Test func aPositionalDefaultTakenElsewhereBelongsToItsTaker() throws {
-        let byPage = try Library(pages: [Page(id: work.id, title: "Work", shortcut: optionCommand2), dev])
-        #expect(byPage.owner(of: optionCommand2) == .page(work.id))
-        let byToggle = try Library(pages: [work, dev], toggleShortcut: optionCommand2)
-        #expect(byToggle.owner(of: optionCommand2) == .toggle)
+    @Test func aPageWithoutAShortcutOwnsNoPositionalDefault() throws {
+        let library = try Library(pages: [work, dev])
+        #expect(library.owner(of: optionCommand1) == nil)
+        #expect(library.owner(of: optionCommand2) == nil)
     }
 
-    @Test func pagesPastTheNinthHaveNoDefault() throws {
+    @Test func aSchemaOneFilesPositionalDefaultsBelongToTheirPagesAfterMigration() throws {
         let pages = (0..<11).map { Page(id: PageID(rawValue: "p\($0)"), title: "P\($0)") }
-        let library = try Library(pages: pages)
+        var migrated = pages
+        for (index, shortcut) in Library.positionalShortcuts(pages, toggle: nil).enumerated() { migrated[index].shortcut = shortcut }
+        let library = try Library(pages: migrated)
         #expect(library.owner(of: combo(0x19, [.option, .command])) == .page(PageID(rawValue: "p8")))
-        for page in pages.suffix(2) {
-            #expect(library.pageShortcuts[pages.firstIndex(of: page)!] == nil)
-        }
+        #expect(library.pageShortcuts.suffix(2) == [nil, nil])
         #expect(library.owner(of: combo(0x1D, [.option, .command])) == nil)
     }
 
@@ -99,8 +99,8 @@ struct LibraryShortcutOwnerTests {
 }
 
 struct ShortcutVerdictTests {
-    let work = Page(id: PageID(rawValue: "work"), title: "Work")
-    let dev = Page(id: PageID(rawValue: "dev"), title: "Dev")
+    let work = Page(id: PageID(rawValue: "work"), title: "Work", shortcut: optionCommand1)
+    let dev = Page(id: PageID(rawValue: "dev"), title: "Dev", shortcut: optionCommand2)
     var library: Library { try! Library(pages: [work, dev], toggleShortcut: optionSpace) }
     let system: [Shortcut: String] = [commandSpace: "Spotlight", combo(0x14, [.shift, .command]): "Screenshots"]
 
