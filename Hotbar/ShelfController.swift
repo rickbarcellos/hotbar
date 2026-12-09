@@ -59,6 +59,7 @@ final class ShelfController {
         case .show: show(trigger)
         case .hide: hide(.sameTrigger)
         case .swallow: hideAppIfNoOtherWindows()
+        case .switchPage: break
         }
     }
 

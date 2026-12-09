@@ -53,6 +53,7 @@ public struct Page: Identifiable, Hashable, Codable, Sendable {
     public let id: PageID
     public var title: String
     public var items: [AppRef]
+    /// Nil means the positional default from `Library.pageShortcuts` until the shortcut recorder (M5) can set one.
     public var shortcut: Shortcut?
     public var colorway: Colorway?
 
@@ -84,6 +85,22 @@ public struct Library: Hashable, Sendable {
 
     public func page(_ id: PageID) -> Page? {
         pages.first { $0.id == id }
+    }
+
+    /// ⌥⌘1 to ⌥⌘9, the `kVK_ANSI_1` to `kVK_ANSI_9` key codes in key order.
+    static let digitKeyCodes: [UInt16] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19]
+
+    /// Each page's shortcut, aligned with `pages`: its own, or else ⌥⌘N for the Nth of the first nine pages when no
+    /// other page and not the toggle has that combination. A page past the ninth without its own gets none.
+    public var pageShortcuts: [Shortcut?] {
+        var taken = Set(pages.compactMap(\.shortcut))
+        if let toggleShortcut { taken.insert(toggleShortcut) }
+        return pages.enumerated().map { index, page in
+            if let shortcut = page.shortcut { return shortcut }
+            guard index < Self.digitKeyCodes.count else { return nil }
+            let positional = Shortcut(keyCode: Self.digitKeyCodes[index], modifiers: [.option, .command])
+            return taken.contains(positional) ? nil : positional
+        }
     }
 
     /// Applies the edit in full or, when it throws, not at all.
