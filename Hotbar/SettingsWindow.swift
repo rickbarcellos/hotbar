@@ -30,10 +30,6 @@ final class SettingsModel {
     }
 
     @ObservationIgnored private static let log = Logger(subsystem: "app.hotbar.Hotbar", category: "settings")
-    /// ⌥⌘1 to ⌥⌘9, the positional defaults in page order.
-    @ObservationIgnored private static let digitShortcuts: [Shortcut] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19].map {
-        Shortcut(keyCode: $0, modifiers: [.option, .command])
-    }
 
     var tab = Tab.general
     private(set) var library: Library
@@ -100,13 +96,9 @@ final class SettingsModel {
         shelf.stateLog?.record(.settingChanged, reason: log, page: page)
     }
 
-    /// Appended, with the next free ⌥⌘N set explicitly when its positional default wouldn't be that one.
+    /// "Untitled", appended with the lowest free ⌥⌘N, or none once all nine are taken (Paper 20b).
     func addPage() -> PageID {
-        let index = library.pages.count
-        let taken = Set(library.pageShortcuts.compactMap { $0 } + [library.toggleShortcut].compactMap { $0 })
-        let free = Self.digitShortcuts.first { !taken.contains($0) }
-        let positional = index < Self.digitShortcuts.count ? Self.digitShortcuts[index] : nil
-        let page = Page(title: "Page \(index + 1)", shortcut: free == positional ? nil : free)
+        let page = Page(title: "Untitled", shortcut: library.nextFreePageShortcut)
         change([.addPage(page)], log: "page_added", page: page.id)
         return page.id
     }

@@ -295,6 +295,7 @@ struct PagesTab: View {
     let model: SettingsModel
     @State private var selection: PageID?
     @State private var editing: PageID?
+    @State private var deleting: Page?
     @State private var draft = ""
     @FocusState private var titleFocused: Bool
 
@@ -341,6 +342,14 @@ struct PagesTab: View {
         .onChange(of: titleFocused) { _, focused in
             if !focused { commitTitle() }
         }
+        .alert(Text("Delete “\(deleting?.title ?? "")”?"),
+               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+               presenting: deleting) { page in
+            Button("Delete", role: .destructive) { delete(page.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its apps stay on your Mac.")
+        }
     }
 
     private func row(_ page: Page, shortcut: Shortcut?) -> some View {
@@ -374,11 +383,10 @@ struct PagesTab: View {
         .frame(height: 42)
     }
 
-    /// The selected page, when it's empty and not the last one. A page with apps waits for a confirmation board.
-    private var removable: PageID? {
-        guard let selection, model.library.pages.count > 1, let page = model.library.page(selection), page.items.isEmpty
-        else { return nil }
-        return page.id
+    /// The selected page, unless it's the last one.
+    private var removable: Page? {
+        guard let selection, model.library.pages.count > 1 else { return nil }
+        return model.library.page(selection)
     }
 
     private func add() {
@@ -387,8 +395,14 @@ struct PagesTab: View {
         if let page = model.library.page(id) { beginEditing(page) }
     }
 
+    /// An empty page goes at once; a page with apps asks first (Paper 20b).
     private func remove() {
-        guard let id = removable else { return }
+        guard let page = removable else { return }
+        if page.items.isEmpty { delete(page.id) } else { deleting = page }
+    }
+
+    private func delete(_ id: PageID) {
+        guard model.library.pages.count > 1, model.library.page(id) != nil else { return }
         model.change([.removePage(id)], log: "page_removed", page: id)
         selection = nil
     }
