@@ -3,12 +3,12 @@ import Carbon.HIToolbox
 import HotbarCore
 import QuartzCore
 
-/// Implicit actions are off; only animations added by name may run.
+/// Implicit actions are off; only animations added by name may run, and every name starts with "flip".
 nonisolated final class NoActionLayer: CALayer {
     override func action(forKey event: String) -> (any CAAction)? { nil }
 
     override func add(_ anim: CAAnimation, forKey key: String?) {
-        assert(key == "flip", "unexpected animation key \(key ?? "nil")")
+        assert(key?.hasPrefix("flip") == true, "unexpected animation key \(key ?? "nil")")
         super.add(anim, forKey: key)
     }
 }
@@ -17,18 +17,25 @@ nonisolated final class NoActionTextLayer: CATextLayer {
     override func action(forKey event: String) -> (any CAAction)? { nil }
 }
 
-/// One page of icons under its title (Paper "1 Shelf"), with the pointer states of Paper "11 States".
+nonisolated final class NoActionShapeLayer: CAShapeLayer {
+    override func action(forKey event: String) -> (any CAAction)? { nil }
+}
+
+/// Every page on one strip under the committed page's title (Paper "1 Shelf"), with the pointer states of Paper
+/// "11 States". The trackpad and the wheel flip pages here.
 final class ShelfView: NSView {
-    enum PointerEvent {
-        case press(Int)
-        case label(Int)
-        case launch(Int)
+    enum Event {
+        case escape
+        case press(AppRef)
+        case label(AppRef)
+        case launch(AppRef)
+        /// A flip committed the page.
+        case page(Int, PageChange)
     }
 
-    private static let radius: CGFloat = 24
+    static let radius: CGFloat = 24
     private static let opacity: CGFloat = 0.6
     private static let nearBlack = NSColor(srgbRed: 0.055, green: 0.055, blue: 0.063, alpha: 1)
-    private static let titleFont = NSFont.systemFont(ofSize: 17, weight: .semibold)
     private static let labelFont = NSFont.systemFont(ofSize: 13, weight: .medium)
     private static let labelHeight: CGFloat = 24
     private static let labelPadding: CGFloat = 10
@@ -39,28 +46,34 @@ final class ShelfView: NSView {
     private static let labelGap: CGFloat = 17
 
     let layout: ShelfLayout
-    var onEscape: (() -> Void)?
-    var onPointer: ((PointerEvent) -> Void)?
+    let strip: PageStrip
+    var onEvent: ((Event) -> Void)?
 
+    private let pages: [Page]
     private let stage = NSView()
-    private let strip = NoActionLayer()
     private let label = NoActionLayer()
     private let labelText = NoActionTextLayer()
-    private var tiles: [NoActionLayer] = []
-    private var icons: [ShelfIcon?] = []
+    private var icons: [[ShelfIcon?]]
     private var pointer = GridPointer()
+    private var wheel = PageWheel()
     private var labelTimer: Timer?
 
-    init(page: Page, layout: ShelfLayout) {
+    init(pages: [Page], layout: ShelfLayout) {
+        self.pages = pages
         self.layout = layout
+        icons = pages.map { $0.items.map { _ in nil } }
+        let stageLayer = NoActionLayer()
+        strip = PageStrip(pages: pages, layout: layout, on: stageLayer, placeholder: Self.placeholderImage())
         super.init(frame: NSRect(origin: .zero, size: layout.size))
         wantsLayer = true
         addSubview(makeBackdrop())
         stage.frame = bounds
-        stage.layer = NoActionLayer()
+        stage.layer = stageLayer
         stage.wantsLayer = true
         addSubview(stage)
-        buildStage(page: page)
+        buildStage()
+        strip.host = self
+        strip.onCommit = { [weak self] page, left, change in self?.committed(page, left: left, change) }
         addTrackingArea(NSTrackingArea(rect: layout.grid, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
     }
 
@@ -75,27 +88,79 @@ final class ShelfView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == UInt16(kVK_Escape) { onEscape?() }
+        if event.keyCode == UInt16(kVK_Escape) { onEvent?(.escape) }
     }
 
-    func setPage(_ page: Int) {
-        strip.position = CGPoint(x: 0, y: -layout.grid.height * CGFloat(page))
+    /// The open path: only the strip's precomputed state for the page.
+    func open(on page: Int) {
+        strip.place(page)
     }
 
-    /// Swaps the placeholders for real icons in place.
-    func setIcons(_ icons: [ShelfIcon?], scale: CGFloat) {
-        self.icons = icons
-        for (index, tile) in tiles.enumerated() {
-            guard let icon = icon(index) else { continue }
-            tile.contentsScale = scale
-            tile.contents = index == pointer.darkened ? icon.pressed : icon.plain
+    /// A page shortcut while the shelf is shown: an instant switch.
+    func switchPage(to page: Int) {
+        let left = strip.page
+        strip.show(page)
+        pointerFollowsPage(from: left)
+    }
+
+    /// Swaps the placeholders for real icons in place. Icons are keyed by app path, so an app on several pages is
+    /// rasterized once.
+    func setIcons(_ rendered: [String: ShelfIcon], scale: CGFloat) {
+        icons = pages.map { $0.items.map { rendered[$0.path] } }
+        for (page, tiles) in strip.tiles.enumerated() {
+            for (index, tile) in tiles.enumerated() {
+                guard let icon = icons[page][index] else { continue }
+                tile.contentsScale = scale
+                tile.contents = page == strip.page && index == pointer.darkened ? icon.pressed : icon.plain
+            }
         }
         showLabel(pointer.named)
     }
 
-    /// Back to rest for the next open: nothing pressed, no label.
+    /// Back to rest for the next open: nothing pressed, no label, and a flip in flight ended on its page.
     func reset() {
         update { $0 = GridPointer() }
+        strip.settle()
+    }
+
+    // MARK: Scrolling
+
+    /// Trackpad gestures track and spring; momentum is ignored, so one swipe is one page. Scrolling without a phase is a
+    /// wheel.
+    override func scrollWheel(with event: NSEvent) {
+        guard event.momentumPhase.isEmpty else { return }
+        let time = event.timestamp
+        switch event.phase {
+        case .began:
+            strip.began(at: time)
+            strip.changed(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, at: time)
+        case .changed:
+            strip.changed(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, at: time)
+        case .ended:
+            strip.ended(at: time)
+        case .cancelled:
+            strip.cancelled()
+        case []:
+            strip.notch(wheel.scroll(dy: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas, at: time))
+        default:
+            break
+        }
+    }
+
+    /// A flip committed: the controller hears it first, then the pointer catches up with the new page.
+    private func committed(_ page: Int, left: Int, _ change: PageChange) {
+        onEvent?(.page(page, change))
+        pointerFollowsPage(from: left)
+    }
+
+    /// A press on the page being left is cancelled, and the name label follows to the tile that lands under the pointer.
+    private func pointerFollowsPage(from left: Int) {
+        if let index = pointer.darkened, let icon = icons[left][index] { strip.tiles[left][index].contents = icon.plain }
+        let landing = window.flatMap { strip.landingTileIndex(at: convert($0.mouseLocationOutsideOfEventStream, from: nil)) }
+        update {
+            _ = $0.up(on: nil)
+            $0.move(to: landing)
+        }
     }
 
     // MARK: Pointer
@@ -103,7 +168,7 @@ final class ShelfView: NSView {
     override func mouseDown(with event: NSEvent) {
         let icon = icon(at: event)
         update { $0.down(on: icon) }
-        if let icon { onPointer?(.press(icon)) }
+        if let icon { onEvent?(.press(app(icon))) }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -115,7 +180,7 @@ final class ShelfView: NSView {
         let icon = icon(at: event)
         var launch: Int?
         update { launch = $0.up(on: icon) }
-        if let launch { onPointer?(.launch(launch)) }
+        if let launch { onEvent?(.launch(app(launch))) }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -132,11 +197,16 @@ final class ShelfView: NSView {
     }
 
     private func icon(at event: NSEvent) -> Int? {
-        layout.index(at: convert(event.locationInWindow, from: nil)).flatMap { $0 < tiles.count ? $0 : nil }
+        strip.tileIndex(at: convert(event.locationInWindow, from: nil))
     }
 
+    /// Indexes are on the committed page. A press left over from the page before a switch can be past its end.
     private func icon(_ index: Int) -> ShelfIcon? {
-        index < icons.count ? icons[index] : nil
+        index < icons[strip.page].count ? icons[strip.page][index] : nil
+    }
+
+    private func app(_ index: Int) -> AppRef {
+        pages[strip.page].items[index]
     }
 
     /// Applies one pointer change: the darkened tile, the label's timer, and the label.
@@ -144,6 +214,7 @@ final class ShelfView: NSView {
         let old = pointer
         change(&pointer)
         if old.darkened != pointer.darkened {
+            let tiles = strip.tiles[strip.page]
             if let index = old.darkened, let icon = icon(index) { tiles[index].contents = icon.plain }
             if let index = pointer.darkened, let icon = icon(index) { tiles[index].contents = icon.pressed }
         }
@@ -153,7 +224,7 @@ final class ShelfView: NSView {
             if case let .due(index) = pointer.label { scheduleLabel(index) }
         }
         if old.named != pointer.named, showLabel(pointer.named), let index = pointer.named {
-            onPointer?(.label(index))
+            onEvent?(.label(app(index)))
         }
     }
 
@@ -198,7 +269,8 @@ final class ShelfView: NSView {
         return blur
     }
 
-    private func buildStage(page: Page) {
+    /// The strip's titles, chevron, viewport and dots are already on the stage; the tint and separator go under them.
+    private func buildStage() {
         guard let s = stage.layer else { return }
         let b = bounds
 
@@ -207,46 +279,13 @@ final class ShelfView: NSView {
         tint.cornerRadius = Self.radius
         tint.cornerCurve = .continuous
         tint.backgroundColor = Self.nearBlack.withAlphaComponent(Self.opacity).cgColor
-        s.addSublayer(tint)
+        s.insertSublayer(tint, at: 0)
 
-        let font = Self.titleFont
-        let line = ceil(font.ascender - font.descender)
-        let top = ShelfLayout.header / 2 - (font.ascender - font.capHeight / 2)
-        let title = NoActionTextLayer()
-        title.frame = CGRect(x: ShelfLayout.gridLeft + (ShelfLayout.cell - ShelfLayout.icon) / 2, y: (b.height - top - line).rounded(),
-                             width: b.width / 2, height: line)
-        title.string = page.title
-        title.font = font
-        title.fontSize = font.pointSize
-        title.foregroundColor = NSColor(white: 1, alpha: 0.85).cgColor
-        title.truncationMode = .end
-        title.contentsScale = 2
-        s.addSublayer(title)
-
-        let inset = title.frame.minX
+        let inset = ShelfLayout.gridLeft + (ShelfLayout.cell - ShelfLayout.icon) / 2
         let separator = NoActionLayer()
         separator.frame = CGRect(x: inset, y: b.height - ShelfLayout.header, width: b.width - 2 * inset, height: 1)
         separator.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
-        s.addSublayer(separator)
-
-        let viewport = NoActionLayer()
-        viewport.frame = layout.grid
-        viewport.masksToBounds = true
-        s.addSublayer(viewport)
-        strip.anchorPoint = .zero
-        strip.bounds = CGRect(origin: .zero, size: layout.grid.size)
-        setPage(0)
-        viewport.addSublayer(strip)
-
-        let placeholder = Self.placeholderImage()
-        tiles = page.items.indices.map { index in
-            let tile = NoActionLayer()
-            tile.frame = layout.icon(index).offsetBy(dx: -layout.grid.minX, dy: -layout.grid.minY)
-            tile.contents = placeholder
-            tile.contentsScale = 2
-            strip.addSublayer(tile)
-            return tile
-        }
+        s.insertSublayer(separator, above: tint)
 
         let border = NoActionLayer()
         border.frame = b

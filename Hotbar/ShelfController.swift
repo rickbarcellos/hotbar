@@ -11,7 +11,9 @@ final class ShelfController {
     var placement = Placement.dock(.centre)
 
     private let view: ShelfView
-    private let page: Page
+    private let pages: [Page]
+    /// The committed page, an index into `pages`: the next toggle opens on it.
+    private var lastPage = 0
     private var iconScale: CGFloat = 0
     private let signposter = OSSignposter(subsystem: "app.hotbar.Hotbar", category: "open")
     private let stateLog: StateLog?
@@ -24,14 +26,13 @@ final class ShelfController {
     private var screenObserver: (any NSObjectProtocol)?
     private var anchors: [NSWindow] = []
 
-    /// Shows the library's first page. Pages and flips arrive in M3.
+    /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another.
     init(library: Library) {
-        page = library.pages[0]
-        view = ShelfView(page: page, layout: ShelfLayout(fullestPage: library.pages.map(\.items.count).max() ?? 0))
+        pages = library.pages
+        view = ShelfView(pages: pages, layout: ShelfLayout(fullestPage: pages.map(\.items.count).max() ?? 0))
         panel = ShelfPanel(contentView: view)
         stateLog = StateLog.open(panel: panel)
-        view.onEscape = { [weak self] in self?.dismiss(.esc) }
-        view.onPointer = { [weak self] in self?.pointer($0) }
+        view.onEvent = { [weak self] in self?.viewEvent($0) }
         prepareIcons()
         installCommitObserver()
         screenObserver = NotificationCenter.default.addObserver(
@@ -52,14 +53,16 @@ final class ShelfController {
         trigger(inDockBand ? .dock : .reopenOther)
     }
 
-    func trigger(_ trigger: Trigger) {
-        let outcome = state.trigger(trigger, page: page.id, at: ProcessInfo.processInfo.systemUptime)
+    /// The toggles open on the last committed page; a page shortcut names its page.
+    func trigger(_ trigger: Trigger, page: Int? = nil) {
+        let page = page ?? lastPage
+        let outcome = state.trigger(trigger, page: pages[page].id, at: ProcessInfo.processInfo.systemUptime)
         stateLog?.record(.trigger, trigger: trigger, reason: outcome == .swallow ? "swallowed" : nil)
         switch outcome {
-        case .show: show(trigger)
+        case .show: show(trigger, page: page)
         case .hide: hide(.sameTrigger)
         case .swallow: hideAppIfNoOtherWindows()
-        case .switchPage: break
+        case .switchPage: switchPage(to: page)
         }
     }
 
@@ -71,17 +74,27 @@ final class ShelfController {
     // MARK: Show and hide
 
     /// The frame-critical half: placement, the page strip, order in. `finishShow` runs after Core Animation's commit.
-    private func show(_ trigger: Trigger) {
+    private func show(_ trigger: Trigger, page: Int) {
         let interval = signposter.beginInterval("show", id: signposter.makeSignpostID())
         place(savingDockAnchor: trigger == .dock)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        view.setPage(0)
+        view.open(on: page)
         CATransaction.commit()
         panel.orderFrontRegardless()
         finishShowPending = true
+        lastPage = page
         signposter.endInterval("show", interval)
         stateLog?.record(.show, trigger: trigger)
+    }
+
+    /// A page shortcut for another page while the shelf is open. Keys never animate.
+    private func switchPage(to page: Int) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        view.switchPage(to: page)
+        CATransaction.commit()
+        lastPage = page
     }
 
     /// makeKey and the outside-click monitor are WindowServer round trips the first frame doesn't need.
@@ -163,12 +176,20 @@ final class ShelfController {
 
     // MARK: Icons and launching
 
-    private func pointer(_ event: ShelfView.PointerEvent) {
+    private func viewEvent(_ event: ShelfView.Event) {
         switch event {
-        case let .press(index): stateLog?.record(.press, app: page.items[index].bundleID)
-        case let .label(index): stateLog?.record(.label, app: page.items[index].bundleID)
-        case let .launch(index): launch(page.items[index])
+        case .escape: dismiss(.esc)
+        case let .press(app): stateLog?.record(.press, app: app.bundleID)
+        case let .label(app): stateLog?.record(.label, app: app.bundleID)
+        case let .launch(app): launch(app)
+        case let .page(page, _): committed(page)
         }
+    }
+
+    /// A flip committed another page.
+    private func committed(_ page: Int) {
+        _ = state.select(pages[page].id)
+        lastPage = page
     }
 
     /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
@@ -188,17 +209,21 @@ final class ShelfController {
         dismiss(.launch)
     }
 
-    /// Rasterizes the page's icons off the main actor at the sharpest screen's scale. Until they land, and if a shortcut
-    /// opens the shelf first, the tiles show placeholders that the icons replace in place.
+    /// Rasterizes every page's icons off the main actor at the sharpest screen's scale, each app once however many pages
+    /// hold it. Until they land, and if a shortcut opens the shelf first, the tiles show placeholders that the icons
+    /// replace in place.
     private func prepareIcons() {
         let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
         guard scale != iconScale else { return }
         iconScale = scale
-        let apps = page.items
+        var seen: Set<String> = []
+        let apps = pages.flatMap(\.items).filter { seen.insert($0.path).inserted }
         Task { [weak self] in
             let icons = await ShelfIcon.render(apps, scale: scale)
             guard let self, scale == iconScale else { return }
-            view.setIcons(icons, scale: scale)
+            var rendered: [String: ShelfIcon] = [:]
+            for (app, icon) in zip(apps, icons) { rendered[app.path] = icon }
+            view.setIcons(rendered, scale: scale)
         }
     }
 
