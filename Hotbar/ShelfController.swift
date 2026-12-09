@@ -192,8 +192,9 @@ final class ShelfController {
 
     /// Only a left press in the Dock band can be a Dock click on Hotbar, so only it arms the swallow window. A right or
     /// middle press there still hands focus back, but never waits for a left mouse-up that belongs to a later click.
+    /// A pinned shelf stays open (Paper 20l); a click on Hotbar's Dock icon then closes it as a trigger.
     private func outsideClick(_ event: NSEvent) {
-        guard !ignoresOutsideClicks else { return }
+        guard !ignoresOutsideClicks, !library.settings.pinned else { return }
         let pointer = NSEvent.mouseLocation
         let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
         let armed = inDockBand && event.type == .leftMouseDown
@@ -350,8 +351,8 @@ final class ShelfController {
         onOpenSettings?()
     }
 
-    /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn.
-    /// The app opens from its saved path, never another copy that shares its bundle ID.
+    /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn, unless
+    /// it's pinned (Paper 20m). The app opens from its saved path, never another copy that shares its bundle ID.
     func launch(_ app: AppRef, reason: String) {
         let interval = signposter.beginInterval("launch", id: signposter.makeSignpostID())
         let configuration = NSWorkspace.OpenConfiguration()
@@ -364,7 +365,7 @@ final class ShelfController {
         }
         signposter.endInterval("launch", interval)
         stateLog?.record(.launch, reason: reason, app: app.bundleID)
-        dismiss(.launch)
+        if !library.settings.pinned { dismiss(.launch) }
     }
 
     /// Rasterizes every page's icons off the main actor at the sharpest screen's scale, each app once however many pages
@@ -450,6 +451,7 @@ final class ShelfController {
 
     /// The settings the shelf draws or behaves by, from the library. Placement is read on the next open.
     private func applySettings() {
+        panel.setPinned(library.settings.pinned)
         view.setOpacity(library.settings.opacity)
         view.movable = library.settings.placement == .free
         view.numberKeys = library.settings.numberKeys
