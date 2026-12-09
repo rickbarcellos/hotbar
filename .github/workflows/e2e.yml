@@ -15,7 +15,7 @@ on:
         type: boolean
         default: true
       bench:
-        description: After the cases, run the open bench and the hidden-idle check on a Release build (a VM proxy, not hardware numbers).
+        description: After the cases, run the open bench, the flip bench and the hidden-idle check on a Release build (a VM proxy, not hardware numbers).
         type: boolean
         default: false
       idle_seconds:
@@ -135,7 +135,8 @@ jobs:
           xcodebuild -project baseline/Hotbar.xcodeproj -scheme Hotbar -configuration Release -derivedDataPath build/bench/BaselineData -quiet build
           head_app="$PWD/build/bench/DerivedData/Build/Products/Release/Hotbar.app"
           base_app="$PWD/build/bench/BaselineData/Build/Products/Release/Hotbar.app"
-          $HD fixture "$bench/library.json" > /dev/null
+          # Six pages for the flip bench. Main reads the same file and shows page 1 only.
+          $HD fixture "$bench/library.json" --pages 6 > /dev/null
           # Runs the open bench once: 101 timer-driven shows of one build, then checks the CSV.
           run_bench() {
             local app="$1" csv="$2"
@@ -149,6 +150,11 @@ jobs:
             run_bench "$base_app" "$bench/main_$round.csv"
             run_bench "$head_app" "$bench/head_$round.csv"
           done
+          # The flip bench: this ref flips through the six pages on its own, writes flips.csv and quits.
+          open -g -n --env HOTBAR_FLIP_BENCH="$bench/flips.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
+          for _ in $(seq 1 180); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
+          pkill -f "$head_app/Contents/MacOS/Hotbar" || true
+          python3 Tools/Bench/analyze_flips.py "$bench/flips.csv" > "$bench/flips.txt" 2>&1 || echo "::warning::the flip bench reported a hitch on the VM; see flips.txt"
           open -g -n --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
           sleep 5
           $HD key ctrl+opt+cmd+h --immediate > /dev/null || true
@@ -164,6 +170,9 @@ jobs:
             for f in "$bench"/main_1.txt "$bench"/head_1.txt "$bench"/main_2.txt "$bench"/head_2.txt; do
               echo "$(basename "$f" .txt): $(head -2 "$f" | tail -1)"
             done
+            echo
+            echo "flips:"
+            cat "$bench/flips.txt"
             echo
             cat "$bench/idle.json"
             echo '```'
