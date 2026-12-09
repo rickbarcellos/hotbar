@@ -61,6 +61,9 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
         field.cell?.wraps = false
         field.usesSingleLineMode = true
         field.delegate = self
+        field.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [
+            .font: NSFont.systemFont(ofSize: 17, weight: .medium), .foregroundColor: NSColor(white: 1, alpha: 0.4), .kern: -0.17,
+        ])
         field.setAccessibilityLabel("Search")
         addSubview(field)
 

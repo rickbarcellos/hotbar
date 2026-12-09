@@ -62,7 +62,7 @@ extension ShelfView {
         case .page:
             return
         case let .search(sections) where sections.isEmpty:
-            content = .noMatches(display.macApps, page: pages[strip.page].title)
+            content = .noMatches(display.macApps, page: pages[strip.page].title, full: pages[strip.page].items.count >= Page.capacity)
         case let .search(sections):
             content = .sections(sections.map { .init(title: library.page($0.page)?.title ?? "", apps: $0.apps) })
         case let .filtered(apps) where apps.isEmpty:

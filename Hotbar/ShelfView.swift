@@ -751,10 +751,10 @@ final class ShelfView: NSView, NSDraggingSource {
         return button
     }
 
-    /// Paper 19h's disabled pill: white at 6%, its title at 30%.
-    static func disable(_ button: NSButton) {
+    /// Paper 19h's disabled pill: white at 6%, its title at 30%. Paper 20f's full-page pill is white at 4%.
+    static func disable(_ button: NSButton, fill: CGFloat = 0.06) {
         button.isEnabled = false
-        button.layer?.backgroundColor = NSColor(white: 1, alpha: 0.06).cgColor
+        button.layer?.backgroundColor = NSColor(white: 1, alpha: fill).cgColor
         let title = NSMutableAttributedString(attributedString: button.attributedTitle)
         title.addAttribute(.foregroundColor, value: NSColor(white: 1, alpha: 0.3), range: NSRange(location: 0, length: title.length))
         button.attributedTitle = title

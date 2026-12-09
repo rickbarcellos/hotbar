@@ -28,7 +28,8 @@ final class ShelfResultsView: NSView {
         case sections([Section])
         /// One page of the filter's grid; `first` is the page's first cell in the whole result.
         case grid([AppRef])
-        case noMatches([MacApp], page: String)
+        /// `full`: the committed page has no room, so Add to <page> is off.
+        case noMatches([MacApp], page: String, full: Bool)
         case empty(String, allPages: Bool)
     }
 
@@ -111,8 +112,8 @@ final class ShelfResultsView: NSView {
             highlighted = shown.isEmpty ? nil : 0
         case let .grid(apps):
             layOutGrid(apps, icon: icon, scale: scale)
-        case let .noMatches(apps, page):
-            layOutNoMatches(apps, page: page, scale: scale)
+        case let .noMatches(apps, page, full):
+            layOutNoMatches(apps, page: page, full: full, scale: scale)
             highlighted = rows.isEmpty ? nil : 0
         case let .empty(line, allPages):
             layOutEmpty(line, allPages: allPages)
@@ -246,8 +247,9 @@ final class ShelfResultsView: NSView {
         }
     }
 
-    /// One line, then apps on this Mac under a divider, each with Add to <page> (Paper aLUH).
-    private func layOutNoMatches(_ apps: [MacApp], page: String, scale: CGFloat) {
+    /// One line, then apps on this Mac under a divider, each with Add to <page> (Paper aLUH), or "<page> is full", off,
+    /// when the page has no room (Paper 20f).
+    private func layOutNoMatches(_ apps: [MacApp], page: String, full: Bool, scale: CGFloat) {
         let left = ShelfLayout.gridLeft + 16
         let line = textLayer("No matches in Hotbar", font: .systemFont(ofSize: 13), color: Self.grey300, scale: scale)
         line.frame = CGRect(x: left, y: 21, width: 544, height: 16)
@@ -269,12 +271,16 @@ final class ShelfResultsView: NSView {
             iconLayer.contentsScale = scale
             iconLayer.frame = CGRect(x: left + 8, y: y + 6, width: 32, height: 32)
             canvas.addSublayer(iconLayer)
-            let add = ShelfView.pillButton("Add to \(page)", height: 22, radius: 6, fontSize: 12, padding: 10)
+            let add = ShelfView.pillButton(full ? "\(page) is full" : "Add to \(page)", height: 22, radius: 6, fontSize: 12, padding: 10)
             add.frame.origin = NSPoint(x: frame.maxX - 8 - add.frame.width, y: y + 11)
             add.tag = rows.count
             add.target = self
             add.action = #selector(addRow(_:))
-            add.setAccessibilityLabel("Add \(app.name) to \(page)")
+            if full {
+                ShelfView.disable(add, fill: 0.04)
+            } else {
+                add.setAccessibilityLabel("Add \(app.name) to \(page)")
+            }
             addSubview(add)
             subviewsAdded.append(add)
             let name = textLayer(app.name, font: .systemFont(ofSize: 13), color: Self.white, scale: scale)
