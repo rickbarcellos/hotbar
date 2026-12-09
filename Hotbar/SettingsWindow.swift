@@ -80,6 +80,18 @@ final class SettingsModel {
         change([.setSettings(settings)], log: log)
     }
 
+    /// A switch for one setting, logged as "<log>=true|false".
+    func toggle(_ field: WritableKeyPath<HotbarCore.Settings, Bool>, log: String) -> Binding<Bool> {
+        Binding { [self] in
+            library.settings[keyPath: field]
+        } set: { [self] on in
+            var next = library.settings
+            next[keyPath: field] = on
+            guard next != library.settings else { return }
+            change(next, log: "\(log)=\(on)")
+        }
+    }
+
     func change(_ edits: [Edit], log: String, page: PageID? = nil) {
         let before = shelf.library
         shelf.apply(edits, reason: nil)

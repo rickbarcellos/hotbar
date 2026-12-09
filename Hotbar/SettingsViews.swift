@@ -140,6 +140,12 @@ struct GeneralTab: View {
                 SettingsRow(title: "Open at login") { login }
             }
             SettingsGroup {
+                SettingsRow(title: "Pin open") {
+                    Toggle("Pin open", isOn: model.toggle(\.pinned, log: "pinned"))
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                RowDivider()
                 SettingsRow(title: "Opacity") {
                     HStack(spacing: 10) {
                         Image(systemName: "square.dashed").foregroundStyle(SettingsStyle.grey500).accessibilityHidden(true)
@@ -202,12 +208,23 @@ struct GeneralTab: View {
         }
     }
 
-    @ViewBuilder private var login: some View {
-        if model.login == .requiresApproval {
-            Button("Allow…") { model.allowLogin() }
-                .accessibilityLabel("Allow open at login")
-        } else {
-            Toggle("Open at login", isOn: Binding(get: { model.login == .enabled }, set: { model.setLogin($0) }))
+    /// The switch shows the system's status; registered but waiting for approval, it stays on beside "Needs approval"
+    /// and Allow…, which opens Login Items (Paper 20a).
+    private var login: some View {
+        HStack(spacing: 10) {
+            if model.login == .requiresApproval {
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
+                    Text("Needs approval")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(SettingsStyle.warning)
+                .lineLimit(1)
+                Button("Allow…") { model.allowLogin() }
+                    .accessibilityLabel("Allow open at login")
+            }
+            Toggle("Open at login", isOn: Binding(get: { model.login == .enabled || model.login == .requiresApproval },
+                                                  set: { model.setLogin($0) }))
                 .toggleStyle(.switch)
                 .labelsHidden()
         }
@@ -471,7 +488,7 @@ struct ShortcutsTab: View {
         VStack(spacing: 20) {
             SettingsGroup {
                 SettingsRow(title: "Global shortcuts") {
-                    Toggle("Global shortcuts", isOn: toggle(\.globalShortcuts, log: "global_shortcuts"))
+                    Toggle("Global shortcuts", isOn: model.toggle(\.globalShortcuts, log: "global_shortcuts"))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
@@ -482,23 +499,12 @@ struct ShortcutsTab: View {
             }
             SettingsGroup {
                 SettingsRow(title: "Launch with 1–9") {
-                    Toggle("Launch with 1–9", isOn: toggle(\.numberKeys, log: "number_keys"))
+                    Toggle("Launch with 1–9", isOn: model.toggle(\.numberKeys, log: "number_keys"))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
                 .help("Press 1–9 to launch the first nine apps on the open shelf.")
             }
-        }
-    }
-
-    private func toggle(_ field: WritableKeyPath<HotbarCore.Settings, Bool>, log: String) -> Binding<Bool> {
-        Binding {
-            settings[keyPath: field]
-        } set: { on in
-            var next = settings
-            next[keyPath: field] = on
-            guard next != settings else { return }
-            model.change(next, log: "\(log)=\(on)")
         }
     }
 }
