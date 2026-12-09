@@ -83,9 +83,6 @@ final class ShelfView: NSView, NSDraggingSource {
         var macApps: [MacApp] = []
     }
 
-    /// Number-key badges on the plain shelf's first nine tiles: an open pick, off until Rick chooses.
-    static let pageBadges = false
-
     enum DragEvent {
         case entered(AppRef)
         case began(AppRef, page: PageID, index: Int)
@@ -145,9 +142,18 @@ final class ShelfView: NSView, NSDraggingSource {
     var display: Display?
     /// The filter's grid shows one shelf of results at a time; Page Up/Down and the wheel or trackpad page through them.
     var resultsPage = 0
-    /// 1 to 9 open the matching tile or result (Settings › Shortcuts).
-    var numberKeys = true {
-        didSet { if numberKeys != oldValue { refreshPageBadges() } }
+    /// 1 to 9 open the matching tile or result (Settings › Shortcuts). Only search results show their numbers.
+    var numberKeys = false {
+        didSet { if numberKeys != oldValue, let display { show(display, force: true) } }
+    }
+    /// The number key held down and the cell it pressed: on the plain page its tile darkens until the key comes up
+    /// (Paper 20g), and on results the press waits for the key-up too.
+    private(set) var heldDigit: HeldDigit?
+
+    struct HeldDigit {
+        let keyCode: UInt16
+        let index: Int
+        let onPage: Bool
     }
     /// The keyboard's cell on the plain page, shown with the ring until the pointer moves.
     var focus: Int?
@@ -155,7 +161,6 @@ final class ShelfView: NSView, NSDraggingSource {
     let focusRing = NoActionLayer()
     /// The result under a mouse-down, opened if the mouse-up lands on it too.
     var resultsPress: ResultsPress?
-    var pageBadgeLayers: [CALayer] = []
     /// VoiceOver's elements and the page they were built for, nil until it asks after a change (ShelfAccessibility.swift).
     var accessibilityTiles: (page: Int, plain: Bool, elements: [NSAccessibilityElement])?
 
@@ -216,7 +221,6 @@ final class ShelfView: NSView, NSDraggingSource {
         resultsView.isHidden = true
         addSubview(header)
         wireHeader()
-        refreshPageBadges()
         registerForDraggedTypes([.fileURL, .hotbarTile])
     }
 
@@ -304,6 +308,7 @@ final class ShelfView: NSView, NSDraggingSource {
     /// drag that never said it ended let go.
     func reset() {
         if let drag, case .outside = drag.source { finishDrag("cancelled") }
+        setHeldDigit(nil)
         update { $0 = GridPointer() }
         pressPoint = nil
         move = nil
@@ -334,7 +339,6 @@ final class ShelfView: NSView, NSDraggingSource {
         for (index, page) in library.pages.enumerated() where page.items != old.pages[index].items {
             strip.setItems(page.items, on: index, placeholder: Self.placeholder)
         }
-        refreshPageBadges()
         refreshTiles()
         if let landing {
             strip.land(landing.page, index: landing.index, from: strip.pagePoint(landing.point))
@@ -352,7 +356,7 @@ final class ShelfView: NSView, NSDraggingSource {
                 let gone = missing[path] != nil
                 if let icon = icons[path] {
                     tile.contentsScale = iconScale
-                    tile.contents = gone ? icon.dimmed : page == strip.page && index == pointer.darkened ? icon.pressed : icon.plain
+                    tile.contents = gone ? icon.dimmed : page == strip.page && (index == pointer.darkened || index == heldTile) ? icon.pressed : icon.plain
                 }
                 setBadge(gone, on: tile)
             }
@@ -424,10 +428,11 @@ final class ShelfView: NSView, NSDraggingSource {
     /// A press on the page being left is cancelled, and the name label follows to the tile that lands under the pointer,
     /// including one in the same cell, which shows another app now.
     private func pointerFollowsPage(from left: Int) {
-        if let index = pointer.darkened, index < pages[left].items.count, let icon = icons[pages[left].items[index].path],
-           missing[pages[left].items[index].path] == nil {
+        for index in [pointer.darkened, heldTile].compactMap(\.self) where index < pages[left].items.count {
+            guard let icon = icons[pages[left].items[index].path], missing[pages[left].items[index].path] == nil else { continue }
             strip.tiles[left][index].contents = icon.plain
         }
+        heldDigit = nil
         pressPoint = nil
         let landing = window.flatMap { strip.landingTileIndex(at: convert($0.mouseLocationOutsideOfEventStream, from: nil)) }
         let named = pointer.named
@@ -515,6 +520,23 @@ final class ShelfView: NSView, NSDraggingSource {
         CGRect(x: 0, y: layout.size.height - ShelfLayout.header, width: layout.size.width, height: ShelfLayout.header)
     }
 
+    /// Holds or lets go of a number key. A tile it holds on the plain page darkens like a mouse-down, unless its app is
+    /// missing; letting go puts back what the pointer shows.
+    func setHeldDigit(_ held: HeldDigit?) {
+        let old = heldTile
+        heldDigit = held
+        guard old != heldTile else { return }
+        let tiles = strip.tiles[strip.page]
+        if let index = old, index < tiles.count, !isMissing(index), let icon = icon(index) {
+            tiles[index].contents = index == pointer.darkened ? icon.pressed : icon.plain
+        }
+        if let index = heldTile, index < tiles.count, !isMissing(index), let icon = icon(index) { tiles[index].contents = icon.pressed }
+    }
+
+    private var heldTile: Int? {
+        heldDigit.flatMap { $0.onPage ? $0.index : nil }
+    }
+
     private func icon(at event: NSEvent) -> Int? {
         strip.tileIndex(at: convert(event.locationInWindow, from: nil))
     }
@@ -538,7 +560,7 @@ final class ShelfView: NSView, NSDraggingSource {
         change(&pointer)
         if old.darkened != pointer.darkened {
             let tiles = strip.tiles[strip.page]
-            if let index = old.darkened, index < tiles.count, !isMissing(index), let icon = icon(index) { tiles[index].contents = icon.plain }
+            if let index = old.darkened, index != heldTile, index < tiles.count, !isMissing(index), let icon = icon(index) { tiles[index].contents = icon.plain }
             if let index = pointer.darkened, index < tiles.count, !isMissing(index), let icon = icon(index) { tiles[index].contents = icon.pressed }
         }
         if old.label != pointer.label {
@@ -852,7 +874,6 @@ final class ShelfView: NSView, NSDraggingSource {
         resultsView.frame = NSRect(origin: .zero, size: layout.viewport.size)
         focus = nil
         refreshTiles()
-        refreshPageBadges()
         syncMenu()
         if let display { show(display, force: true) }
     }

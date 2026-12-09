@@ -12,13 +12,13 @@ extension ShelfView {
         guard display != nil || self.display != nil || force else { return }
         let old = self.display
         self.display = display
+        setHeldDigit(nil)
         let results = display?.results ?? .page
         let accent = pages[strip.page].accent
         header.show(searching: display?.searching ?? false, filter: display?.filter, count: results.numbered.count, accent: accent)
         strip.setTitleHidden(display != nil && (display?.searching == true || display?.filter != nil))
         let body = results != .page
         strip.setPageHidden(body)
-        pageBadgeLayers.forEach { $0.isHidden = body }
         resultsView.isHidden = !body
         if display?.searching != true, let editor = header.field.currentEditor(), window?.firstResponder === editor {
             window?.makeFirstResponder(self)
@@ -204,26 +204,6 @@ extension ShelfView {
         case 201: onEvent?(.scopePicked(.allPages))
         case let tag where tag >= 100 && tag - 100 < filterCategories.count: onEvent?(.filterPicked(.category(filterCategories[tag - 100])))
         default: break
-        }
-    }
-
-    // MARK: Plain-shelf badges
-
-    /// Behind `pageBadges`: a badge on each page's first nine cells, built with the page and carried by the strip, so a
-    /// flip or an open moves nothing new.
-    func refreshPageBadges() {
-        guard Self.pageBadges else { return }
-        pageBadgeLayers.forEach { $0.removeFromSuperlayer() }
-        pageBadgeLayers = []
-        guard numberKeys else { return }
-        for (index, page) in pages.enumerated() {
-            let host = strip.pageLayer(index)
-            for cell in 0..<min(9, page.items.count) {
-                let box = layout.cell(cell).offsetBy(dx: -layout.viewport.minX, dy: -layout.viewport.minY)
-                let badge = ShelfResultsView.badge(cell + 1, at: CGPoint(x: box.minX + 18, y: box.maxY - 14 - 18), accent: page.accent, scale: iconScale)
-                host.addSublayer(badge)
-                pageBadgeLayers.append(badge)
-            }
         }
     }
 }
