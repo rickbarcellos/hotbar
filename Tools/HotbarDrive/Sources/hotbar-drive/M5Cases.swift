@@ -465,26 +465,42 @@ private let feedbackFromCard = Case("M2", "feedback", "The ask card's Send feedb
     }
 }
 
+/// Whether an item of an open menu-bar menu shows the highlight, as evidence before letting go on it.
+private func highlighted(_ r: Run, _ menu: String, _ title: String) -> Bool? {
+    guard let bar = r.menuBarItem(menu)?.el, let list = AX.children(bar).first(where: { AX.role($0) == kAXMenuRole }),
+          let item = AX.children(list).first(where: { (AX.get($0, kAXTitleAttribute) as String?) == title }) else { return nil }
+    return AX.get(item, kAXSelectedAttribute) as Bool?
+}
+
 private let feedbackFromHelp = Case("M3", "feedback", "Help › Send Feedback… opens Feedback; Cancel closes it", blocked: standIn) { r in
     try r.restoringFixture {
         let e = try openShelf(r)
         let settings = try openSettingsFromGear(r, e)
         let help = r.dry ? nil : r.menuBarItem("Help")
         if let f = help?.frame {
-            try r.click(CGPoint(x: f.midX, y: f.midY), on: .menuBar)
+            let p = CGPoint(x: f.midX, y: f.midY)
+            try r.require(.menuBar, at: p, "the press on Help")
+            try r.input.move(to: p)
+            try r.input.mouseDown(at: p)
         } else if !r.dry {
             throw DriveError.setup("Hotbar's menu bar has no Help item while Hotbar is in front")
         }
         let open = r.dry ? nil : try waitUntil(1.5) { r.pageMenuWindow() != nil }
-        r.check("outside: the Help menu is on screen", open, "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+        r.check("outside: the Help menu is on screen while the button is held", open, "target windows \(World.windows(pid: r.targetPID).map(\.json))")
         let items = r.dry ? [] : r.menuBarMenu("Help")
         r.check("AX: Help lists Send Feedback\u{2026} and Hotbar Website", r.dry ? nil : ["Send Feedback\u{2026}", "Hotbar Website"].allSatisfy { t in items.contains { $0.title == t } }, "\(items.map(\.title))")
         r.observe("Help menu")
         let m = r.mark()
         if let f = items.first(where: { $0.title == "Send Feedback\u{2026}" })?.frame {
-            try r.click(CGPoint(x: f.midX, y: f.midY), on: .menu)
-        } else if !r.dry {
-            throw DriveError.setup("the Help menu has no Send Feedback\u{2026} item with a frame; items \(items.map(\.title))")
+            let p = CGPoint(x: f.midX, y: f.midY)
+            try r.require(.menu, at: p, "letting go on Send Feedback\u{2026}")
+            try r.input.drag(to: p, duration: 0.2)
+            try pause(0.2)
+            r.record("menu-item", ["title": "Send Feedback\u{2026}", "highlighted": highlighted(r, "Help", "Send Feedback\u{2026}").map { $0 as Any } ?? NSNull()])
+            try r.input.mouseUp()
+        } else {
+            try r.input.mouseUp()
+            if !r.dry { throw DriveError.setup("the Help menu has no Send Feedback\u{2026} item with a frame; items \(items.map(\.title))") }
         }
         let w = try expectFeedbackOpened(r, "help", since: m)
         try cancelFeedback(r, w)
