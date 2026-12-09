@@ -20,7 +20,7 @@ Preconditions:
 - H1 needs the real app and a fixture page of at least 10 apps: it rests on cells 8 and 9 (Preview and Stickies on a full page). Otherwise it reports blocked.
 - Icon points come from the logged frame. Cell i is at column i % 6 and row i / 6, in 96 pt cells that start 32 pt in from the shelf's left edge and 73 pt below its top, or 129 pt while the notice strip adds 56 pt above the header (HotbarCore's `ShelfLayout`).
 
-- **Name label.** Run `run H1`. It opens with the shortcut, puts the pointer on the title bar, then moves it in one step onto cell 8 (Preview). The log gains no `label` line for 300 ms, then a `label` line with `app` set to Preview's bundle ID 300–1000 ms after the move. One step onto cell 9 logs Stickies' label within 250 ms. Esc closes the shelf. The `H1_*_name-label` and `H1_*_next-name-label` screenshots show each label.
+- **Name label.** Run `run H1`. It opens with the shortcut, puts the pointer on the title bar, then moves it in one step onto cell 8 (Preview). The log gains no `label` line for 300 ms, then a `label` line with `app` set to Preview's bundle ID 300–1000 ms after the move. One step onto cell 9 logs Stickies' label within 250 ms. Both timings are measured on the state log's clock from when the move was posted, so a slow harness step can't fail them (run 48382127966's H1 did before). Esc closes the shelf. The `H1_*_name-label` and `H1_*_next-name-label` screenshots show each label.
 
 ## Gotchas
 

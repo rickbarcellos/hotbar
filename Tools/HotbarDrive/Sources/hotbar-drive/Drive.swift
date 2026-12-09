@@ -475,10 +475,14 @@ final class Run {
     func releaseMouse() throws { try input.mouseUp() }
 
     /// Puts the pointer on the icon in one move, so it crosses no other icon on the way.
-    func hoverShelfIcon(_ index: Int, _ e: StateEvent?) throws {
-        guard let p = try shelfIcon(index, e, "hover") else { return }
+    /// Returns when the move was posted, on the state log's clock, so label timing is measured from the arrival itself.
+    @discardableResult
+    func hoverShelfIcon(_ index: Int, _ e: StateEvent?) throws -> UInt64 {
+        guard let p = try shelfIcon(index, e, "hover") else { return nowNs() }
         try requireShelf(at: p)
+        let posted = nowNs()
         try input.move(to: p, duration: 0)
+        return posted
     }
 
     /// A point in the shelf, x from its left edge and down from its top, in CG points.

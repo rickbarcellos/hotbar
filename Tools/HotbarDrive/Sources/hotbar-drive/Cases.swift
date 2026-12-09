@@ -945,17 +945,16 @@ let cases: [Case] = [
         try r.hoverShelfHeader(e)
         try pause(0.8)
         let m2 = r.mark()
-        let arrived = nowNs()
-        try r.hoverShelfIcon(8, e)
-        r.check("app log: no name label in the first 300 ms", try r.none("label", since: m2, for: 0.3))
+        let arrived = try r.hoverShelfIcon(8, e)
         let first = try r.next("label", since: m2, timeout: 1.5)
         let wait = ms(arrived, first?.tNs)
+        r.check("app log: no name label in the first 300 ms", r.dry ? nil : (wait ?? .infinity) >= 300,
+                "first label \(wait.map { String(format: "%.0f ms", $0) } ?? "never") after the move, by the log's own clock")
         r.check("app log: \(name(8))'s label after about 500 ms", r.dry ? nil : first?.app == page[8].bundleID && (300...1000).contains(wait ?? 0),
                 "after \(wait.map { String(format: "%.0f ms", $0) } ?? "never"): \(first?.summary ?? "no label")")
         r.observe("name label")
         let m3 = r.mark()
-        let moved = nowNs()
-        try r.hoverShelfIcon(9, e)
+        let moved = try r.hoverShelfIcon(9, e)
         let second = try r.next("label", since: m3, timeout: 1.0)
         let lag = ms(moved, second?.tNs)
         r.check("app log: \(name(9))'s label at once", r.dry ? nil : second?.app == page[9].bundleID && (lag ?? .infinity) < 250,
