@@ -21,6 +21,7 @@ struct SeededGenerator: RandomNumberGenerator {
 /// Every invariant a `Library` promises (Library.validate), checked from outside.
 func invariantViolation(_ library: Library) -> String? {
     if library.pages.isEmpty { return "no pages" }
+    if !Settings.opacityRange.contains(library.settings.opacity) { return "opacity \(library.settings.opacity)" }
     var ids: Set<PageID> = []
     var shortcuts: Set<Shortcut> = []
     if let toggle = library.toggleShortcut { shortcuts.insert(toggle) }
