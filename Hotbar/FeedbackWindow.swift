@@ -191,10 +191,8 @@ struct FeedbackView: View {
                 HStack(spacing: 8) {
                     Toggle("Include version info", isOn: $model.form.includeVersion)
                         .toggleStyle(.checkbox)
-                        .accessibilityValue(model.form.includeVersion ? model.version.line : "")
                     Text(model.version.line)
                         .foregroundStyle(SettingsStyle.grey400)
-                        .accessibilityHidden(true)
                     Spacer(minLength: 0)
                 }
             }
