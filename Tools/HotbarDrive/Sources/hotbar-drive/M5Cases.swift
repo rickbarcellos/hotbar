@@ -889,7 +889,7 @@ private let feedbackEmail = Case("M5", "feedback", "With Bug picked, a malformed
         w = r.dry ? nil : r.feedbackWindow
         let bug = w?.control("Bug", roles: [kAXRadioButtonRole, kAXButtonRole, kAXCheckBoxRole])
         r.check("AX: Bug is selected", r.dry ? nil : bug.map { $0.value == "1" }, bug?.summary ?? "no Bug control")
-        r.note("The message's prompt (What happened? for a bug) is hidden from AX, so only the capture shows it.")
+        r.note("The message's drawn prompt (What happened? for a bug) is hidden from AX and carried as the editor's AX help, which this case doesn't read; the capture shows it.")
         r.observe("bug")
         let editor = { (w: HotbarWindow?) in w?.control { $0.role == kAXTextAreaRole } }
         let email = { (w: HotbarWindow?) in w?.control("Email", roles: [kAXTextFieldRole]) }

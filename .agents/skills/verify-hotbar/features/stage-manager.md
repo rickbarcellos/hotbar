@@ -4,7 +4,7 @@ With Stage Manager on, opening the shelf leaves the current stage alone. From th
 
 ## Sub-features
 
-- `F1` opens with the shortcut over a staged app: the stage doesn't change and the app stays frontmost (the shelf takes the keys while open).
+- `F1` opens with the shortcut over a staged app: the stage doesn't change and the app stays frontmost. F1 doesn't check keys; A1–A4 cover them without Stage Manager.
 - `F2` opens from a Dock click: the stage stays, and closing hands focus back.
 - `F3` launches from the shelf, and the case notes what Stage Manager does with the launched app.
 

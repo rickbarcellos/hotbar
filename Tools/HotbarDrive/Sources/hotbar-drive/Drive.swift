@@ -322,12 +322,14 @@ final class Run {
         try input.press("esc")
     }
 
-    /// Teardown: closes the shelf with Esc if it is open and key. Not a check.
+    /// Teardown: closes the shelf with Esc if it is open and key, one Esc per layer (a popover, a search, a filter)
+    /// until it hides. Not a check.
     func close() throws {
-        guard !dry, let l = last, l.panelVisible else { return }
-        if l.panelKey {
+        guard !dry else { return }
+        for _ in 0..<4 {
+            guard let l = last, l.panelVisible, l.panelKey else { break }
             try input.press("esc")
-            _ = try waitUntil(1.5) { last?.panelVisible == false }
+            if try waitUntil(0.8, { last?.panelVisible == false }) { break }
         }
         try pause(0.4)
     }
