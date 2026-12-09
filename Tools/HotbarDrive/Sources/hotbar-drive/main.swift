@@ -18,7 +18,7 @@ hotbar-drive: drive Hotbar (or a stand-in) on this Mac the way a user does, and 
   observe [--watch S]                 frontmost app, focus, the target's windows, Spaces, displays, Dock
   cases                               list the S2 cases
   screenshot PATH                     PATH_d1.png per display, only when screen capture is already granted (never prompts)
-  fixture PATH                        write the fixture page launch gives the app (HOTBAR_LIBRARY), e.g. for the bench
+  fixture PATH [--pages N]            write the fixture library launch gives the app (HOTBAR_LIBRARY; 3 pages), e.g. for the bench
   idle --pid N [--seconds S]          CPU time, wake-ups and footprint of a process over S seconds (default 300); posts nothing
 
 Input commands start a listen-only guard that aborts on any event this process did not post, wait for
@@ -360,10 +360,12 @@ do {
     case "cases":
         for c in cases { print("\(c.id)\t\(c.feature)\t\(c.title)") }
     case "fixture":
-        guard let path = options.positional.first else { throw DriveError.usage("fixture PATH") }
+        guard let path = options.positional.first else { throw DriveError.usage("fixture PATH [--pages N]") }
+        let count = options.int("pages", Fixture.defaultPages)
+        guard count >= 1 else { throw DriveError.usage("fixture --pages N needs N >= 1") }
         let url = URL(fileURLWithPath: path).standardizedFileURL
-        try Fixture.write(to: url)
-        print(json(["file": url.path, "apps": Fixture.read(url).map(\.path)], pretty: true))
+        try Fixture.write(to: url, pages: count)
+        print(json(["file": url.path, "pages": Fixture.read(url).map { ["id": $0.id, "title": $0.title, "apps": $0.items.map(\.path)] }], pretty: true))
     case "idle":
         guard let pid = options.flags["pid"].flatMap(Int32.init) else { throw DriveError.usage("idle --pid N [--seconds S]") }
         let report = try Idle.measure(pid: pid, seconds: options.double("seconds", 300))

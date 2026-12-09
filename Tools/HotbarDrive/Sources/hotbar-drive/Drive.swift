@@ -346,8 +346,11 @@ final class Run {
 
     var isStandIn: Bool { s.bundleID == "app.hotbar.spike.s2" }
 
-    /// The page the real app loaded: the fixture launch wrote next to the state log.
-    var page: [Fixture.App] { Fixture.read(URL(fileURLWithPath: s.out).appending(path: "library.json")) }
+    /// The pages the real app loaded: the fixture launch wrote next to the state log.
+    var pages: [Fixture.Page] { Fixture.read(URL(fileURLWithPath: s.out).appending(path: "library.json")) }
+
+    /// Page 1's apps, where every case before the Pages feature runs.
+    var page: [Fixture.App] { pages.first?.items ?? [] }
 
     /// Calculator's cell: the stand-in's fixed grid puts it after Safari; the real app's fixture puts it in the second row.
     var calculatorIndex: Int? {
