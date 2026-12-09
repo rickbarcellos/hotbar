@@ -134,6 +134,7 @@ final class ShelfController {
     private func finishShow() {
         guard state.isShown else { return }
         let interval = signposter.beginInterval("finishShow", id: signposter.makeSignpostID())
+        panel.warming = false
         panel.makeKey()
         view.syncMenu()
         if outsideClickMonitor == nil {
@@ -166,14 +167,16 @@ final class ShelfController {
         onHide?(dismissal.reason)
     }
 
+    /// Only a left press in the Dock band can be a Dock click on Hotbar, so only it arms the swallow window. A right or
+    /// middle press there still hands focus back, but never waits for a left mouse-up that belongs to a later click.
     private func outsideClick(_ event: NSEvent) {
         guard !ignoresOutsideClicks else { return }
         let pointer = NSEvent.mouseLocation
         let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
-        let dismissal = Dismissal.outsideClick(inDockBand: inDockBand, at: event.timestamp)
-        guard state.dismiss(dismissal) else { return }
-        if inDockBand { watchMouseUp() }
-        hide(dismissal)
+        let armed = inDockBand && event.type == .leftMouseDown
+        guard state.dismiss(.outsideClick(inDockBand: armed, at: event.timestamp)) else { return }
+        if armed { watchMouseUp() }
+        hide(.outsideClick(inDockBand: inDockBand, at: event.timestamp))
     }
 
     /// The Dock sends its reopen after the click's mouse-up, so the swallow window runs from there.
@@ -466,12 +469,16 @@ final class ShelfController {
     }
 
     /// Orders the panel in off-screen once so the first real open finds the window server, material and text caches warm.
+    /// It refuses key meanwhile, so the launch activating Hotbar never makes it key.
     private func warm() {
+        panel.warming = true
         panel.setFrameOrigin(NSPoint(x: -30000, y: -30000))
         panel.orderFrontRegardless()
         Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.state.isShown else { return }
+                guard let self else { return }
+                self.panel.warming = false
+                guard !self.state.isShown else { return }
                 self.panel.orderOut(nil)
             }
         }
