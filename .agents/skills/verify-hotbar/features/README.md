@@ -40,6 +40,7 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).
 - [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, and per-page shortcuts (H2–H6).
 - [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, and library recovery (J1–J7).
-- [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, and the recorder takes a new Show shelf shortcut (K1–K3).
-- [Search, number keys and the filter](./search-and-filter.md): typing searches every page, digits open tiles and results, ⌘F's Running filter, × and the Esc order (L1–L3).
-- [The ask card and Feedback](./ask-card-and-feedback.md): the card on the second day only, and Feedback from the card, Help and Settings, with a failed and a sent request to a local listener (M1–M4).
+- [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, and a page with apps is deleted after a confirmation (K1–K6).
+- [Search, number keys and the filter](./search-and-filter.md): typing searches every page, digits darken and open tiles and open results, ⌘F's Running filter, × and the Esc order, and the empty search field (L1–L4).
+- [Pin open](./pin.md): a pinned shelf floats and stays open through an outside click and a launch; Esc and the shortcut close it (N1).
+- [The ask card and Feedback](./ask-card-and-feedback.md): the card on the second day only, and Feedback from the card, Help and Settings, with a failed and a sent request to a local listener, and the email check (M1–M5).

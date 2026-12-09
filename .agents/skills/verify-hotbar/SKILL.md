@@ -166,7 +166,7 @@ Observed on Rick's Mac on 8 December 2026 (`hotbar_studio/03_build/spikes/s2_foc
 7. **Page and launch cases.** The stand-in has a fixed grid of 24 system apps (Safari first, 6 × 4 cells of 96 pt from (24, 52)) and ignores `HOTBAR_LIBRARY`. The real app shows the fixture library's pages under their titles, in cells of 96 pt from 32 pt in and 73 pt below the top (129 pt under a notice strip), and logs `press`, `label`, `launch`, `page`, the menu events and `hand_back`. A9, A10, H1 to H6 and J1 to J7 need the real app and report blocked on the stand-in.
 8. **A2's proof.** Only the stand-in has the TSV `typed` line. On the real app, A2 rests on `panel_key` and TextEdit's unchanged text.
 9. **Shared AppKit readings, not differences.** In both apps `app_active` is true while the panel is key, and `on_active_space` reads false right after a switch to another desktop. Both are notes, not pass conditions.
-10. **Missing UI.** The stand-in has no pages, settings window, search, filter, ask card, Feedback or menu, so A11 and the K, L and M cases report blocked on it. A real Settings or Feedback window changes whether closing the shelf hands focus back.
+10. **Missing UI.** The stand-in has no pages, settings window, search, filter, ask card, Feedback, pin or menu, so A11 and the K, L, M and N cases report blocked on it. A real Settings or Feedback window changes whether closing the shelf hands focus back.
 11. **Shortcut clash.** Both register ⌃⌥⌘H through Carbon, so never run both. `doctor` flags it.
 
 ## Maintenance

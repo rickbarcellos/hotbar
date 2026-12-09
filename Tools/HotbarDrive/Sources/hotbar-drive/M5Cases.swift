@@ -235,6 +235,181 @@ private let shortcutRecorder = Case("K3", "settings", "Settings › Shortcuts re
     }
 }
 
+// MARK: Settings › Pages: the recorder's clear and Replace, and deleting a page
+
+/// Settings from the gear on a relaunch onto this case's own copy of the fixture, on its Pages tab.
+private func pagesTab(_ r: Run, _ id: String, _ pages: [Fixture.Page]) throws -> HotbarWindow? {
+    try r.relaunch(id) { try Fixture.write(pages, to: $0) }
+    let e = try openShelf(r)
+    let w = try openSettingsFromGear(r, e)
+    try r.click(w?.control("Pages", roles: [kAXButtonRole, kAXRadioButtonRole, kAXCheckBoxRole]), "the Pages tab", in: w, on: .window)
+    try pause(0.4)
+    return r.dry ? nil : r.settingsWindow
+}
+
+/// A page's recorder pill, the AX button "<title> shortcut".
+private func pill(_ w: HotbarWindow?, _ page: Fixture.Page) -> Control? { w?.control("\(page.title) shortcut", roles: [kAXButtonRole]) }
+
+/// A pill with no shortcut draws Record; its AX value is Record or None.
+private func showsRecord(_ c: Control?) -> Bool? { c.map { ["Record", "None"].contains($0.value) } }
+
+/// The library file's pages as JSON, in order.
+private func filePages(_ r: Run) -> [[String: Any]] { libraryJSON(r)["pages"] as? [[String: Any]] ?? [] }
+
+private func fileShortcut(_ r: Run, _ index: Int) -> [String: Any]? {
+    let pages = filePages(r)
+    return index < pages.count ? pages[index]["shortcut"] as? [String: Any] : nil
+}
+
+private func describe(_ shortcut: [String: Any]?) -> String { shortcut.map { "key code \($0["keyCode"] ?? "?"), modifiers \($0["modifiers"] ?? "?")" } ?? "none" }
+
+/// Clicks a pill and expects Hotbar's hotkeys off and the AX value Recording.
+private func startRecording(_ r: Run, _ w: HotbarWindow?, _ page: Fixture.Page) throws -> HotbarWindow? {
+    let m = r.mark()
+    try r.click(pill(w, page), "\(page.title)'s recorder", in: w, on: .window)
+    let off = try r.next("hotkeys", since: m)
+    r.check("app log: Hotbar's hotkeys are off while it records", off.map { $0.index == 0 }, off?.summary ?? "no hotkeys line within 1.5 s; \(saw(r, m))")
+    let tab = r.dry ? nil : r.settingsWindow
+    r.check("AX: \(page.title)'s recorder reads Recording", r.dry ? nil : pill(tab, page)?.value == "Recording", pill(tab, page)?.summary ?? "no \(page.title) shortcut button")
+    r.observe("recording")
+    return tab
+}
+
+/// The hotkeys line after a recorder change: count registered, none failing, then saved.
+private func expectHotkeys(_ r: Run, _ count: Int, since m: Int) throws {
+    let on = try r.next("hotkeys", since: m) { ($0.index ?? 0) > 0 }
+    r.check("app log: the hotkeys come back, \(count) of them, none failing", on.map { $0.index == count && $0.reason == nil }, on?.summary ?? "no hotkeys line within 1.5 s; \(saw(r, m))")
+    let saved = try r.next("saved", since: m)
+    r.check("app log: saved", saved != nil, saved?.summary ?? "no saved within 1.5 s; \(saw(r, m))")
+}
+
+/// Closes Settings, puts TextEdit in front, and expects page n's \u{2325}\u{2318}n to open nothing.
+private func expectDeadPageShortcut(_ r: Run, _ n: Int) throws {
+    try r.clickTextEdit(avoiding: nil)
+    try r.expectFront(textEditID, "TextEdit in front again")
+    let m = r.mark()
+    try r.pageShortcut(n)
+    r.check("app log: \u{2325}\u{2318}\(n) opens nothing", try r.none("trigger", since: m, for: 1.0), saw(r, m))
+    r.expectFrontNow(textEditID, "TextEdit keeps the menu bar after \u{2325}\u{2318}\(n)")
+}
+
+/// \u{2325}\u{2318}n opens the shelf on page, then closes it again with the same shortcut.
+private func expectPageShortcut(_ r: Run, _ n: Int, opens page: Fixture.Page) throws {
+    let m = r.mark()
+    try r.pageShortcut(n)
+    let e = try r.expectShow("page_shortcut", since: m)
+    r.check("app log: \u{2325}\u{2318}\(n) opens \(page.title)", r.dry ? nil : e.map { $0.page == page.id }, e?.summary ?? "no show")
+    let m2 = r.mark()
+    try r.pageShortcut(n)
+    try r.expectHide("same_trigger", since: m2)
+}
+
+private let recorderClear = Case("K4", "settings", "Delete in a page's recorder clears its shortcut: the pill reads Record and \u{2325}\u{2318}2 opens nothing", blocked: standIn) { r in
+    let pages = Fixture.pages()
+    try r.restoringFixture {
+        var w = try pagesTab(r, "K4", pages)
+        r.check("AX: \(pages[1].title)'s recorder reads \u{2325}\u{2318}2 (schema 1's position)", r.dry ? nil : pill(w, pages[1])?.value == "\u{2325}\u{2318}2", pill(w, pages[1])?.summary ?? "no \(pages[1].title) shortcut button")
+        w = try startRecording(r, w, pages[1])
+        let m = r.mark()
+        try r.panelKey("delete")
+        try expectHotkeys(r, pages.count, since: m)
+        r.check("app log: Delete is no combination (no shortcut_recorded)", r.dry ? nil : !r.events(since: m).contains { $0.event == "shortcut_recorded" }, saw(r, m))
+        r.check("outside: the library file's \(pages[1].title) has no shortcut", r.dry ? nil : filePages(r).count == pages.count && fileShortcut(r, 1) == nil, describe(fileShortcut(r, 1)))
+        let tab = r.dry ? nil : r.settingsWindow
+        r.check("AX: \(pages[1].title)'s recorder reads Record", r.dry ? nil : showsRecord(pill(tab, pages[1])), pill(tab, pages[1])?.summary ?? "no \(pages[1].title) shortcut button")
+        r.observe("cleared")
+        try closeSettings(r, tab ?? w)
+        try expectDeadPageShortcut(r, 2)
+        try expectPageShortcut(r, 1, opens: pages[0])
+    }
+}
+
+private let recorderReplace = Case("K5", "settings", "\u{2325}\u{2318}1 in Second's recorder shows Used by Fixture with Replace; Replace moves it to Second and Fixture reads Record", blocked: standIn) { r in
+    let pages = Fixture.pages()
+    try r.restoringFixture {
+        var w = try pagesTab(r, "K5", pages)
+        w = try startRecording(r, w, pages[1])
+        let m = r.mark()
+        try r.panelKey("opt+cmd+1")
+        let clash = try r.next("shortcut_recorded", since: m)
+        r.check("app log: shortcut_recorded hotbar for \u{2325}\u{2318}1, page \(pages[1].id)", clash.map { $0.reason == "hotbar" && $0.path == "\u{2325}\u{2318}1" && $0.page == pages[1].id },
+                clash?.summary ?? "no shortcut_recorded within 1.5 s; \(saw(r, m))")
+        try pause(0.3)
+        w = r.dry ? nil : r.settingsWindow
+        let line = "Recording, \u{2325}\u{2318}1, Used by \(pages[0].title)"
+        r.check("AX: the recorder reads \"\(line)\"", r.dry ? nil : pill(w, pages[1])?.value == line, pill(w, pages[1])?.summary ?? "no \(pages[1].title) shortcut button")
+        let replace = w?.control("Replace", roles: [kAXButtonRole])
+        r.check("AX: a Replace button", r.dry ? nil : replace != nil, w.map { $0.controls.filter { $0.role == kAXButtonRole }.map(\.summary).joined(separator: "; ") } ?? "no Settings window")
+        r.observe("used by \(pages[0].title)")
+        let m2 = r.mark()
+        guard try r.click(replace, "Replace", in: w, on: .window) else { return }
+        try expectHotkeys(r, pages.count, since: m2)
+        r.check("outside: the library file gives \u{2325}\u{2318}1 to \(pages[1].title) and none to \(pages[0].title)", r.dry ? nil : {
+            let s = fileShortcut(r, 1)
+            return fileShortcut(r, 0) == nil && s?["keyCode"] as? Int == 18 && s?["modifiers"] as? Int == 5
+        }(), "\(pages[0].title) \(describe(fileShortcut(r, 0))), \(pages[1].title) \(describe(fileShortcut(r, 1)))")
+        let tab = r.dry ? nil : r.settingsWindow
+        r.check("AX: \(pages[1].title) reads \u{2325}\u{2318}1 and \(pages[0].title) reads Record", r.dry ? nil : pill(tab, pages[1])?.value == "\u{2325}\u{2318}1" && showsRecord(pill(tab, pages[0])) == true,
+                [pill(tab, pages[0]), pill(tab, pages[1])].map { $0?.summary ?? "missing" }.joined(separator: "; "))
+        r.check("AX: Replace is gone", r.dry ? nil : tab.map { $0.control("Replace", roles: [kAXButtonRole]) == nil }, "")
+        r.observe("replaced")
+        try closeSettings(r, tab ?? w)
+        try r.clickTextEdit(avoiding: nil)
+        try r.expectFront(textEditID, "TextEdit in front again")
+        try expectPageShortcut(r, 1, opens: pages[1])
+    }
+}
+
+/// The delete confirmation: the Hotbar window (or Settings' sheet) showing the question and Delete.
+private func deleteAlert(_ r: Run, _ page: Fixture.Page) -> HotbarWindow? {
+    let question = "Delete \u{201C}\(page.title)\u{201D}?"
+    return r.hotbarWindows.first { w in w.texts.contains { $0.contains(question) } && w.control("Delete", roles: [kAXButtonRole]) != nil }
+}
+
+/// Selects page's row and clicks \u{2212}; expects the confirmation with its message, Cancel and Delete.
+private func askToDelete(_ r: Run, _ page: Fixture.Page) throws -> HotbarWindow? {
+    var w = r.dry ? nil : r.settingsWindow
+    try r.click(w?.control(page.title), "\(page.title)'s row", in: w, on: .window)
+    try pause(0.3)
+    w = r.dry ? nil : r.settingsWindow
+    let minus = w?.control("Remove page", roles: [kAXButtonRole])
+    r.check("AX: \u{2212} is on with \(page.title) selected", r.dry ? nil : minus?.enabled, minus?.summary ?? "no Remove page button")
+    try r.click(minus, "\u{2212} (Remove page)", in: w, on: .window)
+    var alert: HotbarWindow?
+    let shown = r.dry ? nil : try waitUntil(1.5) { alert = deleteAlert(r, page); return alert != nil }
+    r.check("AX: Delete \u{201C}\(page.title)\u{201D}? with Its apps stay on your Mac., Cancel and Delete", shown.map { $0 && alert.map { a in a.texts.contains { $0.contains("Its apps stay on your Mac.") } && a.control("Cancel", roles: [kAXButtonRole]) != nil } == true },
+            alert.map { $0.controls.filter { !$0.label.isEmpty || !$0.value.isEmpty }.prefix(20).map(\.summary).joined(separator: "; ") } ?? "AX windows \(r.hotbarWindows.map { "\($0.title.debugDescription) at \(rect($0.frame))" })")
+    r.observe("delete \(page.title)")
+    return alert
+}
+
+private let pageDelete = Case("K6", "settings", "\u{2212} on a page with apps asks Delete \u{201C}Third\u{201D}?: Cancel keeps it, Delete removes it", blocked: standIn) { r in
+    let pages = Fixture.pages()
+    try r.restoringFixture {
+        let w = try pagesTab(r, "K6", pages)
+        let third = pages[2]
+        var alert = try askToDelete(r, third)
+        let m = r.mark()
+        try r.click(alert?.control("Cancel", roles: [kAXButtonRole]), "the alert's Cancel", in: alert, on: .window)
+        r.check("outside: the alert goes", r.dry ? nil : try waitUntil(1.5) { deleteAlert(r, third) == nil }, "AX windows \(r.hotbarWindows.map(\.title))")
+        r.check("app log: Cancel removes nothing", try r.none("setting_changed", since: m, for: 0.4) { $0.reason == "page_removed" }, saw(r, m))
+        r.check("outside: the library file keeps \(pages.count) pages", r.dry ? nil : filePages(r).count == pages.count, "\(filePages(r).map { $0["title"] ?? "?" })")
+        alert = try askToDelete(r, third)
+        let m2 = r.mark()
+        try r.click(alert?.control("Delete", roles: [kAXButtonRole]), "the alert's Delete", in: alert, on: .window)
+        let removed = try r.next("setting_changed", since: m2) { $0.reason == "page_removed" }
+        r.check("app log: setting_changed page_removed, page \(third.id)", removed.map { $0.page == third.id }, removed?.summary ?? "no page_removed within 1.5 s; \(saw(r, m2))")
+        try expectHotkeys(r, pages.count, since: m2)
+        r.check("outside: the library file holds \(pages[0].title) and \(pages[1].title) only", r.dry ? nil : filePages(r).compactMap { $0["id"] as? String } == [pages[0].id, pages[1].id],
+                "\(filePages(r).map { $0["id"] ?? "?" })")
+        try pause(0.3)
+        let tab = r.dry ? nil : r.settingsWindow
+        r.check("AX: the alert is gone and \(third.title) has no row", r.dry ? nil : deleteAlert(r, third) == nil && tab.map { pill($0, third) == nil } == true, pill(tab, third)?.summary ?? "")
+        r.observe("deleted")
+        try closeSettings(r, tab ?? w)
+    }
+}
+
 // MARK: Search, number keys and the filter
 
 private let search = Case("L1", "search", "Typing on the open shelf searches every page; Esc clears the search, then closes", blocked: { r in
@@ -629,4 +804,118 @@ private let feedbackSend = Case("M4", "feedback", "Settings › Send… opens Fe
     }
 }
 
-let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend]
+// MARK: Pin open
+
+private let floatingLevel = Int(CGWindowLevelForKey(.floatingWindow))
+
+/// The shelf's on-screen window and its layer, for the floating check.
+private func expectFloating(_ r: Run, _ e: StateEvent?, _ what: String) {
+    let w = r.dry ? nil : r.shelfWindow(e)
+    r.check("outside: \(what): the shelf floats (window layer \(floatingLevel))", r.dry ? nil : w.map { $0.layer == floatingLevel }, w.map { "window \($0.id) layer \($0.layer) at \(rect($0.bounds))" } ?? "no shelf window at the logged frame; target windows \(World.windows(pid: r.targetPID).map(\.json))")
+}
+
+private let pinOpen = Case("N1", "pin", "Pin open keeps the shelf floating through an outside click and a launch; Esc while it has focus and the shortcut close it", blocked: standInOrNoCalculatorHere) { r in
+    let icon = r.calculatorIndex ?? 0
+    try r.restoringFixture {
+        try r.relaunch("N1") { try Fixture.write(to: $0) }
+        let e0 = try openShelf(r)
+        let w = try openSettingsFromGear(r, e0)
+        let toggle = w?.control("Pin open", roles: [kAXCheckBoxRole])
+        r.check("AX: General has Pin open, off", r.dry ? nil : toggle.map { $0.value == "0" }, toggle?.summary ?? "no Pin open switch; \(segmentedSummary(w))")
+        let m = r.mark()
+        guard try r.click(toggle, "the Pin open switch", in: w, on: .window) else { return }
+        let changed = try r.next("setting_changed", since: m) { $0.reason?.hasPrefix("pinned=") == true }
+        r.check("app log: setting_changed pinned=true", changed.map { $0.reason == "pinned=true" }, changed?.summary ?? "no setting_changed pinned within 1.5 s; \(saw(r, m))")
+        _ = try r.next("saved", since: m)
+        r.check("outside: the library file has pinned on", r.dry ? nil : librarySettings(r)["pinned"] as? Bool == true, "settings \(librarySettings(r))")
+        try closeSettings(r, r.dry ? nil : r.settingsWindow ?? w)
+        try r.clickTextEdit(avoiding: nil)
+        try r.expectFront(textEditID, "TextEdit in front again")
+
+        let e1 = try openShelf(r)
+        expectFloating(r, e1, "opened with the shortcut")
+        let m1 = r.mark()
+        try r.esc()
+        try r.expectHide("esc", since: m1)
+
+        let e = try openShelf(r)
+        let m2 = r.mark()
+        try r.clickTextEdit(avoiding: e?.cg)
+        r.check("app log: an outside click leaves the pinned shelf open", try r.none("hide", since: m2, for: 0.6), saw(r, m2))
+        r.check("outside: the shelf is still on screen at its frame", r.dry ? nil : r.shelfWindow(e) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+        try r.expectFront(textEditID, "the click gives TextEdit the menu bar")
+        r.observe("pinned, clicked outside")
+
+        try r.launching([calculatorID]) {
+            let m3 = r.mark()
+            try r.clickShelfIcon(icon, e)
+            let launch = try r.next("launch", since: m3)
+            r.check("app log: launch Calculator from the pinned shelf", r.dry ? nil : launch?.app == calculatorID, launch?.summary ?? "no launch within 1.5 s; \(saw(r, m3))")
+            try r.expectFront(calculatorID, "Calculator comes to the front", timeout: 5)
+            r.check("app log: the launch leaves the pinned shelf open", try r.none("hide", since: m3, for: 0.3), saw(r, m3))
+            expectFloating(r, e, "after the launch")
+            let calc = World.windows().filter { w in NSRunningApplication.runningApplications(withBundleIdentifier: calculatorID).contains { $0.processIdentifier == w.pid } }
+            r.check("outside: the shelf sits above Calculator's windows", r.dry ? nil : r.shelfWindow(e).map { s in calc.allSatisfy { $0.layer < s.layer } },
+                    "Calculator windows \(calc.map(\.json))")
+            r.observe("pinned, launched")
+            let m4 = r.mark()
+            try r.shortcut()
+            try r.expectHide("same_trigger", since: m4)
+        }
+    }
+}
+
+private func standInOrNoCalculatorHere(_ r: Run) -> String? {
+    standIn(r) ?? (r.calculatorIndex == nil ? "Calculator is not on this run's page" : nil)
+}
+
+private let feedbackEmail = Case("M5", "feedback", "With Bug picked, a malformed email shows Check the email. with Send off until it's fixed; Cancel sends nothing", blocked: standIn) { r in
+    let listener = try FeedbackListener(statuses: [500])
+    defer { listener.stop() }
+    guard let url = listener.url() else { throw DriveError.setup("the loopback listener got no port") }
+    r.record("listener", ["url": url])
+    try r.restoringFixture {
+        try r.relaunch("M5", env: ["HOTBAR_FEEDBACK_URL": url]) { try Fixture.write(to: $0) }
+        let e = try openShelf(r)
+        let settings = try openSettingsFromGear(r, e)
+        let m = r.mark()
+        guard try r.click(settings?.control("Send feedback", roles: [kAXButtonRole]), "Settings › Feedback › Send\u{2026}", in: settings, on: .window) else { return }
+        var w = try expectFeedbackOpened(r, "settings", since: m)
+        try r.click(w?.control("Bug", roles: [kAXRadioButtonRole, kAXButtonRole, kAXCheckBoxRole]), "Bug", in: w, on: .window)
+        try pause(0.3)
+        w = r.dry ? nil : r.feedbackWindow
+        let bug = w?.control("Bug", roles: [kAXRadioButtonRole, kAXButtonRole, kAXCheckBoxRole])
+        r.check("AX: Bug is selected", r.dry ? nil : bug.map { $0.value == "1" }, bug?.summary ?? "no Bug control")
+        r.note("The message's prompt (What happened? for a bug) is hidden from AX, so only the capture shows it.")
+        r.observe("bug")
+        let editor = { (w: HotbarWindow?) in w?.control { $0.role == kAXTextAreaRole } }
+        let email = { (w: HotbarWindow?) in w?.control("Email", roles: [kAXTextFieldRole]) }
+        let send = { (w: HotbarWindow?) in w?.control("Send", roles: [kAXButtonRole]) }
+        let warned = { (w: HotbarWindow?) in w?.texts.contains { $0.contains("Check the email.") } }
+        try r.click(editor(w), "Feedback's message editor", in: w, on: .window)
+        try pause(0.2)
+        try r.type(feedbackMessage)
+        try r.click(email(w), "Feedback's email field", in: w, on: .window)
+        try pause(0.2)
+        try r.type("someone@example")
+        try r.click(editor(w), "the message editor, so the email field loses focus", in: w, on: .window, x: 0.9)
+        try pause(0.4)
+        w = r.dry ? nil : r.feedbackWindow
+        r.check("AX: the email field holds someone@example", r.dry ? nil : email(w)?.value == "someone@example", email(w)?.summary ?? "no Email field")
+        r.check("AX: Check the email. with Send turned off", r.dry ? nil : warned(w) == true && send(w)?.enabled == false, "\(send(w)?.summary ?? "no Send button"); \(w.map { $0.texts.prefix(16).joined(separator: " | ") } ?? "")")
+        r.observe("email check")
+        try r.click(email(w), "the email field, at its end", in: w, on: .window, x: 0.95)
+        try pause(0.2)
+        try r.type(".com")
+        try r.click(editor(w), "the message editor again", in: w, on: .window, x: 0.9)
+        try pause(0.4)
+        w = r.dry ? nil : r.feedbackWindow
+        r.check("AX: someone@example.com clears the line and turns Send on", r.dry ? nil : email(w)?.value == "someone@example.com" && warned(w) == false && send(w)?.enabled == true,
+                "\(email(w)?.summary ?? "no Email field"); \(send(w)?.summary ?? "no Send button")")
+        try cancelFeedback(r, w)
+        r.check("outside: nothing reached the listener", r.dry ? nil : listener.requests.isEmpty, "\(listener.requests.count) requests")
+        try closeSettings(r, r.dry ? nil : r.settingsWindow ?? settings)
+    }
+}
+
+let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen]
