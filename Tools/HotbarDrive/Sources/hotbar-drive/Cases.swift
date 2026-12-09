@@ -211,7 +211,7 @@ let cases: [Case] = [
     },
     Case("A9", "launch", "An icon darkens on mouse-down and launches on mouse-up, also when its app is already running", blocked: standInOrNoCalculator) { r in
         let icon = r.calculatorIndex ?? 0
-        try r.launching(calculator) {
+        try r.launching([calculator]) {
             let m = r.mark()
             try r.shortcut()
             let e = try r.expectShow("hotkey", since: m)
@@ -459,7 +459,7 @@ let cases: [Case] = [
     },
     Case("F3", "stage-manager", "Stage Manager: launch from the shelf", env: Env(stageManager: true), blocked: noCalculator) { r in
         try r.requireStageManager()
-        try r.launching(calculator) {
+        try r.launching([calculator]) {
             let bounds = r.textEditBounds()
             let m = r.mark()
             try r.shortcut()

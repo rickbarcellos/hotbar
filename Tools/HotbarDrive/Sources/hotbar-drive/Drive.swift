@@ -80,7 +80,16 @@ struct Env {
     var clickRevealsDesktop: Bool?
 }
 
-enum ClickTarget: String { case textEdit, shelf, desktop, finder }
+enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder }
+
+/// One item of the page menu, read from the app's AX tree.
+struct PageMenuItem {
+    let title: String
+    let mark: String
+    let key: String
+    let modifiers: Int
+    let frame: CGRect?
+}
 
 /// One run's driver: posts input through Input, reads the app's state log, observes from outside, records checks.
 final class Run {
@@ -254,6 +263,9 @@ final class Run {
 
     func shortcut() throws { try input.press("ctrl+opt+cmd+h") }
 
+    /// The default shortcut of page n, counted from 1: ⌥⌘n.
+    func pageShortcut(_ n: Int) throws { try input.press("opt+cmd+\(n)") }
+
     func esc() throws {
         guard dry || (last?.panelVisible == true && last?.panelKey == true) else {
             throw DriveError.refused("Esc only goes to a visible, key shelf (last state: \(last?.summary ?? "none"))")
@@ -269,6 +281,14 @@ final class Run {
             _ = try waitUntil(1.5) { last?.panelVisible == false }
         }
         try pause(0.4)
+    }
+
+    /// Esc while the page menu is open. It goes only to Hotbar's menu window.
+    func escMenu() throws {
+        guard dry || pageMenuWindow() != nil else {
+            throw DriveError.refused("Esc for the page menu needs Hotbar's menu on screen (target windows \(World.windows(pid: targetPID).map { rect($0.bounds) }))")
+        }
+        try input.press("esc")
     }
 
     func type(_ text: String) throws {
@@ -288,6 +308,7 @@ final class Run {
             let allowed = switch target {
             case .textEdit: w?.pid == textPID
             case .shelf: w?.pid == targetPID
+            case .pageMenu: w.map(isPageMenu) ?? false
             case .desktop: w == nil
             case .finder: w?.owner == "Finder"
             }
@@ -388,6 +409,68 @@ final class Run {
         guard let p = try shelfIcon(index, e, "hover") else { return }
         try requireShelf(at: p)
         try input.move(to: p, duration: 0)
+    }
+
+    /// A point in the shelf, x from its left edge and down from its top, in CG points.
+    func shelfPoint(_ e: StateEvent, x: Double, down: Double) -> CGPoint {
+        CGPoint(x: e.frame[0] + x, y: CGDisplayBounds(CGMainDisplayID()).height - (e.frame[1] + e.frame[3] - down))
+    }
+
+    /// Holds the button down on an icon, drags off the shelf and lets go there, so the press is logged and nothing launches.
+    func pressAndDragOff(_ index: Int, _ e: StateEvent?) throws {
+        try pressShelfIcon(index, e)
+        guard let e else { return }
+        let p = shelfIconPoint(index, e), s = e.cg
+        let off = [CGPoint(x: s.minX - 30, y: p.y), CGPoint(x: s.maxX + 30, y: p.y), CGPoint(x: p.x, y: s.minY - 30), CGPoint(x: p.x, y: s.maxY + 30)]
+        try input.drag(to: off.first { World.display(containing: $0) != nil } ?? off[0])
+        try input.mouseUp()
+    }
+
+    /// A trackpad swipe over the middle of the grid: `steps` changed events of (dx, dy) points. Negative dy goes to later pages.
+    func swipe(_ e: StateEvent?, dy: Int32, dx: Int32 = 0, steps: Int, interval: Double = 0.016) throws {
+        try pointAtGrid(e)
+        try input.swipe(dy: dy, dx: dx, steps: steps, interval: interval)
+    }
+
+    /// Mouse-wheel notches over the middle of the grid, 0.3 s apart. Negative notches go to later pages.
+    func wheel(_ e: StateEvent?, _ notches: Int) throws {
+        try pointAtGrid(e)
+        try input.wheel(notches, interval: 0.3)
+    }
+
+    /// Puts the pointer on the middle of the grid and refuses unless the shelf's window is the one under it, so scroll
+    /// events reach only the shelf.
+    private func pointAtGrid(_ e: StateEvent?) throws {
+        guard let e else {
+            if dry { record("would-point-at-grid", [:]); return }
+            throw DriveError.setup("no shelf frame to find the grid in")
+        }
+        let p = shelfPoint(e, x: e.frame[2] / 2, down: (e.frame[3] + 73 - 31) / 2)
+        if Input.pointer() != p { try input.move(to: p, duration: 0) }
+        guard !dry else { return }
+        let shelf = shelfWindow(openState(since: 0)), top = World.topWindow(at: p)
+        guard let shelf, top?.id == shelf.id else {
+            throw DriveError.refused("scroll events go only to the shelf; at \(point(p)) the top window is \(top.map { "\($0.owner) layer \($0.layer)" } ?? "none")\(shelf == nil ? " and no shelf window is on screen" : "")")
+        }
+    }
+
+    /// Hotbar's page menu: a window of the target at menu level or above that is neither the shelf nor a 1 pt anchor.
+    func isPageMenu(_ w: Win) -> Bool {
+        w.pid == targetPID && w.layer >= Int(CGWindowLevelForKey(.mainMenuWindow)) && w.bounds.width > 20 && w.bounds.height > 20
+            && w.id != shelfWindow(openState(since: 0))?.id
+    }
+
+    func pageMenuWindow() -> Win? { World.windows(pid: targetPID).first(where: isPageMenu) }
+
+    /// The open page menu's items in menu order, from the app's AX tree outside its menu bar.
+    func pageMenuItems() -> [PageMenuItem] {
+        let roots = AX.children(AXUIElementCreateApplication(targetPID)).filter { AX.role($0) != kAXMenuBarRole }
+        guard let menu = roots.lazy.compactMap({ AX.find($0, depth: 3) { AX.role($0) == kAXMenuRole } }).first else { return [] }
+        return AX.children(menu).filter { AX.role($0) == kAXMenuItemRole }.map { item in
+            PageMenuItem(title: AX.get(item, kAXTitleAttribute) ?? "", mark: AX.get(item, kAXMenuItemMarkCharAttribute) ?? "",
+                         key: AX.get(item, kAXMenuItemCmdCharAttribute) ?? "",
+                         modifiers: (AX.get(item, kAXMenuItemCmdModifiersAttribute) as NSNumber?)?.intValue ?? -1, frame: AX.frame(item))
+        }
     }
 
     /// Puts the pointer on the shelf's title bar: inside the panel, outside the grid, so no name label is pending.
@@ -526,15 +609,39 @@ final class Run {
         guard dry || Settings.read().stageManager else { throw DriveError.setup("Stage Manager is off after the baseline turned it on") }
     }
 
-    /// Runs body, then terminates any process of bundle that appeared meanwhile: this run caused it.
-    func launching(_ bundle: String, _ body: () throws -> Void) throws {
-        let before = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundle).map(\.processIdentifier))
+    /// Runs body, then terminates any process of these bundles that appeared meanwhile: this run caused it.
+    func launching(_ bundles: [String], _ body: () throws -> Void) throws {
+        let before = Set(bundles.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }.map(\.processIdentifier))
         defer {
-            for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundle) where !before.contains(app.processIdentifier) {
-                record("terminate", ["pid": app.processIdentifier, "bundle": bundle, "how": Lifecycle.terminate(app.processIdentifier)])
+            for bundle in bundles {
+                for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundle) where !before.contains(app.processIdentifier) {
+                    record("terminate", ["pid": app.processIdentifier, "bundle": bundle, "how": Lifecycle.terminate(app.processIdentifier)])
+                }
             }
         }
         try body()
+    }
+
+    /// The page the app last committed, from the newest state-log line that names one.
+    var lastPage: String? { log.events().last { $0.page != nil }?.page }
+
+    /// With the shelf closed on another page, ⌥⌘1 opens it on page 1 and ⌥⌘1 again closes it, so every case
+    /// starts on page 1. Builds without pages log no page and skip this.
+    private func resetPage() throws {
+        guard !dry, let first = pages.first?.id, let from = lastPage, from != first, last?.panelVisible == false else { return }
+        let m = mark()
+        try pageShortcut(1)
+        guard try waitUntil(1.5, { events(since: m).contains { $0.event == "show" && $0.page == first } }) else {
+            throw DriveError.setup("the page reset's ⌥⌘1 did not open the shelf on \(first); saw \(events(since: m).map(\.summary))")
+        }
+        try pause(0.3)
+        let m2 = mark()
+        try pageShortcut(1)
+        guard try waitUntil(1.5, { events(since: m2).contains { $0.event == "hide" } }) else {
+            throw DriveError.setup("the page reset's second ⌥⌘1 did not close the shelf; saw \(events(since: m2).map(\.summary))")
+        }
+        try pause(0.4)
+        record("page-reset", ["from": from, "to": first, "state_log_lines": [m, mark()]])
     }
 
     // MARK: Baseline
@@ -565,10 +672,15 @@ final class Run {
                 if changed.contains("dock_orientation") { _ = try waitUntil(3) { World.dock().map { $0.edge == want.edge && $0.host != nil } ?? false } }
             }
         }
+        if !dry, pageMenuWindow() != nil {
+            try input.press("esc")
+            _ = try waitUntil(1) { pageMenuWindow() == nil }
+        }
         if !dry, let l = last, l.panelVisible, World.displays().contains(where: { $0.bounds.intersects(l.cg) }) {
             if l.panelKey { try input.press("esc") }
             _ = try waitUntil(1.5) { last?.panelVisible == false }
         }
+        try resetPage()
         if let w = World.mainWindow(pid: textPID), ((AX.get(w, "AXFullScreen") as Bool?) ?? false) != env.fullScreen {
             if dry {
                 record("would-set-full-screen", ["value": env.fullScreen])

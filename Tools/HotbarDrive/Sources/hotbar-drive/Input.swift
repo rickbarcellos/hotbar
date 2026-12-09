@@ -267,7 +267,26 @@ final class Input {
         }
     }
 
-    /// Releases the button mouseDown holds, where it went down.
+    /// Moves the held button to p in 10 ms steps of drag events, so mouseUp lets go at p.
+    func drag(to p: CGPoint, duration: Double = 0.1) throws {
+        guard let start = heldMouse else { return }
+        trace("drag", ["from": point(start), "to": point(p)])
+        do {
+            let steps = max(1, Int(duration / 0.01))
+            for i in 1...steps {
+                let t = Double(i) / Double(steps)
+                let q = CGPoint(x: start.x + (p.x - start.x) * t, y: start.y + (p.y - start.y) * t)
+                try post(mouse(.leftMouseDragged, q))
+                heldMouse = q
+                try pause(0.01)
+            }
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
+    /// Releases the button mouseDown holds, where it went down or where drag left it.
     func mouseUp() throws {
         guard let p = heldMouse else { return }
         trace("mouse-up", ["at": point(p)])
