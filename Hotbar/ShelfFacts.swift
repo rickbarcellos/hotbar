@@ -49,7 +49,7 @@ nonisolated final class MacAppSearch: @unchecked Sendable {
             let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
             guard !words.isEmpty else { return }
             let current = generation
-            let query = NSMetadataQuery()
+            nonisolated(unsafe) let query = NSMetadataQuery()
             query.operationQueue = queue
             query.searchScopes = [NSMetadataQueryLocalComputerScope]
             query.predicate = NSCompoundPredicate(andPredicateWithSubpredicates:
