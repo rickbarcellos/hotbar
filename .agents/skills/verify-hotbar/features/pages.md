@@ -43,5 +43,5 @@ Preconditions:
 - A page-shortcut open never makes Hotbar active, so closing with the same page shortcut logs no `hand_back` (H4 to H6 in run 48336257635).
 - Precise scrolling without a gesture phase flips one page per 30 pt. Trackpads and the posted swipes always carry a phase.
 - A page shortcut while an icon is lifted switches pages under the drag, or closes the shelf when it names the shown page, which cancels the drag ([Filling pages](./filling.md)). No case covers it.
-- Choosing the current page in the menu does nothing, and closing mid-flip settles on the committed page. A page shortcut another app already holds doesn't register, with no message, and the page menu still lists it. No case covers these.
+- Choosing the current page in the menu does nothing, and closing mid-flip settles on the committed page. A page shortcut another app holds doesn't register (or is given up on its first press when that app took it later), with no message, and the page menu still lists it. P2 and P3 cover the registration ([Another app's capture](./capture.md)); no case covers the rest.
 - Page shortcuts don't register while Settings › Shortcuts › Global shortcuts is off or a recorder is listening ([Settings](./settings.md)).
