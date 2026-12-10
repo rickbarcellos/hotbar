@@ -60,7 +60,8 @@ struct KeyCaps: View {
     }
 }
 
-/// The footer's pills: white for the step's main action, grey for Back, bare text for Skip.
+/// The footer's pills: white for the step's main action, grey for Back, bare text for Skip. A step still waiting for
+/// a pick shows its main action as a dark pill with dim text (Paper 2h A).
 struct PillButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, plain }
     let kind: Kind
@@ -73,13 +74,13 @@ struct PillButtonStyle: ButtonStyle {
             .padding(.horizontal, kind == .plain ? 12 : 18)
             .frame(height: 32)
             .background(Capsule().fill(fill))
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : kind == .primary ? 1 : 0.35)
             .contentShape(Capsule())
     }
 
     private var foreground: Color {
         switch kind {
-        case .primary: OnboardingStyle.primaryText
+        case .primary: enabled ? OnboardingStyle.primaryText : Color.white.opacity(0.4)
         case .secondary: OnboardingStyle.label
         case .plain: OnboardingStyle.grey300
         }
@@ -87,7 +88,7 @@ struct PillButtonStyle: ButtonStyle {
 
     private var fill: Color {
         switch kind {
-        case .primary: OnboardingStyle.primaryButton
+        case .primary: enabled ? OnboardingStyle.primaryButton : Color.white.opacity(0.08)
         case .secondary: Color.white.opacity(0.12)
         case .plain: .clear
         }
@@ -415,7 +416,7 @@ struct OffOnCard: View {
         .padding(.trailing, 10)
         .frame(width: 420, height: 56)
         .background(RoundedRectangle(cornerRadius: 14).fill(OnboardingStyle.field))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(value == nil ? Color.accentColor : Color.white.opacity(0.07)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
@@ -441,5 +442,86 @@ struct OffOnCard: View {
         .accessibilityLabel("\(title), \(label)" + (tagged ? ", recommended" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("onboarding.\(id).\(on ? "on" : "off")")
+    }
+}
+
+/// Placement's Closes on (Paper 6c aUSY): the label over three segments, Click away tagged Recommended, nothing chosen
+/// until a click.
+struct ClosesOnCard: View {
+    let value: StayOpen?
+    let pick: (StayOpen) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Closes on")
+                .font(.system(size: 13, weight: .medium))
+                .accessibilityHidden(true)
+            HStack(spacing: 0) {
+                segment(.standard, grows: false)
+                divider
+                segment(.whilePointerInside, grows: true)
+                divider
+                segment(.untilClicked, grows: true)
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.08)))
+        }
+        .padding(EdgeInsets(top: 12, leading: 14, bottom: 10, trailing: 10))
+        .frame(width: 420, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(OnboardingStyle.field))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(value == nil ? Color.accentColor : Color.white.opacity(0.07)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Closes on")
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 14)
+    }
+
+    private func segment(_ stayOpen: StayOpen, grows: Bool) -> some View {
+        let selected = value == stayOpen
+        let tagged = stayOpen == Onboarding.recommendedStayOpen
+        return Button { pick(stayOpen) } label: {
+            HStack(spacing: 6) {
+                Text(stayOpen.label)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(selected ? Color.white : OnboardingStyle.label)
+                    .lineLimit(1)
+                if tagged { RecommendedTag(onAccent: selected) }
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: grows ? .infinity : nil)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.accentColor : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: !grows, vertical: false)
+        .accessibilityLabel("Closes on, \(stayOpen.label)" + (tagged ? ", recommended" : ""))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("onboarding.stayOpen.\(stayOpen.rawValue)")
+    }
+}
+
+extension StayOpen {
+    /// The segment's words in Settings and on Placement (Paper 20n, 6c).
+    var label: String {
+        switch self {
+        case .standard: "Click away"
+        case .whilePointerInside: "Pointer leaves"
+        case .untilClicked: "Click Hotbar"
+        }
+    }
+}
+
+extension View {
+    /// Paper 2h A: a control the step still waits on is ringed by a 1 pt outline in the system accent.
+    func waiting(_ waiting: Bool, radius: CGFloat, padding: EdgeInsets = EdgeInsets()) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: radius)
+                .strokeBorder(waiting ? Color.accentColor : .clear)
+                .padding(EdgeInsets(top: -padding.top, leading: -padding.leading, bottom: -padding.bottom, trailing: -padding.trailing))
+                .allowsHitTesting(false)
+        }
     }
 }

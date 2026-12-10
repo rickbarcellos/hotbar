@@ -94,6 +94,11 @@ struct StayOpenPolicyTests {
         #expect(!StayOpen.untilClicked.closesOnOutsideClick && !StayOpen.untilClicked.closesOnLaunch && !StayOpen.untilClicked.closesWhenPointerLeaves)
         #expect(StayOpen.allCases.filter(\.floats) == [.untilClicked])
     }
+
+    @Test func pointerModeLogsItsOwnHide() {
+        #expect(Dismissal.pointerLeft.reason == .pointerLeft)
+        #expect(HideReason.pointerLeft.rawValue == "pointer_left")
+    }
 }
 
 struct PointerStayTests {

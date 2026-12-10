@@ -267,11 +267,92 @@ struct FirstPageStep: View {
     @FocusState private var naming: Bool
     @State private var targeted = false
 
+    @State private var lift: Lift?
+    @State private var wellSize: CGSize = .zero
+    @State private var escape: Any?
+
+    private var unnamed: Bool { model.draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// An app picked up in the well (Paper 3c): where its centre is, and the cell under it, nil once it's outside.
+    private struct Lift {
+        let app: AppRef
+        let grab: CGSize
+        var centre: CGPoint
+        var cell: Int?
+        var cancelled = false
+    }
+
+    private static let inset: CGFloat = 16
+    private static let pitch: CGFloat = 66
+    private static let columns = 6
+
+    /// The well's cells as drawn: during a lift the gap (nil) opens where the app would land, as on the shelf.
+    private var cells: [AppRef?] {
+        guard let lift, !lift.cancelled else { return model.draft.apps }
+        guard let cell = lift.cell else { return model.draft.apps.filter { $0 != lift.app } }
+        return model.draft.preview(moving: lift.app, over: cell)
+    }
+
+    private static func origin(of cell: Int) -> CGPoint {
+        CGPoint(x: inset + CGFloat(cell % columns) * pitch, y: inset + CGFloat(cell / columns) * pitch)
+    }
+
+    private static func cell(at point: CGPoint) -> Int {
+        let column = min(max(Int(((point.x - inset + 7) / pitch).rounded(.down)), 0), columns - 1)
+        let row = max(Int(((point.y - inset + 7) / pitch).rounded(.down)), 0)
+        return row * columns + column
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named("well"))
+            .onChanged { value in
+                if lift == nil {
+                    let cell = Self.cell(at: value.startLocation)
+                    guard cell < model.draft.apps.count else { return }
+                    let origin = Self.origin(of: cell)
+                    let grab = CGSize(width: value.startLocation.x - origin.x - 26, height: value.startLocation.y - origin.y - 26)
+                    lift = Lift(app: model.draft.apps[cell], grab: grab, centre: value.startLocation, cell: cell)
+                    watchEscape()
+                }
+                guard var next = lift, !next.cancelled else { return }
+                next.centre = CGPoint(x: value.location.x - next.grab.width, y: value.location.y - next.grab.height)
+                let inside = CGRect(origin: .zero, size: wellSize).contains(value.location)
+                let cell = inside ? Self.cell(at: value.location) : nil
+                if cell != next.cell {
+                    next.cell = cell
+                    withAnimation(.easeOut(duration: 0.2)) { lift = next }
+                } else {
+                    lift = next
+                }
+            }
+            .onEnded { _ in
+                defer { endLift() }
+                guard let lift, !lift.cancelled else { return }
+                if let cell = lift.cell { model.moveApp(lift.app, to: cell) } else { model.removeApp(lift.app) }
+            }
+    }
+
+    /// Esc puts the app back where it was.
+    private func watchEscape() {
+        escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53 else { return event }
+            withAnimation(.easeOut(duration: 0.2)) { lift?.cancelled = true }
+            return nil
+        }
+    }
+
+    private func endLift() {
+        if let escape { NSEvent.removeMonitor(escape) }
+        escape = nil
+        lift = nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             StepHeader(title: "First page", detail: "Name it, then add apps.")
             VStack(spacing: 14) {
-                TextField("", text: Binding(get: { model.draft.title }, set: { model.draft.title = $0 }))
+                TextField("", text: Binding(get: { model.draft.title }, set: { model.draft.title = $0 }),
+                          prompt: Text("Page name").foregroundStyle(OnboardingStyle.grey400))
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .focused($naming)
@@ -279,7 +360,7 @@ struct FirstPageStep: View {
                     .frame(width: 464, height: 40)
                     .background(RoundedRectangle(cornerRadius: 10).fill(OnboardingStyle.field))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 10).strokeBorder(naming ? Color.accentColor : Color.white.opacity(0.07))
+                        RoundedRectangle(cornerRadius: 10).strokeBorder(naming || unnamed ? Color.accentColor : Color.white.opacity(0.07))
                         if naming { RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor.opacity(0.25), lineWidth: 3).padding(-2) }
                     }
                     .onSubmit { model.proceed() }
@@ -295,9 +376,17 @@ struct FirstPageStep: View {
 
     private var picked: some View {
         FlowLayout(spacing: 14, lineSpacing: 14) {
-            ForEach(model.draft.apps, id: \.path) { app in
-                AppIcon(path: app.path, size: 52)
-                    .accessibilityLabel(AppIcon.name(app.path))
+            ForEach(Array(cells.enumerated()), id: \.element?.path) { _, app in
+                if let app {
+                    AppIcon(path: app.path, size: 52)
+                        .accessibilityLabel(AppIcon.name(app.path))
+                } else {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color.accentColor.opacity(0.08))
+                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        .frame(width: 52, height: 52)
+                        .accessibilityHidden(true)
+                }
             }
             Button { model.chooseApps() } label: {
                 RoundedRectangle(cornerRadius: 12)
@@ -321,6 +410,19 @@ struct FirstPageStep: View {
         .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(targeted ? 0.06 : 0.03)))
         .overlay(RoundedRectangle(cornerRadius: 16)
             .strokeBorder(targeted ? Color.accentColor : Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .coordinateSpace(.named("well"))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { wellSize = $0 }
+        .gesture(drag)
+        .overlay(alignment: .topLeading) {
+            if let lift, !lift.cancelled {
+                AppIcon(path: lift.app.path, size: 52)
+                    .scaleEffect(1.1)
+                    .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
+                    .position(lift.centre)
+                    .allowsHitTesting(false)
+            }
+        }
+        .zIndex(1)
         .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -458,6 +560,7 @@ struct IconStep: View {
                     }
                 }
             }
+            .waiting(model.draft.icon == nil, radius: 18, padding: EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
             .padding(.top, 28)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Icon")
@@ -501,11 +604,48 @@ struct LookStep: View {
         Self.width * (value - range.lowerBound) / (range.upperBound - range.lowerBound)
     }
 
+    /// Paper 5b: until the first click the track has no thumb and the value above it is blank.
+    private var untouched: Bool { model.draft.opacity == nil }
+
+    private var slider: some View {
+        Slider(value: Binding(get: { model.sliderOpacity }, set: { model.slide(to: $0) }), in: range) {
+            Text("Opacity")
+        } onEditingChanged: { editing in
+            if editing { model.slide(to: model.sliderOpacity) }
+        }
+        .labelsHidden()
+        .frame(width: Self.width)
+        .accessibilityValue("\(Int((model.sliderOpacity * 100).rounded())) percent")
+        .accessibilityIdentifier("onboarding.opacity")
+    }
+
+    /// A click on the bare track sets the value where it lands, and the slider takes over from there.
+    private var bareTrack: some View {
+        Color.clear
+            .frame(width: Self.width, height: 24)
+            .background(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.14)).frame(width: Self.width, height: 4)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onEnded { drag in
+                let fraction = min(max(drag.location.x / Self.width, 0), 1)
+                model.slide(to: range.lowerBound + fraction * (range.upperBound - range.lowerBound))
+            })
+            .accessibilityElement()
+            .accessibilityLabel("Opacity")
+            .accessibilityValue("Not set")
+            .accessibilityAdjustableAction { direction in
+                model.slide(to: direction == .increment ? min(model.sliderOpacity + 0.05, range.upperBound)
+                    : max(model.sliderOpacity - 0.05, range.lowerBound))
+            }
+            .accessibilityIdentifier("onboarding.opacity")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             StepHeader(title: "Look", detail: "How much wallpaper shows through.")
             VStack(spacing: 10) {
-                Text("\(Int((model.sliderOpacity * 100).rounded()))%")
+                Text(untouched ? " " : "\(Int((model.sliderOpacity * 100).rounded()))%")
                     .font(.system(size: 12, weight: .semibold))
                     .frame(width: 40)
                     .position(x: min(max(x(model.sliderOpacity), 20), Self.width - 20), y: 8)
@@ -516,15 +656,7 @@ struct LookStep: View {
                         .fill(OnboardingStyle.accentText)
                         .frame(width: 2, height: 12)
                         .offset(x: x(Onboarding.recommendedOpacity) - 1)
-                    Slider(value: Binding(get: { model.sliderOpacity }, set: { model.slide(to: $0) }), in: range) {
-                        Text("Opacity")
-                    } onEditingChanged: { editing in
-                        if editing { model.slide(to: model.sliderOpacity) }
-                    }
-                    .labelsHidden()
-                    .frame(width: Self.width)
-                    .accessibilityValue("\(Int((model.sliderOpacity * 100).rounded())) percent")
-                    .accessibilityIdentifier("onboarding.opacity")
+                    if untouched { bareTrack } else { slider }
                 }
                 .frame(width: Self.width, height: 24)
                 ZStack {
@@ -536,6 +668,7 @@ struct LookStep: View {
                 .foregroundStyle(OnboardingStyle.grey400)
                 .frame(width: Self.width, height: 18)
             }
+            .waiting(untouched, radius: 14, padding: EdgeInsets(top: 12, leading: 16, bottom: 10, trailing: 16))
             .padding(.top, 28)
         }
     }
@@ -574,10 +707,11 @@ struct PlacementStep: View {
                 }
             }
             .frame(width: 504)
+            .waiting(model.draft.placement == nil, radius: 18, padding: EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
             .padding(.top, 28)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Placement")
-            OffOnCard(title: "Pin open", value: model.draft.pinned, recommended: Onboarding.recommendedPinned, id: "pinned", pick: model.pickPinned)
+            ClosesOnCard(value: model.draft.stayOpen, pick: model.pickStayOpen)
                 .padding(.top, 32)
         }
     }

@@ -1,13 +1,14 @@
 import Foundation
 
-/// How long the open shelf stays, the Settings choice that replaces Pin open. The labels wait for Rick's board.
+/// Closes on (Paper 20n aUZZ): Click away, Pointer leaves or Click Hotbar, the Settings choice that replaces Pin open.
 public enum StayOpen: String, CaseIterable, Codable, Sendable {
-    /// Today's default: an outside click or a launch closes it.
+    /// Click away, today's default and the recommended one: an outside click, a launch or Esc closes it.
     case standard
-    /// Closes when the pointer leaves, once it has been inside: see `PointerStay`.
+    /// Pointer leaves (20o aV68): closes when the pointer leaves, once it has been inside, and stays through launches;
+    /// see `PointerStay`.
     case whilePointerInside
-    /// Stays through outside clicks and launches and floats above other windows until a click on Hotbar's Dock icon,
-    /// the shortcut or Esc: what Pin open did (Paper 20k–m).
+    /// Click Hotbar, the old Pin open (Paper 20k–m): stays through outside clicks and launches and floats above other
+    /// windows until a click on Hotbar's Dock icon, the shortcut or Esc.
     case untilClicked
 
     public var closesOnOutsideClick: Bool { self != .untilClicked }

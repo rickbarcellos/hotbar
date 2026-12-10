@@ -138,10 +138,8 @@ struct GeneralTab: View {
                 SettingsRow(title: "Open at login") { LoginSwitch(status: model.login, set: model.setLogin) }
             }
             SettingsGroup {
-                SettingsRow(title: "Pin open") {
-                    Toggle("Pin open", isOn: model.toggle(\.pinned, log: "pinned"))
-                        .toggleStyle(.switch)
-                        .labelsHidden()
+                SettingsRow(title: "Closes on") {
+                    Segmented(title: "Closes on", options: StayOpen.allCases.map { ($0, $0.label) }, selection: stayOpen)
                 }
                 RowDivider()
                 SettingsRow(title: "Opacity") {
@@ -212,6 +210,17 @@ struct GeneralTab: View {
         var next = settings
         next.opacity = value
         model.change(next, log: "opacity=\(value)")
+    }
+
+    private var stayOpen: Binding<StayOpen> {
+        Binding {
+            settings.stayOpen
+        } set: { stayOpen in
+            var next = settings
+            next.stayOpen = stayOpen
+            guard next != settings else { return }
+            model.change(next, log: "stay_open=\(stayOpen.rawValue)")
+        }
     }
 
     private var placement: Binding<PlacementKind> {

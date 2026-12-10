@@ -1,7 +1,7 @@
 import Foundation
 
 /// First run's steps in order (Paper Onboarding PaA, flow v2 aTLK). Dock scroll waits for M7. `shortcut` is the
-/// Shortcuts step: the toggle and Number keys open apps; `placement` also asks Pin open.
+/// Shortcuts step: the toggle and Number keys open apps; `placement` also asks Closes on.
 public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
     case welcome, shortcut, firstPage, icon, look, placement, login, done
 
@@ -59,9 +59,10 @@ public enum Onboarding {
     public static let recommendedOpacity = 0.8
     public static let recommendedPlacement = Placement.dock(.centre)
     public static let recommendedLogin = true
-    /// Number keys open apps and Pin open are tagged Recommended inside Off (Paper 2d window A aS98, 6b aSE6).
+    /// Number keys open apps is tagged Recommended inside Off (Paper 2d window A aS98), Closes on inside Click away
+    /// (6c aUSY).
     public static let recommendedNumberKeys = false
-    public static let recommendedPinned = false
+    public static let recommendedStayOpen = StayOpen.standard
     /// The first page's title when it's skipped or before it's named: Settings' name for a new page.
     public static let untitled = "Untitled"
     /// How long Try it waits after the shortcut's modifiers go down before saying the press didn't come through.
@@ -94,7 +95,7 @@ public enum Onboarding {
         case .firstPage: !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .icon: draft.icon != nil
         case .look: draft.opacity != nil
-        case .placement: draft.placement != nil && draft.pinned != nil
+        case .placement: draft.placement != nil && draft.stayOpen != nil
         }
     }
 
@@ -107,17 +108,17 @@ public enum Onboarding {
         public var opacity: Double?
         public var placement: Placement?
         public var numberKeys: Bool?
-        public var pinned: Bool?
+        public var stayOpen: StayOpen?
 
         public init(title: String = "", apps: [AppRef] = [], icon: Colorway? = nil, opacity: Double? = nil, placement: Placement? = nil,
-                    numberKeys: Bool? = nil, pinned: Bool? = nil) {
+                    numberKeys: Bool? = nil, stayOpen: StayOpen? = nil) {
             self.title = title
             self.apps = apps
             self.icon = icon
             self.opacity = opacity
             self.placement = placement
             self.numberKeys = numberKeys
-            self.pinned = pinned
+            self.stayOpen = stayOpen
         }
 
         /// The saved draft, or an empty one when there's none or it can't be read.
@@ -186,7 +187,7 @@ public enum Onboarding {
         case opacity(Double)
         case placement(Placement)
         case numberKeys(Bool)
-        case pinned(Bool)
+        case stayOpen(StayOpen)
     }
 
     /// The edits an answer makes, which `Library.apply` takes as one all-or-nothing batch. The first page keeps its id
@@ -221,9 +222,9 @@ public enum Onboarding {
             var settings = library.settings
             settings.numberKeys = on
             return [.setSettings(settings)]
-        case let .pinned(on):
+        case let .stayOpen(stayOpen):
             var settings = library.settings
-            settings.pinned = on
+            settings.stayOpen = stayOpen
             return [.setSettings(settings)]
         }
     }

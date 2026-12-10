@@ -40,6 +40,16 @@ final class ShelfController {
     private var freeOrigins = ShelfController.readFreeOrigins()
     private var outsideClickMonitor: Any?
     private var mouseUpMonitor: Any?
+    /// Closes on Pointer leaves: the leave rule, the tracking area's owner and the check due when the wait ends.
+    private var pointerStay: PointerStay?
+    private var pointerWatcher: PointerWatcher?
+    private var pointerCheck: DispatchWorkItem?
+    /// The page menu, a context menu or an icon drag is up: Pointer leaves waits for it to end.
+    private var menuOpen = false
+    private var dragging = false
+    /// An open panel (Locate…, Add App…) is up over the shelf: it stays open whatever Closes on says (Paper 20r).
+    private var openPanelUp = false
+    private let menuActions = MenuActions()
     private var finishShowPending = false
     /// Onboarding's Look and Done steps show the shelf beside their window, which keeps key.
     private var takesKeyOnShow = true
@@ -182,6 +192,7 @@ final class ShelfController {
                 [weak self] event in self?.outsideClick(event)
             }
         }
+        if library.settings.stayOpen.closesWhenPointerLeaves { watchPointer() }
         signposter.endInterval("finishShow", interval)
     }
 
@@ -196,6 +207,7 @@ final class ShelfController {
             NSEvent.removeMonitor(monitor)
             outsideClickMonitor = nil
         }
+        stopWatchingPointer()
         closePopover()
         panel.orderOut(nil)
         endSession()
@@ -205,7 +217,7 @@ final class ShelfController {
         switch dismissal {
         case _ where !handsBack, .launch: break
         case .outsideClick(inDockBand: false, _): if NSApp.isActive, !otherWindowOpen { NSApp.hide(nil) }
-        case .esc, .sameTrigger, .outsideClick(inDockBand: true, _): handBack()
+        case .esc, .sameTrigger, .pointerLeft, .outsideClick(inDockBand: true, _): handBack()
         }
         checkPresence()
         onHide?(dismissal.reason)
@@ -337,8 +349,14 @@ final class ShelfController {
         case let .launch(app, reason): launch(app, reason: reason)
         case let .missing(app, index): openPopover(app, index: index)
         case let .page(page, change): committed(page, change)
-        case .menuOpened: stateLog?.record(.menuOpened)
-        case .menuClosed: stateLog?.record(.menuClosed)
+        case .menuOpened:
+            menuOpen = true
+            stateLog?.record(.menuOpened)
+        case .menuClosed:
+            menuOpen = false
+            stateLog?.record(.menuClosed)
+            recheckPointer()
+        case let .contextMenu(index, event): contextMenu(index, event: event)
         case let .drag(drag): dragged(drag)
         case let .edit(edits, reason): apply(edits, reason: reason)
         case let .notice(action): closeNotice(showingFile: action == .showFile)
@@ -422,9 +440,14 @@ final class ShelfController {
     private func dragged(_ drag: ShelfView.DragEvent) {
         switch drag {
         case let .entered(app): stateLog?.record(.dragEntered, app: app.bundleID, page: pages[view.strip.page].id)
-        case let .began(app, page, index): stateLog?.record(.dragBegan, app: app.bundleID, page: page, index: index)
+        case let .began(app, page, index):
+            dragging = true
+            stateLog?.record(.dragBegan, app: app.bundleID, page: page, index: index)
         case let .refused(refusal, app, page): stateLog?.record(.refused, reason: refusal.reason, app: app.bundleID, page: page)
-        case let .ended(result): stateLog?.record(.dragEnded, reason: result)
+        case let .ended(result):
+            dragging = false
+            stateLog?.record(.dragEnded, reason: result)
+            recheckPointer()
         }
     }
 
@@ -546,19 +569,145 @@ final class ShelfController {
 
     /// An open panel above the shelf, apps only, starting in /Applications. Hotbar activates for it, so it takes keys.
     private func locate(_ app: AppRef, page: PageID) {
+        chooseApp(title: "Locate \(view.name(of: app))", prompt: nil) { [weak self] url in
+            let copy = AppRef(bundleID: Bundle(url: url)?.bundleIdentifier ?? app.bundleID, path: url.standardizedFileURL.path)
+            self?.apply([.relinkApp(app, to: copy)], reason: "locate", page: page)
+        }
+    }
+
+    /// Add App… (Paper 20r): the app goes at the end of the page.
+    private func addApp(to page: PageID) {
+        chooseApp(title: "Add App", prompt: "Add") { [weak self] url in
+            guard let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
+            self?.apply([.addApp(AppRef(bundleID: bundleID, path: url.standardizedFileURL.path), page: page)], reason: nil)
+        }
+    }
+
+    private func chooseApp(title: String, prompt: String?, chosen: @escaping (URL) -> Void) {
         let open = NSOpenPanel()
-        open.title = "Locate \(view.name(of: app))"
+        open.title = title
+        if let prompt { open.prompt = prompt }
         open.allowedContentTypes = [.applicationBundle]
         open.allowsMultipleSelection = false
         open.canChooseDirectories = false
         open.directoryURL = URL(fileURLWithPath: "/Applications")
         open.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+        openPanelUp = true
         NSApp.activate()
         open.begin { [weak self] response in
-            guard response == .OK, let url = open.url else { return }
-            let copy = AppRef(bundleID: Bundle(url: url)?.bundleIdentifier ?? app.bundleID, path: url.standardizedFileURL.path)
-            self?.apply([.relinkApp(app, to: copy)], reason: "locate", page: page)
+            self?.openPanelUp = false
+            if response == .OK, let url = open.url { chosen(url) }
+            self?.recheckPointer()
         }
+    }
+
+    // MARK: Context menus
+
+    /// A right-click on the plain page (Paper 20p, 20q): empty space offers Add App…, greyed on a full page; an app
+    /// offers Open, Show in Finder and Remove; a missing app repeats its popover's choices.
+    private func contextMenu(_ index: Int?, event: NSEvent) {
+        let page = pages[view.strip.page]
+        let actions = menuActions
+        let menu = NSMenu()
+        menu.appearance = NSAppearance(named: .darkAqua)
+        menu.autoenablesItems = false
+        let kind: String
+        if let index, index < page.items.count {
+            let app = page.items[index]
+            if FileManager.default.fileExists(atPath: app.path) {
+                kind = "app"
+                menu.addItem(actions.item("Open") { [weak self] in self?.launch(app, reason: "menu") })
+                menu.addItem(actions.item("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
+                })
+                menu.addItem(.separator())
+            } else {
+                kind = "missing"
+                menu.addItem(actions.item("\(view.name(of: app)) is missing", enabled: false) {})
+                menu.addItem(.separator())
+                if case let .use(copy) = Presence.relink(app) {
+                    let path = (copy.path as NSString).abbreviatingWithTildeInPath
+                    menu.addItem(actions.item("Use \u{201C}\(path)\u{201D}", enabled: writer != nil) { [weak self] in
+                        self?.apply([.relinkApp(app, to: copy)], reason: "use", page: page.id)
+                    })
+                }
+                menu.addItem(actions.item("Locate\u{2026}", enabled: writer != nil) { [weak self] in self?.locate(app, page: page.id) })
+            }
+            menu.addItem(actions.item("Remove from \u{201C}\(page.title)\u{201D}", enabled: writer != nil) { [weak self] in
+                self?.apply([.removeApp(app, page: page.id)], reason: "remove", page: page.id)
+            })
+        } else {
+            kind = "empty"
+            menu.addItem(actions.item("Add App\u{2026}", enabled: writer != nil && page.items.count < Page.capacity) { [weak self] in
+                self?.addApp(to: page.id)
+            })
+        }
+        menuOpen = true
+        stateLog?.record(.menuOpened, reason: kind, page: page.id)
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        menuOpen = false
+        stateLog?.record(.menuClosed, reason: kind)
+        recheckPointer()
+    }
+
+    // MARK: Closes on Pointer leaves
+
+    /// Paper 20o: the Dock's auto-hide timing is read at every open, so a change to it applies from the next one.
+    private func watchPointer() {
+        stopWatchingPointer()
+        let dock = UserDefaults(suiteName: "com.apple.dock")
+        var stay = PointerStay(dock: DockAutohideTiming(autohideDelay: dock?.object(forKey: "autohide-delay"),
+                                                        autohideTimeModifier: dock?.object(forKey: "autohide-time-modifier")))
+        stay.pointer(inside: panel.frame.contains(NSEvent.mouseLocation), at: CACurrentMediaTime())
+        pointerStay = stay
+        let watcher = PointerWatcher { [weak self] inside in self?.pointer(inside: inside) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: watcher)
+        view.addTrackingArea(area)
+        watcher.area = area
+        pointerWatcher = watcher
+    }
+
+    private func stopWatchingPointer() {
+        pointerCheck?.cancel()
+        pointerCheck = nil
+        if let area = pointerWatcher?.area { view.removeTrackingArea(area) }
+        pointerWatcher = nil
+        pointerStay = nil
+    }
+
+    private func pointer(inside: Bool) {
+        guard var stay = pointerStay else { return }
+        stay.pointer(inside: inside, at: CACurrentMediaTime())
+        pointerStay = stay
+        pointerCheck?.cancel()
+        pointerCheck = nil
+        if let deadline = stay.deadline { scheduleCheck(at: deadline) }
+    }
+
+    private func scheduleCheck(at deadline: TimeInterval) {
+        let check = DispatchWorkItem { [weak self] in self?.checkPointer() }
+        pointerCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - CACurrentMediaTime()), execute: check)
+    }
+
+    /// The wait ran out with the pointer still away. A menu, a drag or an open panel holds the shelf until it ends.
+    private func checkPointer() {
+        pointerCheck = nil
+        guard state.isShown, var stay = pointerStay, stay.closes(at: CACurrentMediaTime()) else { return }
+        if panel.frame.contains(NSEvent.mouseLocation) {
+            stay.pointer(inside: true, at: CACurrentMediaTime())
+            pointerStay = stay
+            return
+        }
+        guard !menuOpen, !dragging, !openPanelUp, !popover.isShown, !session.filterMenuOpen else { return }
+        dismiss(.pointerLeft)
+    }
+
+    /// Something that held the shelf open ended: if the pointer is still away, the wait starts over.
+    private func recheckPointer() {
+        guard state.isShown, pointerStay != nil, pointerCheck == nil, !panel.frame.contains(NSEvent.mouseLocation) else { return }
+        pointer(inside: true)
+        pointer(inside: false)
     }
 
     // MARK: Ask card
@@ -773,5 +922,37 @@ extension DockPreferences {
         if let edge = defaults?.string(forKey: "orientation").flatMap(DockEdge.init(rawValue:)) { preferences.edge = edge }
         if let tileSize = defaults?.object(forKey: "tilesize") as? Double, tileSize > 0 { preferences.tileSize = tileSize }
         return preferences
+    }
+}
+
+/// Owns Pointer leaves' tracking area on the shelf and reports each enter and exit.
+private final class PointerWatcher: NSResponder {
+    let changed: (Bool) -> Void
+    var area: NSTrackingArea?
+
+    init(_ changed: @escaping (Bool) -> Void) {
+        self.changed = changed
+        super.init()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseEntered(with event: NSEvent) { changed(true) }
+    override func mouseExited(with event: NSEvent) { changed(false) }
+}
+
+/// The context menu's target: each item runs the closure it holds as its represented object.
+private final class MenuActions: NSObject {
+    func item(_ title: String, enabled: Bool = true, run: @escaping () -> Void) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(fire), keyEquivalent: "")
+        item.target = self
+        item.representedObject = run
+        item.isEnabled = enabled
+        return item
+    }
+
+    @objc private func fire(_ item: NSMenuItem) {
+        (item.representedObject as? () -> Void)?()
     }
 }

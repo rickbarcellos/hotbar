@@ -41,6 +41,8 @@ final class StateLog {
         case onboardingStep = "onboarding_step"
         case onboardingAnswer = "onboarding_answer"
         case onboardingTrial = "onboarding_trial"
+        /// First page's well: reason moved (index is where the app landed) or removed (dragged out).
+        case onboardingWell = "onboarding_well"
         case onboardingClosed = "onboarding_closed"
     }
 

@@ -162,7 +162,7 @@ final class OnboardingModel {
             if let opacity = draft.opacity { answer(.opacity(opacity), log: "opacity=\((opacity * 100).rounded() / 100)") }
         case .placement:
             if let placement = draft.placement { answer(.placement(placement), log: "placement=\(placement.logName)") }
-            if let on = draft.pinned { answer(.pinned(on), log: "pinned=\(on ? "on" : "off")") }
+            if let stayOpen = draft.stayOpen { answer(.stayOpen(stayOpen), log: "stay_open=\(stayOpen.rawValue)") }
         case .login:
             shelf.stateLog?.record(.onboardingAnswer, reason: "login=\(login == .enabled || login == .requiresApproval ? "on" : "off")")
         case .welcome, .done:
@@ -259,6 +259,19 @@ final class OnboardingModel {
         draft.toggle(app)
     }
 
+    /// An app dragged within the well lands at `cell` by the shelf's drop rule (Paper 3c).
+    func moveApp(_ app: AppRef, to cell: Int) {
+        guard draft.move(app, to: cell), let index = draft.apps.firstIndex(of: app) else { return }
+        shelf.stateLog?.record(.onboardingWell, reason: "moved", app: app.bundleID, index: index)
+    }
+
+    /// An app dragged out of the well comes off the page.
+    func removeApp(_ app: AppRef) {
+        guard let index = draft.apps.firstIndex(of: app) else { return }
+        draft.apps.remove(at: index)
+        shelf.stateLog?.record(.onboardingWell, reason: "removed", app: app.bundleID, index: index)
+    }
+
     /// App bundles dropped from Finder or chosen with +; anything else, a repeat or a 25th is refused.
     func add(_ urls: [URL]) {
         for url in urls where url.pathExtension == "app" {
@@ -296,8 +309,8 @@ final class OnboardingModel {
         draft.placement = placement
     }
 
-    func pickPinned(_ on: Bool) {
-        draft.pinned = on
+    func pickStayOpen(_ stayOpen: StayOpen) {
+        draft.stayOpen = stayOpen
     }
 
     func pickNumberKeys(_ on: Bool) {
