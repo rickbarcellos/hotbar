@@ -91,7 +91,7 @@ private func noSwallowAfterDesktopClick(_ r: Run) throws {
     try r.close()
 }
 
-private func noSpaceSwitch(_ r: Run, since m: Int, spaces: [String: Int], wait: Double = 0.6) throws {
+func noSpaceSwitch(_ r: Run, since m: Int, spaces: [String: Int], wait: Double = 0.6) throws {
     r.check("app log: no space_changed", try r.none("space_changed", since: m, for: wait))
     if let open = r.openState(since: m) {
         r.note("on_active_space while open: \(open.onActiveSpace). NSWindow.isOnActiveSpace can read false for the .canJoinAllSpaces panel right after a Space switch while the window server shows it, so it is not a pass condition.")
@@ -1473,4 +1473,4 @@ private let checklistCases: [Case] = [
     },
 ]
 
-let cases = checklistCases + m5Cases
+let cases = checklistCases + m5Cases + onboardingCases

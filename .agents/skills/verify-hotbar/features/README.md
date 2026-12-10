@@ -1,6 +1,6 @@
 # Hotbar verification map
 
-This directory is the maintained source for verifying what a Hotbar user sees and feels: the shelf opening, closing, taking or leaving focus, and where it lands across the Dock, Spaces, Stage Manager and displays, plus the pages it shows, moving between them, launching from them and filling them. Case ids A to G match the S2 checklist (`hotbar_studio/03_build/spikes/s2_focus_spaces/CHECKLIST.md`), H covers the page M2 added and the pages M3 added, J covers filling and arranging pages, missing apps and library recovery (M4), K, L and M cover Settings, search, number keys, the filter, the ask card and Feedback (M5), and `.agents/skills/verify-hotbar/scripts/hd run <ID>` drives it.
+This directory is the maintained source for verifying what a Hotbar user sees and feels: the shelf opening, closing, taking or leaving focus, and where it lands across the Dock, Spaces, Stage Manager and displays, plus the pages it shows, moving between them, launching from them and filling them. Case ids A to G match the S2 checklist (`hotbar_studio/03_build/spikes/s2_focus_spaces/CHECKLIST.md`), H covers the page M2 added and the pages M3 added, J covers filling and arranging pages, missing apps and library recovery (M4), K, L and M cover Settings, search, number keys, the filter, the ask card and Feedback (M5), O covers first-run onboarding, and `.agents/skills/verify-hotbar/scripts/hd run <ID>` drives it.
 
 ## Baseline preconditions
 
@@ -13,7 +13,7 @@ This directory is the maintained source for verifying what a Hotbar user sees an
 
 - Use the real user path only: the posted shortcut, a real mouse-up on the Dock icon, a real click outside. Never use AX `AXPress` on the Dock item or call the app's internals.
 - Find the Dock item by its URL in the Dock's AX tree, never by position.
-- Clicks are allowed only on the shelf, Hotbar's menus (the page menu, the filter menu, a menu-bar menu), Hotbar's missing-app popover, Hotbar's Settings and Feedback windows, Hotbar's menu-bar items while Hotbar is frontmost, this run's TextEdit, the Dock, bare desktop, or Finder (C1). B7's middle-button press lands only on bare desktop or the Dock's own background. A drag lets go only on the shelf or this run's TextEdit, and a Finder drag starts only on a Finder window. Scroll events go only to the shelf, with the pointer over its window. Typing and ⌘F go only to a key shelf, this run's TextEdit, or Hotbar's own windows while Hotbar is frontmost and holds focus.
+- Clicks are allowed only on the shelf, Hotbar's menus (the page menu, the filter menu, a menu-bar menu), Hotbar's missing-app popover, Hotbar's Settings, Feedback and onboarding windows, Hotbar's menu-bar items while Hotbar is frontmost, this run's TextEdit, the Dock, bare desktop, or Finder (C1). B7's middle-button press lands only on bare desktop or the Dock's own background. A drag lets go only on the shelf or this run's TextEdit, and a Finder drag starts only on a Finder window. Scroll events go only to the shelf, with the pointer over its window. Typing and ⌘F go only to a key shelf, this run's TextEdit, or Hotbar's own windows while Hotbar is frontmost and holds focus.
 - Feedback is never sent to production. Only M4 sends, to a listener the driver runs on localhost.
 - A case that changes a setting declares it as its environment. The runner applies it and restores the snapshot afterwards.
 
@@ -34,13 +34,14 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Dock click](./dock-click.md): open above the clicked icon, close and hand focus back to the app in front before, reopen swallow, magnification, auto-hide, left and right Dock, another button in the Dock band (A5–A7, A10, B1–B7).
 - [Outside click and launch](./outside-click-and-launch.md): a click elsewhere closes and leaves focus there, and an icon darkens on mouse-down and launches on mouse-up (A8, A9).
 - [Reopen from elsewhere](./reopen.md): Finder, Spotlight, Apps and `open -a` anchor like the shortcut, and Esc hands focus back to the app in front before (C1–C4).
-- [Full screen and Spaces](./spaces.md): no Space switch over full screen or on another desktop (D1–D4, E1–E2).
+- [Full screen and Spaces](./spaces.md): no Space switch over full screen or on another desktop, including with Settings left open on another desktop (D1–D4, E1–E3).
 - [Stage Manager](./stage-manager.md): the stage stays and focus returns (F1–F3).
 - [Two displays](./displays.md): right screen and per-display anchors (G1–G5).
 - [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).
 - [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, and per-page shortcuts (H2–H6).
-- [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, and library recovery (J1–J7).
+- [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, library recovery, and the right-click menus with Add App… (J1–J8).
 - [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, and a page with apps is deleted after a confirmation (K1–K6).
 - [Search, number keys and the filter](./search-and-filter.md): typing searches every page, digits darken and open tiles and open results, ⌘F's Running filter, × and the Esc order, and the empty search field (L1–L4).
-- [Pin open](./pin.md): a pinned shelf floats and stays open through an outside click and a launch; Esc and the shortcut close it (N1).
+- [Closes on](./closes-on.md): Click Hotbar floats and stays open through an outside click and a launch, Esc and the shortcut close it; Pointer leaves waits for the pointer, stays through a launch and closes as an auto-hiding Dock starts to hide, which N3 measures (N1–N3).
 - [The ask card and Feedback](./ask-card-and-feedback.md): the card on the second day only, and Feedback from the card, Help and Settings, with a failed and a sent request to a local listener, and the email check (M1–M5).
+- [Onboarding](./onboarding.md): a fresh library opens the first-run window; every step asks, writes its answer and resumes after a quit with its pick kept; Number keys and Closes on wait for a pick; Skip leaves no shortcut and an empty page; until Done a Dock click brings the window back; the recorder's Used by, Replace and Try it (O1–O4).

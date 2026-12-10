@@ -92,6 +92,7 @@ struct PageMenuItem {
     let key: String
     let modifiers: Int
     let frame: CGRect?
+    var enabled = true
 }
 
 /// HotbarCore's ShelfLayout and PageDots in CG points from the shelf's top edge: 96 pt cells from 32 pt in and 73 pt
@@ -399,6 +400,9 @@ final class Run {
             }
             return
         }
+        if target != .dockBand, let dock = World.dock(), dock.revealed, dock.list.contains(p) {
+            throw DriveError.refused("\(what) at \(point(p)) would land on the Dock, which sits above every window, not \(target.rawValue)")
+        }
         let w = World.topWindow(at: p)
         guard allows(target, w) else {
             throw DriveError.refused("\(what) at \(point(p)) would land on \(w?.owner ?? "the desktop") (layer \(w?.layer ?? 0)), not \(target.rawValue)")
@@ -590,7 +594,8 @@ final class Run {
         return AX.children(menu).filter { AX.role($0) == kAXMenuItemRole }.map { item in
             PageMenuItem(title: AX.get(item, kAXTitleAttribute) ?? "", mark: AX.get(item, kAXMenuItemMarkCharAttribute) ?? "",
                          key: AX.get(item, kAXMenuItemCmdCharAttribute) ?? "",
-                         modifiers: (AX.get(item, kAXMenuItemCmdModifiersAttribute) as NSNumber?)?.intValue ?? -1, frame: AX.frame(item))
+                         modifiers: (AX.get(item, kAXMenuItemCmdModifiersAttribute) as NSNumber?)?.intValue ?? -1, frame: AX.frame(item),
+                         enabled: (AX.get(item, kAXEnabledAttribute) as Bool?) ?? true)
         }
     }
 
@@ -796,6 +801,13 @@ final class Run {
         return typed
     }
 
+    /// Quits and opens the app again on the library it has now, keeping its preferences: a user quitting and coming back.
+    func relaunchKeeping(_ library: URL) throws {
+        guard !dry else { return record("would-relaunch", ["library": library.path, "keeps": true]) }
+        try relaunch(on: library)
+        try baseline(env)
+    }
+
     private func relaunch(on library: URL, env extra: [String: String] = [:], freshDefaults: Bool = false, whileOpening: () throws -> Void = {}) throws {
         let old = targetPID
         let r = try Lifecycle.relaunch(&s, library: library, env: extra, freshDefaults: freshDefaults, whileOpening: whileOpening)
@@ -805,13 +817,13 @@ final class Run {
 
     /// Runs body, then relaunches the app on a fresh copy of the standard fixture whatever body did, so the cases after
     /// it find the three pages launch wrote, unedited.
-    func restoringFixture(_ body: () throws -> Void) throws {
+    func restoringFixture(freshDefaults: Bool = false, _ body: () throws -> Void) throws {
         var failure: Error?
         do { try body() } catch { failure = error }
         if !dry {
             input.releaseAll()
             try Fixture.write(to: s.fixtureURL)
-            try relaunch(on: s.fixtureURL)
+            try relaunch(on: s.fixtureURL, freshDefaults: freshDefaults)
         }
         if let failure { throw failure }
     }

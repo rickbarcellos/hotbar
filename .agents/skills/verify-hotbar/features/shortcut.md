@@ -1,6 +1,6 @@
 # Shortcut
 
-The Show shelf shortcut (⌃⌥⌘H by default; Settings re-records it, K3) opens the shelf over whatever the user is doing without taking the menu bar. It opens on the page committed last since Hotbar launched (a flip, the page menu, a page shortcut or a held drag), which is page 1 after a launch. Keys go to the shelf while it is open, and Esc or the same shortcut closes it with focus where it was. Esc closes the missing-app popover first, then an open search, then a filter, and only then the shelf ([Search, number keys and the filter](./search-and-filter.md)), and Esc or the shortcut while an icon is lifted cancels the drag instead of removing the app ([Filling pages](./filling.md)). The shortcut also closes a shelf a Dock click, a page shortcut or a reopen opened. After a Dock click or a reopen, that close hands focus back (`hand_back`) as Esc does, and no case covers it.
+The Show shelf shortcut (⌃⌥⌘H in the fixture, none on a first run until onboarding records one; Settings re-records it, K3) opens the shelf over whatever the user is doing without taking the menu bar. It opens on the page committed last since Hotbar launched (a flip, the page menu, a page shortcut or a held drag), which is page 1 after a launch. Keys go to the shelf while it is open, and Esc or the same shortcut closes it with focus where it was. Esc closes the missing-app popover first, then an open search, then a filter, and only then the shelf ([Search, number keys and the filter](./search-and-filter.md)), and Esc or the shortcut while an icon is lifted cancels the drag instead of removing the app ([Filling pages](./filling.md)). The shortcut also closes a shelf a Dock click, a page shortcut or a reopen opened. After a Dock click or a reopen, that close hands focus back (`hand_back`) as Esc does, and no case covers it.
 
 ## Sub-features
 
@@ -12,7 +12,7 @@ The Show shelf shortcut (⌃⌥⌘H by default; Settings re-records it, K3) open
 
 ## How to get to it (user POV)
 
-- Press the Show shelf shortcut (⌃⌥⌘H unless re-recorded) anywhere.
+- Press the Show shelf shortcut (⌃⌥⌘H in the fixture unless re-recorded) anywhere.
 
 ## Driving it with hotbar-drive
 
@@ -36,5 +36,5 @@ Preconditions:
 - `app_active` is true whenever the non-activating panel is key, in both the real app and the stand-in, while TextEdit keeps the menu bar. It is recorded as a note, not a pass condition. "No focus theft" means the front app and the menu bar.
 - The real app logs `show` before `makeKey`, so `panel_key` is false on the show line and true on `became_key` about 2 ms later. Read the open state, never the show line, for key or active state.
 - Inside `hd run`, typing refuses unless the latest state-log line shows the shelf visible and key, this run's TextEdit is frontmost with keyboard focus, or Hotbar's open panel (Locate…) holds focus while Hotbar is frontmost. Esc refuses unless the shelf is visible and key. The standalone `hd type` and `hd key` have no such guard, so check focus yourself before using them.
-- Nothing registers while Settings › Shortcuts › Global shortcuts is off, while a recorder listens, or when the library has no toggle. A combination another app holds is skipped and named in the `reason` of the `hotkeys` line, a faster check than `doctor`.
+- Nothing registers while Settings › Shortcuts › Global shortcuts is off, while a recorder listens, or when the library has no toggle (a first run, or after Skip or Delete). While onboarding sits on its Shortcut step with the recorder idle, the toggle logs `onboarding_trial` `works` and opens no shelf ([Onboarding](./onboarding.md)). A combination another app holds is skipped and named in the `reason` of the `hotkeys` line, a faster check than `doctor`.
 - Since M5 a letter on the open shelf starts a search, so A2's `q` also logs `search` with reason `q`.

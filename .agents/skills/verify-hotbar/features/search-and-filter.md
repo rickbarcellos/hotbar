@@ -1,6 +1,6 @@
 # Search, number keys and the filter
 
-Typing a letter on the open shelf (or a digit while Launch with 1–9 is off) turns its header into a search field and shows every page's matches under their page titles, each app once and none missing from disk (within the filter's scope while a filter is on), with number badges on the first nine while Launch with 1–9 is on. That setting is off by default. When it's on, a digit's key-down darkens that tile of the page like a mouse-down and its key-up opens it, with no marks on the plain shelf, and with a search or a filter a digit opens the numbered result. The header's search button opens an empty field reading "Search" over the page as it is. ⌘F, or the filter button, opens the filter menu (All Apps, Running, Recently Used, Not Used in 30 Days, Category, This Page, All Pages). A filter titles the shelf "Running · 6" with a × that clears it. No matches show "No matches in Hotbar" with Spotlight's "On this Mac" apps and Add to <page>. Deleting the last letter ends the search (`search_closed` `clear`). Esc closes the missing-app popover first, then ends the search, then clears the filter, then closes the shelf. Nothing here takes focus from the front app.
+Typing a letter on the open shelf (or a digit while Number keys open apps is off) turns its header into a search field and shows every page's matches under their page titles, each app once and none missing from disk (within the filter's scope while a filter is on), with number badges on the first nine while Number keys open apps is on. That setting is off by default. When it's on, a digit's key-down darkens that tile of the page like a mouse-down and its key-up opens it, with no marks on the plain shelf, and with a search or a filter a digit opens the numbered result. The header's search button opens an empty field reading "Search" over the page as it is. ⌘F, or the filter button, opens the filter menu (All Apps, Running, Recently Used, Not Used in 30 Days, Category, This Page, All Pages). A filter titles the shelf "Running · 6" with a × that clears it. No matches show "No matches in Hotbar" with Spotlight's "On this Mac" apps and Add to <page>. Deleting the last letter ends the search (`search_closed` `clear`). Esc closes the missing-app popover first, then ends the search, then clears the filter, then closes the shelf. Nothing here takes focus from the front app. A filter with no results shows its own line, with All Pages while the scope is This Page; Recently Used and Not Used grey out when Spotlight is off.
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ Typing a letter on the open shelf (or a digit while Launch with 1–9 is off) tu
 
 ## How to get to it (user POV)
 
-- Open the shelf and type, press a digit (with Settings › Shortcuts › Launch with 1–9 on), press ⌘F, or click the magnifier in the header.
+- Open the shelf and type, press a digit (with Settings › Shortcuts › Number keys open apps on), press ⌘F, or click the magnifier in the header.
 
 ## Driving it with hotbar-drive
 

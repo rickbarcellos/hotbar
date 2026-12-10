@@ -86,8 +86,9 @@ private func cancelFeedback(_ r: Run, _ w: HotbarWindow?) throws {
     try r.expectWindowGone("Feedback", w) { r.feedbackWindow }
 }
 
-private let placements = ["Dock icon", "Screen centre", "Free"]
-private let alignments = ["Left", "Centre", "Right"]
+private let placements = ["Dock icon", "Screen center", "Free"]
+private let closesOn = ["Click away", "Pointer leaves", "Click Hotbar"]
+private let alignments = ["Left", "Center", "Right"]
 
 /// A segmented control by its segments: a group named for the setting with a button per segment, found by the
 /// segments and spanning their union.
@@ -99,7 +100,7 @@ private func segmented(_ w: HotbarWindow?, _ labels: [String]) -> CGRect? {
 }
 
 private func segmentedSummary(_ w: HotbarWindow?) -> String {
-    w.map { $0.controls.filter { segmentRoles.contains($0.role) && (placements + alignments).contains($0.label) }.map(\.summary).joined(separator: "; ") } ?? "no Settings window"
+    w.map { $0.controls.filter { segmentRoles.contains($0.role) && (closesOn + placements + alignments).contains($0.label) }.map(\.summary).joined(separator: "; ") } ?? "no Settings window"
 }
 
 /// The shelf's frame is centred on the visible frame of the screen it opened on.
@@ -137,7 +138,7 @@ private let settingsFromGear = Case("K1", "settings", "The shelf's gear opens Se
         if let placement {
             try r.click(CGPoint(x: placement.midX, y: placement.midY), on: .window)
         } else {
-            try r.click(nil, "Placement's middle segment, Screen centre", in: w, on: .window)
+            try r.click(nil, "Placement's middle segment, Screen center", in: w, on: .window)
         }
         let placed = try r.next("setting_changed", since: m2) { $0.reason?.hasPrefix("placement=") == true }
         r.check("app log: setting_changed placement=screen_centre", placed.map { $0.reason == "placement=screen_centre" }, placed?.summary ?? "no setting_changed placement within 1.5 s; \(saw(r, m2))")
@@ -146,7 +147,7 @@ private let settingsFromGear = Case("K1", "settings", "The shelf's gear opens Se
         r.check("outside: the library file's placement is screenCentre", r.dry ? nil : kind == "screenCentre", "placement \(librarySettings(r)["placement"].map { "\($0)" } ?? "none")")
         try pause(0.3)
         let after = r.dry ? nil : r.settingsWindow
-        r.check("AX: the Alignment row is gone with Screen centre", r.dry ? nil : after.map { w in
+        r.check("AX: the Alignment row is gone with Screen center", r.dry ? nil : after.map { w in
             segmented(w, placements) != nil && !alignments.contains { w.control($0, roles: segmentRoles) != nil } && !w.has("Alignment")
         }, segmentedSummary(after))
         r.observe("settings changed")
@@ -461,7 +462,7 @@ private func iconLuma(_ r: Run, at p: CGPoint?, _ label: String) -> Double? {
     return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
 }
 
-private let numberKeys = Case("L2", "number-keys", "With Launch with 1\u{2013}9 on, a digit darkens its tile on key-down and opens it on key-up, and with a search opens the numbered result", blocked: { r in
+private let numberKeys = Case("L2", "number-keys", "With Number keys open apps on, a digit darkens its tile on key-down and opens it on key-up, and with a search opens the numbered result", blocked: { r in
     if let why = standIn(r) { return why }
     guard let i = r.calculatorIndex else { return "Calculator is not on this run's page" }
     if i >= 9 { return "Calculator is in cell \(i + 1); digits reach the first nine" }
@@ -807,7 +808,7 @@ private let feedbackSend = Case("M4", "feedback", "Settings › Send… opens Fe
     }
 }
 
-// MARK: Pin open
+// MARK: Closes on
 
 private let floatingLevel = Int(CGWindowLevelForKey(.floatingWindow))
 
@@ -817,20 +818,31 @@ private func expectFloating(_ r: Run, _ e: StateEvent?, _ what: String) {
     r.check("outside: \(what): the shelf floats (window layer \(floatingLevel))", r.dry ? nil : w.map { $0.layer == floatingLevel }, w.map { "window \($0.id) layer \($0.layer) at \(rect($0.bounds))" } ?? "no shelf window at the logged frame; target windows \(World.windows(pid: r.targetPID).map(\.json))")
 }
 
-private let pinOpen = Case("N1", "pin", "Pin open keeps the shelf floating through an outside click and a launch; Esc while it has focus and the shortcut close it", blocked: standInOrNoCalculatorHere) { r in
+/// Picks a Closes on segment in General: setting_changed stay_open=<raw>, and the file holds stayOpen and the pinned
+/// that older builds read.
+private func pickClosesOn(_ r: Run, _ w: HotbarWindow?, _ label: String, raw: String, pinned: Bool) throws {
+    r.check("AX: General has Closes on: Click away, Pointer leaves, Click Hotbar", r.dry ? nil : segmented(w, closesOn) != nil && w?.has("Pin open") == false,
+            segmentedSummary(w))
+    let before = librarySettings(r)["stayOpen"] as? String
+    r.check("outside: the fixture's library holds no Closes on, so Click away", r.dry ? nil : before == nil || before == "standard", "settings \(librarySettings(r))")
+    let m = r.mark()
+    guard try r.click(w?.control(label, roles: segmentRoles), "Closes on \u{203A} \(label)", in: w, on: .window) else { return }
+    let changed = try r.next("setting_changed", since: m) { $0.reason?.hasPrefix("stay_open=") == true }
+    r.check("app log: setting_changed stay_open=\(raw)", changed.map { $0.reason == "stay_open=\(raw)" }, changed?.summary ?? "no setting_changed stay_open within 1.5 s; \(saw(r, m))")
+    _ = try r.next("saved", since: m)
+    let saved = librarySettings(r)
+    r.check("outside: the library file has stayOpen \(raw) and pinned \(pinned)", r.dry ? nil : saved["stayOpen"] as? String == raw && saved["pinned"] as? Bool == pinned,
+            "settings \(saved)")
+    r.observe("closes on \(label)")
+}
+
+private let pinOpen = Case("N1", "closes-on", "Closes on Click Hotbar keeps the shelf floating through an outside click and a launch; Esc while it has focus and the shortcut close it", blocked: standInOrNoCalculatorHere) { r in
     let icon = r.calculatorIndex ?? 0
     try r.restoringFixture {
         try r.relaunch("N1") { try Fixture.write(to: $0) }
         let e0 = try openShelf(r)
         let w = try openSettingsFromGear(r, e0)
-        let toggle = w?.control("Pin open", roles: [kAXCheckBoxRole])
-        r.check("AX: General has Pin open, off", r.dry ? nil : toggle.map { $0.value == "0" }, toggle?.summary ?? "no Pin open switch; \(segmentedSummary(w))")
-        let m = r.mark()
-        guard try r.click(toggle, "the Pin open switch", in: w, on: .window) else { return }
-        let changed = try r.next("setting_changed", since: m) { $0.reason?.hasPrefix("pinned=") == true }
-        r.check("app log: setting_changed pinned=true", changed.map { $0.reason == "pinned=true" }, changed?.summary ?? "no setting_changed pinned within 1.5 s; \(saw(r, m))")
-        _ = try r.next("saved", since: m)
-        r.check("outside: the library file has pinned on", r.dry ? nil : librarySettings(r)["pinned"] as? Bool == true, "settings \(librarySettings(r))")
+        try pickClosesOn(r, w, "Click Hotbar", raw: "untilClicked", pinned: true)
         try closeSettings(r, r.dry ? nil : r.settingsWindow ?? w)
         try r.clickTextEdit(avoiding: nil)
         try r.expectFront(textEditID, "TextEdit in front again")
@@ -844,7 +856,7 @@ private let pinOpen = Case("N1", "pin", "Pin open keeps the shelf floating throu
         let e = try openShelf(r)
         let m2 = r.mark()
         try r.clickTextEdit(avoiding: e?.cg)
-        r.check("app log: an outside click leaves the pinned shelf open", try r.none("hide", since: m2, for: 0.6), saw(r, m2))
+        r.check("app log: an outside click leaves the Click Hotbar shelf open", try r.none("hide", since: m2, for: 0.6), saw(r, m2))
         r.check("outside: the shelf is still on screen at its frame", r.dry ? nil : r.shelfWindow(e) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
         try r.expectFront(textEditID, "the click gives TextEdit the menu bar")
         r.observe("pinned, clicked outside")
@@ -853,9 +865,9 @@ private let pinOpen = Case("N1", "pin", "Pin open keeps the shelf floating throu
             let m3 = r.mark()
             try r.clickShelfIcon(icon, e)
             let launch = try r.next("launch", since: m3)
-            r.check("app log: launch Calculator from the pinned shelf", r.dry ? nil : launch?.app == calculatorID, launch?.summary ?? "no launch within 1.5 s; \(saw(r, m3))")
+            r.check("app log: launch Calculator from the Click Hotbar shelf", r.dry ? nil : launch?.app == calculatorID, launch?.summary ?? "no launch within 1.5 s; \(saw(r, m3))")
             try r.expectFront(calculatorID, "Calculator comes to the front", timeout: 5)
-            r.check("app log: the launch leaves the pinned shelf open", try r.none("hide", since: m3, for: 0.3), saw(r, m3))
+            r.check("app log: the launch leaves the Click Hotbar shelf open", try r.none("hide", since: m3, for: 0.3), saw(r, m3))
             expectFloating(r, e, "after the launch")
             let calc = World.windows().filter { w in NSRunningApplication.runningApplications(withBundleIdentifier: calculatorID).contains { $0.processIdentifier == w.pid } }
             r.check("outside: the shelf sits above Calculator's windows", r.dry ? nil : r.shelfWindow(e).map { s in calc.allSatisfy { $0.layer < s.layer } },
@@ -921,4 +933,211 @@ private let feedbackEmail = Case("M5", "feedback", "With Bug picked, a malformed
     }
 }
 
-let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen]
+/// Below the menu bar near the left edge: off any shelf, which opens above the Dock or centred lower down.
+private let awayPoint = CGPoint(x: 200, y: 60)
+
+private let pointerLeaves = Case("N2", "closes-on", "Closes on Pointer leaves waits until the pointer has been on the shelf, stays through a launch, and closes as the real Dock starts to hide when the pointer leaves", env: Env(autohide: true), blocked: standInOrNoCalculatorHere) { r in
+    let icon = r.calculatorIndex ?? 0
+    try r.restoringFixture {
+        try r.relaunch("N2") { try Fixture.write(to: $0) }
+        let e0 = try openShelf(r)
+        let w = try openSettingsFromGear(r, e0)
+        try pickClosesOn(r, w, "Pointer leaves", raw: "whilePointerInside", pinned: false)
+        try closeSettings(r, r.dry ? nil : r.settingsWindow ?? w)
+        try r.clickTextEdit(avoiding: nil)
+        try r.expectFront(textEditID, "TextEdit in front again")
+        let dock = try r.measureDockHides("N2's Dock")
+        let wait = dock?.axStart ?? 0.05
+        r.check("outside: the auto-hiding Dock was timed on this runner", r.dry ? nil : dock?.axStart != nil, dock.map { "\($0.json)" } ?? "no measurement")
+
+        try r.input.move(to: awayPoint)
+        let e = try openShelf(r)
+        let m1 = r.mark()
+        r.check("app log: opened with the shortcut, the shelf stays while the pointer hasn't reached it", try r.none("hide", since: m1, for: wait + 0.8), saw(r, m1))
+        _ = try r.hoverShelfIcon(icon, e)
+        try pause(0.3)
+        r.observe("pointer on the shelf")
+        try r.launching([calculatorID]) {
+            let m2 = r.mark()
+            try r.clickShelfIcon(icon, e)
+            let launch = try r.next("launch", since: m2)
+            r.check("app log: launch Calculator from the shelf", r.dry ? nil : launch?.app == calculatorID, launch?.summary ?? "no launch within 1.5 s; \(saw(r, m2))")
+            try r.expectFront(calculatorID, "Calculator comes to the front", timeout: 5)
+            r.check("app log: the launch leaves the shelf open while the pointer is on it", try r.none("hide", since: m2, for: 0.5), saw(r, m2))
+            r.check("outside: the shelf is still on screen at its frame", r.dry ? nil : r.shelfWindow(e) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+            r.observe("pointer mode, launched")
+            let m3 = r.mark()
+            if let e {
+                try r.input.move(to: CGPoint(x: e.cg.midX, y: e.cg.minY + 8), duration: 0.1)
+                try pause(0.2)
+            }
+            let left = nowNs()
+            if let e { try r.input.move(to: CGPoint(x: e.cg.midX, y: e.cg.minY - 8), duration: 0) }
+            try r.input.move(to: awayPoint, duration: 0.1)
+            let hide = try r.next("hide", since: m3, timeout: 1.5)
+            r.check("app log: hide, reason pointer_left", hide.map { $0.reason == "pointer_left" }, hide?.summary ?? "no hide within 1.5 s; \(saw(r, m3))")
+            let after = hide.map { (Double($0.tNs) - Double(left)) / 1e9 }
+            r.check("app log: it closes within 0.1 s of when the Dock starts to hide (\(String(format: "%.3f", wait)) s after the pointer leaves it)",
+                    r.dry ? nil : after.map { abs($0 - wait) <= 0.1 },
+                    "shelf closed \(after.map { String(format: "%.3f s", $0) } ?? "never") after the pointer left it; the Dock starts to hide \(String(format: "%.3f", wait)) s after")
+            try r.expectWindowGone("shelf", r.shelfAX(e)) { r.shelfAX(e) }
+        }
+    }
+}
+
+/// Right-clicks the shelf at p and reads the menu that opens: menu_opened with reason kind.
+private func contextMenu(_ r: Run, at p: CGPoint, _ kind: String, _ what: String) throws -> [PageMenuItem] {
+    let m = r.mark()
+    try r.require(.shelf, at: p, "right-clicking \(what)")
+    try r.input.otherClick(at: p, button: .right)
+    let opened = try r.next("menu_opened", since: m) { $0.reason == kind }
+    r.check("app log: menu_opened \(kind) for \(what)", opened != nil, opened?.summary ?? "no menu_opened \(kind) within 1.5 s; \(saw(r, m))")
+    let items = r.dry ? [] : (try waitUntil(1.5) { !r.pageMenuItems().isEmpty } ? r.pageMenuItems() : [])
+    return items.filter { !$0.title.isEmpty }
+}
+
+private func closeMenu(_ r: Run, _ kind: String) throws {
+    let m = r.mark()
+    try r.escMenu()
+    let closed = try r.next("menu_closed", since: m) { $0.reason == kind }
+    r.check("app log: Esc closes the \(kind) menu", closed != nil, closed?.summary ?? saw(r, m))
+}
+
+private func menuSummary(_ items: [PageMenuItem]) -> String {
+    items.map { "\($0.title)\($0.enabled ? "" : " (off)")" }.joined(separator: " | ")
+}
+
+private let rightClick = Case("J8", "filling", "Right-click menus: empty space offers Add App\u{2026} (off on a full page), an app Open, Show in Finder and Remove, a missing app its popover's choices; Add App\u{2026} adds the chosen app at the end", blocked: { r in
+    standIn(r) ?? (Fixture.app("/System/Applications/Chess.app") == nil ? "Chess is missing on this Mac" : nil)
+}) { r in
+    let chess = "/System/Applications/Chess.app"
+    let present = Fixture.apps().filter { $0.path != chess }.prefix(3)
+    let gone = Fixture.App(bundleID: "app.hotbar.fixture.gone", path: "/Applications/Gone.app")
+    let page = Fixture.Page(id: "menus", title: "Menus", items: Array(present) + [gone])
+    var pool: [Fixture.App] = []
+    for app in Fixture.pages().flatMap(\.items) where app.path != chess && !pool.contains(app) { pool.append(app) }
+    let full = Fixture.Page(id: "full", title: "Full", items: Array(pool.prefix(24)))
+    try r.restoringFixture {
+        try r.relaunch("J8") { try Fixture.write([page, full], to: $0) }
+        try r.clickTextEdit(avoiding: nil)
+        let e = try openShelf(r)
+        guard let e else { return }
+        let name = { (app: Fixture.App) in URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent }
+
+        var items = try contextMenu(r, at: r.shelfIconPoint(0, e), "app", name(page.items[0]))
+        r.check("AX: the app menu is Open, Show in Finder, Remove from \u{201C}Menus\u{201D}", r.dry ? nil : items.map(\.title) == ["Open", "Show in Finder", "Remove from \u{201C}Menus\u{201D}"] && items.allSatisfy(\.enabled),
+                menuSummary(items))
+        r.observe("app menu")
+        try closeMenu(r, "app")
+
+        items = try contextMenu(r, at: r.shelfIconPoint(3, e), "missing", "Gone")
+        r.check("AX: the missing-app menu is Gone is missing (off), Locate\u{2026}, Remove from \u{201C}Menus\u{201D}",
+                r.dry ? nil : items.map(\.title) == ["Gone is missing", "Locate\u{2026}", "Remove from \u{201C}Menus\u{201D}"] && items.map(\.enabled) == [false, true, true], menuSummary(items))
+        r.observe("missing-app menu")
+        try closeMenu(r, "missing")
+
+        items = try contextMenu(r, at: r.shelfIconPoint(8, e), "empty", "empty space")
+        r.check("AX: empty space offers Add App\u{2026}, on", r.dry ? nil : items.map(\.title) == ["Add App\u{2026}"] && items.first?.enabled == true, menuSummary(items))
+        r.observe("empty-space menu")
+        let m = r.mark()
+        guard let add = items.first?.frame ?? (r.dry ? .zero : nil) else { return r.check("AX: Add App\u{2026} has a frame", false, menuSummary(items)) }
+        try r.click(CGPoint(x: add.midX, y: add.midY), on: .menu)
+        let panel = r.dry ? nil : try waitUntil(3) { r.targetWindowTitles.contains("Add App") && World.frontmost()?.pid == r.targetPID }
+        r.check("outside: Hotbar comes to the front with the open panel \"Add App\"", panel, "frontmost \(World.frontmost()?.bundle ?? "?"), Hotbar's windows \(r.targetWindowTitles)")
+        r.check("app log: the shelf stays open while the panel is up", try r.none("hide", since: m, for: 0.4), saw(r, m))
+        r.observe("add app panel")
+        try r.panelKey("cmd+shift+g")
+        try pause(0.8)
+        try r.type(chess)
+        try pause(0.5)
+        try r.panelKey("return")
+        try pause(1.0)
+        try r.panelKey("return")
+        let added = try r.next("add", since: m, timeout: 3)
+        r.check("app log: add Chess to Menus", r.dry ? nil : added.map { $0.app == "com.apple.Chess" && $0.page == page.id }, added?.summary ?? "no add within 3 s; \(saw(r, m))")
+        _ = try r.next("saved", since: m)
+        let first = (libraryJSON(r)["pages"] as? [[String: Any]])?.first
+        let saved = (first?["items"] as? [[String: Any]])?.compactMap { $0["path"] as? String }
+        r.check("outside: Chess sits at the end of Menus", r.dry ? nil : saved?.last == chess && saved?.count == page.items.count + 1, "items \(saved ?? [])")
+        r.observe("after Add App")
+
+        let m2 = r.mark()
+        try r.pageShortcut(2)
+        let turned = try r.next("page", since: m2)
+        r.check("app log: \u{2325}\u{2318}2 turns to Full", r.dry ? nil : turned?.page == full.id, turned?.summary ?? saw(r, m2))
+        try pause(0.4)
+        if full.items.count < 24 { r.note("This Mac has only \(full.items.count) fixture apps, so Full isn't full.") }
+        let margin = CGPoint(x: e.cg.minX + 16, y: e.cg.maxY - 16)
+        items = try contextMenu(r, at: margin, "empty", "the full page's margin")
+        r.check("AX: on a full page Add App\u{2026} is off", r.dry ? nil : items.map(\.title) == ["Add App\u{2026}"] && items.first?.enabled == false, menuSummary(items))
+        r.observe("full page menu")
+        try closeMenu(r, "empty")
+        try r.close()
+    }
+}
+
+private func seconds(_ x: Double?) -> String { x.map { String(format: "%.3f", $0) } ?? "none" }
+
+private let dockTiming = Case("N3", "closes-on", "Measures the real Dock's auto-hide after the pointer leaves it: when it starts to slide and when it's gone, at the default timing, a custom autohide-time-modifier and a custom autohide-delay", env: Env(autohide: true)) { r in
+    let original = DockTiming.read()
+    r.record("dock-timing-original", ["timing": original.label])
+    defer { try? r.setDockTiming(original) }
+    for t in [DockTiming.unset, DockTiming(delay: nil, modifier: 2.0), DockTiming(delay: nil, modifier: 0.25), DockTiming(delay: 1.0, modifier: nil)] {
+        try r.setDockTiming(t)
+        let h = try r.measureDockHides(t.label)
+        r.check("outside: the Dock slid away with \(t.label)", r.dry ? nil : h?.start != nil, h.map { "\($0.json)" } ?? "no measurement")
+        if let h {
+            r.note("Dock with \(t.label): starts to hide \(seconds(h.axStart)) s (AX) / \(seconds(h.cgStart)) s (CGWindowList) after the pointer left; gone at \(seconds(h.axEnd)) / \(seconds(h.cgEnd)) s; one sample every \(String(format: "%.1f", h.period * 1000)) ms")
+        }
+    }
+}
+
+/// The CGWindowList window of Hotbar with id, on the current Space (onScreenOnly lists only this Space's windows and
+/// the all-Spaces ones).
+private func onThisSpace(_ r: Run, _ id: Int?) -> Bool? {
+    guard !r.dry, let id else { return nil }
+    return World.windows(pid: r.targetPID).contains { $0.id == id }
+}
+
+private let spaceNeutral = Case("E3", "spaces", "Nothing in Hotbar switches Spaces: with Settings left open on one desktop, a Dock click and the gear on another stay put, and Settings comes over", blocked: standIn) { r in
+    let e0 = try openShelf(r)
+    let w = try openSettingsFromGear(r, e0)
+    let settings = r.dry ? nil : r.cgWindow(w)?.id
+    r.check("outside: Settings is on screen on the first desktop", onThisSpace(r, settings), "Settings window \(settings.map(String.init) ?? "none")")
+    try r.clickTextEdit(avoiding: w?.frame)
+    try r.expectFront("com.apple.TextEdit", "TextEdit in front, Settings left open behind it")
+    let sw = try r.switchDesktop()
+    do {
+        try r.click(try r.freeDesktopPoint(), on: .desktop)
+        try pause(0.8)
+        r.check("outside: the switch to the other desktop holds with Settings open on the first", r.dry ? nil : Spaces.current()[sw.uuid] == sw.to,
+                "current \(Spaces.current()), switched from \(sw.from) to \(sw.to)")
+        var spaces = Spaces.current()
+        let m = r.mark()
+        _ = try r.clickDock()
+        let e = try r.expectShow("dock", since: m)
+        try noSpaceSwitch(r, since: m, spaces: spaces, wait: 1.0)
+        r.check("outside: after the Dock click Settings is on this desktop", onThisSpace(r, settings), "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+        r.observe("dock click on the other desktop")
+        try r.close()
+        try pause(0.4)
+        spaces = Spaces.current()
+        let e2 = try openShelf(r)
+        let m2 = r.mark()
+        let shelf = r.dry ? nil : r.shelfAX(e2)
+        guard try r.click(shelf?.control("Settings", roles: [kAXButtonRole]), "the shelf's Settings button", in: shelf, on: .shelf) else { return }
+        _ = try r.next("settings_opened", since: m2)
+        try noSpaceSwitch(r, since: m2, spaces: spaces, wait: 1.0)
+        r.check("outside: the gear shows Settings on this desktop", onThisSpace(r, settings), "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+        r.observe("gear on the other desktop")
+        _ = e
+        try closeSettings(r, r.dry ? nil : r.settingsWindow)
+    } catch {
+        if let open = r.dry ? nil : r.settingsWindow { try? r.closeWindow(open, "Settings") }
+        if r.dry || Spaces.current()[sw.uuid] != sw.from { try? r.switchBack(sw) }
+        throw error
+    }
+    if r.dry || Spaces.current()[sw.uuid] != sw.from { try r.switchBack(sw) }
+}
+
+let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick, dockTiming, spaceNeutral]

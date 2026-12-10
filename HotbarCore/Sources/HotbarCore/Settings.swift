@@ -10,28 +10,32 @@ public struct Settings: Hashable, Sendable {
     public var placement: Placement
     /// Off unregisters the toggle and every page shortcut (Paper 9c, Global shortcuts).
     public var globalShortcuts: Bool
-    /// 1 to 9 open the matching app on the page or in the results (Paper 9c, Launch with 1–9). Off until asked: with no
+    /// 1 to 9 open the matching app on the page or in the results (Paper 9c; Settings and onboarding call it Number keys open apps). Off until asked: with no
     /// marks on the shelf, 7 to 9 are hard to place on a six-wide grid.
     public var numberKeys: Bool
-    /// The shelf stays open through outside clicks and launches and floats above other windows (Paper 20k–m).
-    public var pinned: Bool
+    public var stayOpen: StayOpen
+    /// Pin open, as Settings and onboarding still show it until the stay-open board: on is `.untilClicked`.
+    public var pinned: Bool {
+        get { stayOpen == .untilClicked }
+        set { stayOpen = StayOpen(pinned: newValue) }
+    }
     /// The Dock icon's colourway while Hotbar runs. Original is the bundle's own icon.
     public var icon: Colorway
 
     public init(opacity: Double = 0.6, placement: Placement = .dock(.centre), globalShortcuts: Bool = true,
-                numberKeys: Bool = false, pinned: Bool = false, icon: Colorway = .original) {
+                numberKeys: Bool = false, stayOpen: StayOpen = .standard, icon: Colorway = .original) {
         self.opacity = opacity
         self.placement = placement
         self.globalShortcuts = globalShortcuts
         self.numberKeys = numberKeys
-        self.pinned = pinned
+        self.stayOpen = stayOpen
         self.icon = icon
     }
 }
 
 extension Settings: Codable {
     private enum CodingKeys: String, CodingKey {
-        case opacity, placement, globalShortcuts, numberKeys, pinned, icon
+        case opacity, placement, globalShortcuts, numberKeys, stayOpen, pinned, icon
     }
 
     public init(from decoder: any Decoder) throws {
@@ -42,8 +46,24 @@ extension Settings: Codable {
         placement = (try? c.decodeIfPresent(Placement.self, forKey: .placement)) ?? defaults.placement
         globalShortcuts = try c.decodeIfPresent(Bool.self, forKey: .globalShortcuts) ?? defaults.globalShortcuts
         numberKeys = try c.decodeIfPresent(Bool.self, forKey: .numberKeys) ?? defaults.numberKeys
-        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? defaults.pinned
+        if let stayOpen = try? c.decodeIfPresent(StayOpen.self, forKey: .stayOpen) {
+            self.stayOpen = stayOpen
+        } else {
+            stayOpen = StayOpen(pinned: (try? c.decodeIfPresent(Bool.self, forKey: .pinned)) ?? false)
+        }
         icon = (try? c.decodeIfPresent(Colorway.self, forKey: .icon)) ?? defaults.icon
+    }
+
+    /// Writes `pinned` beside `stayOpen` so a build from before the choice still reads Pin open.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(opacity, forKey: .opacity)
+        try c.encode(placement, forKey: .placement)
+        try c.encode(globalShortcuts, forKey: .globalShortcuts)
+        try c.encode(numberKeys, forKey: .numberKeys)
+        try c.encode(stayOpen, forKey: .stayOpen)
+        try c.encode(pinned, forKey: .pinned)
+        try c.encode(icon, forKey: .icon)
     }
 }
 
@@ -101,7 +121,7 @@ extension Placement: Codable {
 }
 
 extension Shortcut {
-    /// ⌃⌥⌘H: the toggle every library had before the shortcut recorder, kept for files from then and for a first launch
-    /// until onboarding asks.
+    /// ⌃⌥⌘H: the toggle every library had before the shortcut recorder, kept for files from then and for a library
+    /// started over after an unreadable one.
     public static let legacyToggle = Shortcut(keyCode: 0x04, modifiers: [.control, .option, .command])
 }

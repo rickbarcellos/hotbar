@@ -8,18 +8,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var flipBench: FlipBench?
     private var settings: SettingsWindow?
     private var feedback: FeedbackWindow?
+    private var onboarding: OnboardingWindow?
     private var dockIcon = Colorway.original
+    private var writable = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainMenu.install(target: self)
         let loaded = LibraryFile.load()
+        writable = loaded.writer != nil
         let shelf = ShelfController(loaded: loaded)
         self.shelf = shelf
         let hotKeys = HotKeyCenter(stateLog: shelf.stateLog)
-        hotKeys.onPress = { [weak shelf] target in
+        hotKeys.onPress = { [weak self, weak shelf] target in
             guard let shelf else { return }
             switch target {
             case .toggle:
+                if self?.onboarding?.model.consumeToggle() == true { return }
                 shelf.trigger(.hotkey)
             case let .page(id):
                 guard let page = shelf.library.pages.firstIndex(where: { $0.id == id }) else { return }
@@ -36,14 +40,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         bench = OpenBench(shelf: shelf)
         flipBench = FlipBench(shelf: shelf)
+        if let step = Onboarding.launchStep(record: OnboardingModel.record, freshLibrary: loaded.fresh, writable: loaded.writer != nil) {
+            DispatchQueue.main.async { [weak self] in self?.openOnboarding(at: step) }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         shelf?.flush()
     }
 
+    /// Until setup is done, a Dock click brings the onboarding window back, at the step that was left, instead of
+    /// opening the shelf.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        shelf?.reopen()
+        if let onboarding {
+            onboarding.raise()
+            shelf?.stateLog?.record(.onboardingOpened, reason: onboarding.model.step.rawValue)
+        } else if writable, case let .at(step) = OnboardingModel.record {
+            openOnboarding(at: step)
+        } else {
+            shelf?.reopen()
+        }
         return false
     }
 
@@ -62,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func libraryChanged(_ library: Library) {
         hotKeys?.reconcile(library)
         settings?.model.libraryChanged(library)
+        onboarding?.model.libraryChanged(library)
         updateDockIcon(library.settings.icon)
     }
 
@@ -85,6 +102,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.settings = settings
         settings.show()
         shelf.stateLog?.record(.settingsOpened, reason: reason)
+    }
+
+    /// First run only, on the run loop turn after launch, so the shelf is built and warming before it.
+    private func openOnboarding(at step: OnboardingStep) {
+        guard let shelf, let hotKeys else { return }
+        let model = OnboardingModel(step: step, shelf: shelf, hotKeys: hotKeys)
+        model.previewIcon = { [weak self, weak shelf] colorway in
+            guard let self, let shelf else { return }
+            dockIcon = colorway ?? shelf.library.settings.icon
+            IconColorway.applyToDock(dockIcon)
+        }
+        let window = OnboardingWindow(model: model)
+        window.onClose = { [weak self] in self?.onboarding = nil }
+        onboarding = window
+        shelf.stateLog?.record(.onboardingOpened, reason: step.rawValue)
+        window.show()
     }
 
     /// Built on first use, never at launch.

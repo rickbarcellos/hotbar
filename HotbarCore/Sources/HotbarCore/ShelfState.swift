@@ -15,6 +15,7 @@ public enum HideReason: String, Hashable, Sendable {
     case outsideClick = "outside_click"
     case sameTrigger = "same_trigger"
     case launch
+    case pointerLeft = "pointer_left"
 }
 
 public struct Shown: Hashable, Sendable {
@@ -35,6 +36,8 @@ public enum Dismissal: Hashable, Sendable {
     case launch
     /// `at` is the click's mouse-down time until its mouse-up arrives, then the mouse-up time.
     case outsideClick(inDockBand: Bool, at: TimeInterval)
+    /// Closes on Pointer leaves: the pointer left and stayed out for the Dock's auto-hide wait.
+    case pointerLeft
 
     public var reason: HideReason {
         switch self {
@@ -42,6 +45,7 @@ public enum Dismissal: Hashable, Sendable {
         case .sameTrigger: .sameTrigger
         case .launch: .launch
         case .outsideClick: .outsideClick
+        case .pointerLeft: .pointerLeft
         }
     }
 }

@@ -135,13 +135,11 @@ struct GeneralTab: View {
     var body: some View {
         VStack(spacing: 20) {
             SettingsGroup {
-                SettingsRow(title: "Open at login") { login }
+                SettingsRow(title: "Open at login") { LoginSwitch(status: model.login, set: model.setLogin) }
             }
             SettingsGroup {
-                SettingsRow(title: "Pin open") {
-                    Toggle("Pin open", isOn: model.toggle(\.pinned, log: "pinned"))
-                        .toggleStyle(.switch)
-                        .labelsHidden()
+                SettingsRow(title: "Closes on") {
+                    Segmented(title: "Closes on", options: StayOpen.allCases.map { ($0, $0.label) }, selection: stayOpen)
                 }
                 RowDivider()
                 SettingsRow(title: "Opacity") {
@@ -159,7 +157,7 @@ struct GeneralTab: View {
                 RowDivider()
                 SettingsRow(title: "Placement") {
                     Segmented(title: "Placement",
-                              options: [(.dock, "Dock icon"), (.screenCentre, "Screen centre"), (.free, "Free")],
+                              options: [(.dock, "Dock icon"), (.screenCentre, "Screen center"), (.free, "Free")],
                               selection: placement)
                 }
                 if case .dock = settings.placement {
@@ -206,34 +204,23 @@ struct GeneralTab: View {
         }
     }
 
-    /// The switch shows the system's status; registered but waiting for approval, it stays on beside "Needs approval"
-    /// and Allow…, which opens Login Items (Paper 20a).
-    private var login: some View {
-        HStack(spacing: 10) {
-            if model.login == .requiresApproval {
-                HStack(spacing: 5) {
-                    Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
-                    Text("Needs approval")
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(SettingsStyle.warning)
-                .lineLimit(1)
-                Button("Allow…") { model.allowLogin() }
-                    .accessibilityLabel("Allow open at login")
-            }
-            Toggle("Open at login", isOn: Binding(get: { model.login == .enabled || model.login == .requiresApproval },
-                                                  set: { model.setLogin($0) }))
-                .toggleStyle(.switch)
-                .labelsHidden()
-        }
-    }
-
     private func commitOpacity() {
         let value = (opacity * 100).rounded() / 100
         guard value != settings.opacity else { return }
         var next = settings
         next.opacity = value
         model.change(next, log: "opacity=\(value)")
+    }
+
+    private var stayOpen: Binding<StayOpen> {
+        Binding {
+            settings.stayOpen
+        } set: { stayOpen in
+            var next = settings
+            next.stayOpen = stayOpen
+            guard next != settings else { return }
+            model.change(next, log: "stay_open=\(stayOpen.rawValue)")
+        }
     }
 
     private var placement: Binding<PlacementKind> {
@@ -260,8 +247,8 @@ struct GeneralTab: View {
     /// Left, Centre, Right on a bottom Dock; Top, Centre, Bottom on a side Dock (DESIGN.md, Placement).
     private var alignments: [(value: DockAlignment, label: String)] {
         model.dockEdge == .bottom
-            ? [(.start, "Left"), (.centre, "Centre"), (.end, "Right")]
-            : [(.start, "Top"), (.centre, "Centre"), (.end, "Bottom")]
+            ? [(.start, "Left"), (.centre, "Center"), (.end, "Right")]
+            : [(.start, "Top"), (.centre, "Center"), (.end, "Bottom")]
     }
 
     private var alignment: Binding<DockAlignment> {
@@ -452,7 +439,7 @@ struct ColorwayButton: View {
             .background(RoundedRectangle(cornerRadius: 7).fill(open ? SettingsStyle.controlOpen : SettingsStyle.control))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(page.title) colourway")
+        .accessibilityLabel("\(page.title) colorway")
         .accessibilityValue(IconColorway.name(current))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(spacing: 10) {
@@ -511,8 +498,8 @@ struct ShortcutsTab: View {
                 }
             }
             SettingsGroup {
-                SettingsRow(title: "Launch with 1–9") {
-                    Toggle("Launch with 1–9", isOn: model.toggle(\.numberKeys, log: "number_keys"))
+                SettingsRow(title: "Number keys open apps") {
+                    Toggle("Number keys open apps", isOn: model.toggle(\.numberKeys, log: "number_keys"))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }

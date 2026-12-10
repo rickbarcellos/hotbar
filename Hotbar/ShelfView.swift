@@ -50,6 +50,8 @@ final class ShelfView: NSView, NSDraggingSource {
         case page(Int, PageChange)
         case menuOpened
         case menuClosed
+        /// A right-click on the plain page under the header: the icon under it, or nil for empty space (Paper 20p, 20q).
+        case contextMenu(Int?, NSEvent)
         case drag(DragEvent)
         /// A drop to apply; reason is the remove line's reason.
         case edit([Edit], reason: String?)
@@ -464,10 +466,18 @@ final class ShelfView: NSView, NSDraggingSource {
             move = (NSEvent.mouseLocation, window.frame.origin)
             return
         }
+        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
         let icon = icon(at: event)
         pressPoint = icon == nil ? nil : point
         update { $0.down(on: icon) }
         if let icon { onEvent?(.press(app(icon))) }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard display == nil, resultsView.isHidden, layout.viewport.contains(point) else { return }
+        update { $0.leave() }
+        onEvent?(.contextMenu(icon(at: event), event))
     }
 
     /// Within the threshold the press holds (and dragging off and back restores it); past it the icon lifts into a drag.

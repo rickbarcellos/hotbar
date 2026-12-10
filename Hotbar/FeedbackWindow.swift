@@ -103,7 +103,8 @@ final class FeedbackModel {
     }
 }
 
-/// The Feedback window (Paper 13, 13b, Note aJUX): built on first use, normal level, closable only.
+/// The Feedback window (Paper 13, 13b, Note aJUX): built on first use, normal level, closable only. Like Settings it
+/// moves to the active Space whenever Hotbar activates.
 final class FeedbackWindow: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
     private let model: FeedbackModel
@@ -116,6 +117,7 @@ final class FeedbackWindow: NSObject, NSWindowDelegate {
         super.init()
         window.title = "Feedback"
         window.appearance = NSAppearance(named: .darkAqua)
+        window.collectionBehavior = .moveToActiveSpace
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: FeedbackView(model: model))
         window.delegate = self

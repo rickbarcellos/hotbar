@@ -9,7 +9,7 @@ The shelf shows one page of the user's library at a time: its title, a hairline,
 
 ## How to get to it (user POV)
 
-- Open the shelf. The pages come from `~/Library/Application Support/Hotbar/library.json`. With no file and no readable `library.backup.json` beside it, it shows up to 24 of the Dock's apps on a page titled "Everyday" and writes nothing until the first edit. A missing file with a readable backup opens the backup. A file it can't read is set aside, and the backup, or else the Dock's apps, opens under a notice strip. A newer Hotbar's file opens read-only (J7).
+- Open the shelf. The pages come from `~/Library/Application Support/Hotbar/library.json`. With no file and no readable `library.backup.json` beside it, it starts from one empty "Untitled" page with ⌥⌘1 and no Show shelf shortcut, opens onboarding ([Onboarding](./onboarding.md)) and writes nothing until an answer does. A missing file with a readable backup opens the backup. A file it can't read is set aside, and the backup, or else up to 24 of the Dock's apps on a page titled "Everyday" with ⌃⌥⌘H, opens under a notice strip. A newer Hotbar's file opens read-only (J7).
 - Rest the pointer on an icon, then move to the next one.
 
 ## Driving it with hotbar-drive
@@ -18,7 +18,7 @@ Preconditions:
 
 - `launch` writes the fixture library to `<evidence dir>/library.json` and starts the app with `HOTBAR_LIBRARY` pointing at it. Page 1 (id `fixture`) is titled "Fixture" and holds up to 24 apps that ship with macOS, Safari first and Calculator in cell 7 (second row, second column). Page 2 (`fixture-2`, "Second") holds up to 12 other system apps with System Information first, and page 3 (`fixture-3`, "Third") up to 9 with Audio MIDI Setup first. Neither holds an app from page 1, TextEdit or Calculator. The baseline puts the app on page 1, so every case outside the Pages and Filling features sees page 1. `hd fixture PATH` writes the same file, and `--pages N` writes N pages for a bench.
 - H1 needs the real app and a fixture page of at least 10 apps: it rests on cells 8 and 9 (Preview and Stickies on a full page). Otherwise it reports blocked.
-- Icon points come from the logged frame. Cell i is at column i % 6 and row i / 6, in 96 pt cells that start 32 pt in from the shelf's left edge and 73 pt below its top, or 129 pt while the notice strip or the ask card adds 56 pt. The harness counts only the notice; runs start on an empty preferences domain, so the card shows only in M1 and M2. Previously: the notice strip adds 56 pt above the header (HotbarCore's `ShelfLayout`).
+- Icon points come from the logged frame. Cell i is at column i % 6 and row i / 6, in 96 pt cells that start 32 pt in from the shelf's left edge and 73 pt below its top, or 129 pt while the notice strip or the ask card adds 56 pt. The harness counts only the notice; runs start on an empty preferences domain, so the card shows only in M1 and M2.
 
 - **Name label.** Run `run H1`. It opens with the shortcut, puts the pointer on the title bar, then moves it in one step onto cell 8 (Preview). The log gains no `label` line for 300 ms, then a `label` line with `app` set to Preview's bundle ID 300–1000 ms after the move. One step onto cell 9 logs Stickies' label within 250 ms. Both timings are measured on the state log's clock from when the move was posted, so a slow harness step can't fail them (run 48382127966's H1 did before). Esc closes the shelf. The `H1_*_name-label` and `H1_*_next-name-label` screenshots show each label.
 
