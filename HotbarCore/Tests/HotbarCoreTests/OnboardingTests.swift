@@ -110,14 +110,24 @@ struct OnboardingStepTests {
         #expect(!Onboarding.canContinue(.look, library: library, draft: empty))
         #expect(Onboarding.canContinue(.look, library: library, draft: .init(opacity: 0.6)))
         #expect(!Onboarding.canContinue(.placement, library: library, draft: empty))
-        #expect(Onboarding.canContinue(.placement, library: library, draft: .init(placement: .free)))
+        #expect(!Onboarding.canContinue(.placement, library: library, draft: .init(placement: .free)))
+        #expect(!Onboarding.canContinue(.placement, library: library, draft: .init(pinned: false)))
+        #expect(Onboarding.canContinue(.placement, library: library, draft: .init(placement: .free, pinned: false)))
         #expect(Onboarding.canContinue(.login, library: library, draft: empty))
         #expect(Onboarding.canContinue(.done, library: library, draft: empty))
     }
 
-    @Test func continueOnShortcutFollowsTheToggle() throws {
-        let library = try applied(.shortcut(Onboarding.recommendedShortcut), to: Onboarding.startingLibrary())
-        #expect(Onboarding.canContinue(.shortcut, library: library, draft: .init()))
+    @Test func continueOnShortcutsWaitsForTheToggleAndOneToNine() throws {
+        let start = Onboarding.startingLibrary()
+        let library = try applied(.shortcut(Onboarding.recommendedShortcut), to: start)
+        #expect(!Onboarding.canContinue(.shortcut, library: library, draft: .init()))
+        #expect(Onboarding.canContinue(.shortcut, library: library, draft: .init(numberKeys: false)))
+        #expect(!Onboarding.canContinue(.shortcut, library: start, draft: .init(numberKeys: true)))
+    }
+
+    @Test func oneToNineAndPinAreRecommendedOff() {
+        #expect(!Onboarding.recommendedNumberKeys)
+        #expect(!Onboarding.recommendedPinned)
     }
 }
 
@@ -178,6 +188,24 @@ struct OnboardingAnswerTests {
         #expect(placed.toggleShortcut == nil)
     }
 
+    @Test func oneToNineAndPinWriteOnlyTheirSettings() throws {
+        let start = Onboarding.startingLibrary()
+        let keys = try applied(.numberKeys(true), to: start)
+        #expect(keys.settings == Settings(numberKeys: true))
+        let pinned = try applied(.pinned(true), to: keys)
+        #expect(pinned.settings == Settings(numberKeys: true, pinned: true))
+        #expect(pinned.pages == start.pages)
+    }
+
+    @Test func skippingShortcutsLeavesNoToggleAndOneToNineOff() throws {
+        var library = try applied(.shortcut(Onboarding.recommendedShortcut), to: Onboarding.startingLibrary())
+        library = try applied(.numberKeys(true), to: library)
+        let skipped = try applied(.skipShortcuts, to: library)
+        #expect(skipped.toggleShortcut == nil)
+        #expect(!skipped.settings.numberKeys)
+        #expect(skipped.pages == library.pages)
+    }
+
     @Test func opacityStaysInRange() throws {
         let start = Onboarding.startingLibrary()
         #expect(try applied(.opacity(0.1), to: start).settings.opacity == 0.4)
@@ -197,6 +225,13 @@ struct OnboardingAnswerTests {
 }
 
 struct OnboardingDraftTests {
+    @Test func theDraftSurvivesAQuit() {
+        let draft = Onboarding.Draft(title: "Work", apps: [safari], icon: .tide, opacity: 0.8, placement: .dock(.end), numberKeys: false, pinned: true)
+        #expect(Onboarding.Draft(stored: draft.stored) == draft)
+        #expect(Onboarding.Draft(stored: nil) == Onboarding.Draft())
+        #expect(Onboarding.Draft(stored: Data("not json".utf8)) == Onboarding.Draft())
+    }
+
     @Test func aDockAppTogglesOnAndOff() {
         var draft = Onboarding.Draft()
         draft.toggle(safari)

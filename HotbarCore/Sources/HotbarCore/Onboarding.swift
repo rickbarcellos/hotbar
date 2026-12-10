@@ -1,10 +1,11 @@
 import Foundation
 
-/// First run's steps in order (Paper Onboarding PaA, flow aBGB). Dock scroll (step 8) waits for M7.
+/// First run's steps in order (Paper Onboarding PaA, flow v2 aTLK). Dock scroll waits for M7. `shortcut` is the
+/// Shortcuts step: the toggle and Number keys open apps; `placement` also asks Pin open.
 public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
     case welcome, shortcut, firstPage, icon, look, placement, login, done
 
-    /// Only these two have Skip; every other step waits for the user's pick (flow aBGB).
+    /// Only these two have Skip; every other step waits for the user's pick (flow v2 aTLK).
     public var skippable: Bool { self == .shortcut || self == .firstPage }
 
     /// Back on every step after Welcome.
@@ -58,6 +59,9 @@ public enum Onboarding {
     public static let recommendedOpacity = 0.8
     public static let recommendedPlacement = Placement.dock(.centre)
     public static let recommendedLogin = true
+    /// Number keys open apps and Pin open are tagged Recommended inside Off (Paper 2d window A aS98, 6b aSE6).
+    public static let recommendedNumberKeys = false
+    public static let recommendedPinned = false
     /// The first page's title when it's skipped or before it's named: Settings' name for a new page.
     public static let untitled = "Untitled"
     /// How long Try it waits after the shortcut's modifiers go down before saying the press didn't come through.
@@ -86,29 +90,42 @@ public enum Onboarding {
     public static func canContinue(_ step: OnboardingStep, library: Library, draft: Draft) -> Bool {
         switch step {
         case .welcome, .login, .done: true
-        case .shortcut: library.toggleShortcut != nil
+        case .shortcut: library.toggleShortcut != nil && draft.numberKeys != nil
         case .firstPage: !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .icon: draft.icon != nil
         case .look: draft.opacity != nil
-        case .placement: draft.placement != nil
+        case .placement: draft.placement != nil && draft.pinned != nil
         }
     }
 
-    /// What a step holds before Continue: the page's name and apps, and each pick, nil until the user makes it.
-    public struct Draft: Hashable, Sendable {
+    /// What a step holds before Continue: the page's name and apps, and each pick, nil until the user makes it. Back
+    /// keeps every pick, and so does quitting partway: the draft is saved beside the record (Paper Resume aT7P).
+    public struct Draft: Hashable, Codable, Sendable {
         public var title: String
         public var apps: [AppRef]
         public var icon: Colorway?
         public var opacity: Double?
         public var placement: Placement?
+        public var numberKeys: Bool?
+        public var pinned: Bool?
 
-        public init(title: String = "", apps: [AppRef] = [], icon: Colorway? = nil, opacity: Double? = nil, placement: Placement? = nil) {
+        public init(title: String = "", apps: [AppRef] = [], icon: Colorway? = nil, opacity: Double? = nil, placement: Placement? = nil,
+                    numberKeys: Bool? = nil, pinned: Bool? = nil) {
             self.title = title
             self.apps = apps
             self.icon = icon
             self.opacity = opacity
             self.placement = placement
+            self.numberKeys = numberKeys
+            self.pinned = pinned
         }
+
+        /// The saved draft, or an empty one when there's none or it can't be read.
+        public init(stored: Data?) {
+            self = stored.flatMap { try? JSONDecoder().decode(Draft.self, from: $0) } ?? Draft()
+        }
+
+        public var stored: Data? { try? JSONEncoder().encode(self) }
 
         /// A revisited First page shows what the library holds; an untitled page shows an empty name.
         public static func firstPage(of library: Library) -> Draft {
@@ -135,13 +152,17 @@ public enum Onboarding {
 
     /// One answer to one step.
     public enum Answer: Hashable, Sendable {
-        /// A recorded or recommended shortcut; nil is Skip.
+        /// A recorded or recommended shortcut, or nil for none.
         case shortcut(Shortcut?)
+        /// Skip on Shortcuts: no toggle and number keys off.
+        case skipShortcuts
         case firstPage(title: String, apps: [AppRef])
         case skipFirstPage
         case icon(Colorway)
         case opacity(Double)
         case placement(Placement)
+        case numberKeys(Bool)
+        case pinned(Bool)
     }
 
     /// The edits an answer makes, which `Library.apply` takes as one all-or-nothing batch. The first page keeps its id
@@ -151,6 +172,10 @@ public enum Onboarding {
         switch answer {
         case let .shortcut(shortcut):
             return [.setToggleShortcut(shortcut)]
+        case .skipShortcuts:
+            var settings = library.settings
+            settings.numberKeys = false
+            return [.setToggleShortcut(nil), .setSettings(settings)]
         case let .firstPage(title, apps):
             let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
             return pageEdits(page, title: trimmed.isEmpty ? untitled : trimmed, apps: apps)
@@ -167,6 +192,14 @@ public enum Onboarding {
         case let .placement(placement):
             var settings = library.settings
             settings.placement = placement
+            return [.setSettings(settings)]
+        case let .numberKeys(on):
+            var settings = library.settings
+            settings.numberKeys = on
+            return [.setSettings(settings)]
+        case let .pinned(on):
+            var settings = library.settings
+            settings.pinned = on
             return [.setSettings(settings)]
         }
     }

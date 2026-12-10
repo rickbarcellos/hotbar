@@ -10,7 +10,7 @@ public struct Settings: Hashable, Sendable {
     public var placement: Placement
     /// Off unregisters the toggle and every page shortcut (Paper 9c, Global shortcuts).
     public var globalShortcuts: Bool
-    /// 1 to 9 open the matching app on the page or in the results (Paper 9c, Launch with 1–9). Off until asked: with no
+    /// 1 to 9 open the matching app on the page or in the results (Paper 9c; Settings and onboarding call it Number keys open apps). Off until asked: with no
     /// marks on the shelf, 7 to 9 are hard to place on a six-wide grid.
     public var numberKeys: Bool
     /// The shelf stays open through outside clicks and launches and floats above other windows (Paper 20k–m).
