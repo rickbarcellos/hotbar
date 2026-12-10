@@ -3,7 +3,6 @@ import HotbarCore
 import Observation
 import ServiceManagement
 import SwiftUI
-import os
 
 /// What the Settings window shows and changes. Every change is one `ShelfController.apply` and, when it applied, one
 /// `setting_changed` line; the library comes back through `libraryChanged`.
@@ -29,8 +28,6 @@ final class SettingsModel {
         }
     }
 
-    @ObservationIgnored private static let log = Logger(subsystem: "app.hotbar.Hotbar", category: "settings")
-
     var tab = Tab.general
     private(set) var library: Library
     /// Read from the system on every appearance and after every change, never assumed.
@@ -52,24 +49,12 @@ final class SettingsModel {
     }
 
     func refresh() {
-        login = SMAppService.mainApp.status
+        login = LoginItem.status
         dockEdge = DockPreferences.read().edge
     }
 
     func setLogin(_ on: Bool) {
-        let before = SMAppService.mainApp.status
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            Self.log.error("Login item \(on ? "register" : "unregister", privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-        }
-        refresh()
-        shelf.stateLog?.record(.loginItem, reason: login.logName)
-        if login != before { shelf.stateLog?.record(.settingChanged, reason: "login=\(login == .enabled ? "on" : "off")") }
-    }
-
-    func allowLogin() {
-        SMAppService.openSystemSettingsLoginItems()
+        login = LoginItem.set(on, stateLog: shelf.stateLog)
     }
 
     func change(_ settings: HotbarCore.Settings, log: String) {
