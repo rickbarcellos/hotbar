@@ -99,7 +99,7 @@ private func firstRun(_ r: Run, _ id: String) throws -> URL {
 private func getStarted(_ r: Run) throws {
     let m = r.mark()
     try press(r, "Get started")
-    try expectStep(r, "shortcut", title: "Shortcut", since: m)
+    try expectStep(r, "shortcut", title: "Shortcuts", since: m)
     let field = control(r, "Shortcut", roles: [kAXButtonRole])
     r.check("AX: the recorder is listening", r.dry ? nil : field?.value == "Recording", field?.summary ?? "no Shortcut field")
     expectPrimary(r, "Continue", enabled: false)
@@ -119,8 +119,17 @@ private func useRecommended(_ r: Run) throws {
             "toggleShortcut \(t.map { "\($0)" } ?? "none")")
     try pause(0.3)
     r.check("AX: Press it to try.", r.dry ? nil : r.onboardingWindow?.has("Press it to try.") == true, "texts \(r.onboardingWindow?.texts.prefix(30) ?? [])")
-    expectPrimary(r, "Continue", enabled: true)
+    expectPrimary(r, "Continue", enabled: false)
     r.observe("try it")
+}
+
+/// Number keys open apps starts with neither side picked; Off is tagged Recommended, and picking it lets Continue on.
+private func numberKeysOff(_ r: Run) throws {
+    r.check("AX: Number keys open apps has Off tagged Recommended", r.dry ? nil : control(r, "Number keys open apps, Off, recommended") != nil && control(r, "Number keys open apps, On") != nil,
+            "texts \(r.onboardingWindow?.texts.prefix(30) ?? [])")
+    try press(r, "Number keys open apps, Off, recommended")
+    try pause(0.3)
+    expectPrimary(r, "Continue", enabled: true)
 }
 
 private func tryShortcut(_ r: Run) throws {
@@ -156,7 +165,10 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         try getStarted(r)
         try useRecommended(r)
         try tryShortcut(r)
+        try numberKeysOff(r)
+        var m = r.mark()
         try proceed(r, to: "firstPage", title: "First page")
+        try expectAnswer(r, "number_keys=off", since: m)
         expectPrimary(r, "Continue", enabled: false)
         if let name = control(r, "Page name") { try r.click(name, "Page name", in: r.onboardingWindow, on: .window) }
         try r.type("Work")
@@ -172,7 +184,7 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         }
         expectPrimary(r, "Continue", enabled: true)
         r.observe("first page")
-        var m = r.mark()
+        m = r.mark()
         try proceed(r, to: "icon", title: "Icon")
         try expectAnswer(r, "first_page=\(picked)", since: m)
         try expectSaved(r, since: m)
@@ -212,9 +224,17 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         r.check("AX: five placement tiles, Centre tagged", r.dry ? nil : control(r, "Dock icon, Centre, recommended") != nil && control(r, "Screen centre") != nil && control(r, "Free") != nil,
                 "texts \(r.onboardingWindow?.texts.prefix(40) ?? [])")
         try press(r, "Dock icon, Centre, recommended")
+        try pause(0.3)
+        expectPrimary(r, "Continue", enabled: false)
+        r.check("AX: Pin open has Off tagged Recommended", r.dry ? nil : control(r, "Pin open, Off, recommended") != nil && control(r, "Pin open, On") != nil,
+                "texts \(r.onboardingWindow?.texts.prefix(40) ?? [])")
+        try press(r, "Pin open, Off, recommended")
+        try pause(0.3)
+        expectPrimary(r, "Continue", enabled: true)
         m = r.mark()
         try proceed(r, to: "login", title: "Open at login")
         try expectAnswer(r, "placement=dock:centre", since: m)
+        try expectAnswer(r, "pinned=off", since: m)
         let login = control(r, "Open at login", roles: [kAXCheckBoxRole, "AXSwitch"])
         r.check("AX: the Open at login switch shows the system's status, off", r.dry ? nil : login?.value == "0", login?.summary ?? "no switch")
         r.observe("login")
@@ -227,8 +247,9 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
                 "texts \(r.onboardingWindow?.texts.prefix(20) ?? [])")
         r.observe("done")
         let saved = libraryJSON(r)["settings"] as? [String: Any]
-        r.check("outside: settings hold Tide and Dock icon centre", r.dry ? nil : saved?["icon"] as? String == "tide"
-                && (saved?["placement"] as? [String: Any])?["alignment"] as? String == "centre", "settings \(saved.map { "\($0)" } ?? "none")")
+        r.check("outside: settings hold Tide, Dock icon centre, number keys and pin off", r.dry ? nil : saved?["icon"] as? String == "tide"
+                && (saved?["placement"] as? [String: Any])?["alignment"] as? String == "centre"
+                && (saved?["numberKeys"] as? Bool) == false && (saved?["pinned"] as? Bool) == false, "settings \(saved.map { "\($0)" } ?? "none")")
         m = r.mark()
         let w = r.dry ? nil : r.onboardingWindow
         try press(r, "Done")
@@ -253,9 +274,9 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
     }
 }
 
-// O2: Skip on Shortcut and First page leave no toggle and an empty Untitled page; the red button partway leaves the
-// rest unasked; a Dock click still opens the shelf and no shortcut does.
-private let skips = Case("O2", "onboarding", "Skipping leaves no shortcut and an empty page; closing partway keeps the Dock click", blocked: standIn) { r in
+// O2: Skip on Shortcuts and First page leave no toggle and an empty Untitled page; the red button partway leaves the
+// rest unasked; no shortcut opens anything, and a Dock click brings the window back at the step left, not the shelf.
+private let skips = Case("O2", "onboarding", "Skipping leaves no shortcut and an empty page; closing partway, a Dock click brings setup back", blocked: standIn) { r in
     try r.restoringFixture(freshDefaults: true) {
         _ = try firstRun(r, "O2")
         try getStarted(r)
@@ -288,23 +309,32 @@ private let skips = Case("O2", "onboarding", "Skipping leaves no shortcut and an
         r.check("app log: neither \u{2325}\u{21E7}Space nor \u{2303}\u{2325}\u{2318}H opens anything", try r.none("trigger", since: m, for: 0.6), saw(r, m))
         m = r.mark()
         _ = try r.clickDock()
-        try r.expectShow("dock", since: m)
-        try r.close()
+        let back = try r.next("onboarding_opened", since: m, timeout: 3)
+        r.check("app log: the Dock click reopens onboarding at icon", back.map { $0.reason == "icon" }, back?.summary ?? saw(r, m))
+        r.check("app log: the Dock click opens no shelf", try r.none("show", since: m, for: 0.6), saw(r, m))
+        let again = r.dry ? nil : try r.expectWindow("onboarding") { r.onboardingWindow }
+        r.check("AX: the window is back at Icon", r.dry ? nil : again?.has("Icon") == true, "texts \(again?.texts.prefix(20) ?? [])")
+        r.observe("back at icon")
+        try r.closeWindow(again, "onboarding")
+        try r.expectWindowGone("onboarding", again) { r.onboardingWindow }
     }
 }
 
-// O3: quitting partway resumes at that step on the next launch, with the answers so far kept and shown.
+// O3: quitting partway resumes at that step on the next launch, with the answers and the step's pick kept and shown.
 private let resume = Case("O3", "onboarding", "Quitting partway and relaunching resumes at the same step with the answers kept", blocked: standIn) { r in
     try r.restoringFixture(freshDefaults: true) {
         let file = try firstRun(r, "O3")
         try getStarted(r)
         try useRecommended(r)
+        try numberKeysOff(r)
         try proceed(r, to: "firstPage", title: "First page")
         if let name = control(r, "Page name") { try r.click(name, "Page name", in: r.onboardingWindow, on: .window) }
         try r.type("Mid")
         var m = r.mark()
         try proceed(r, to: "icon", title: "Icon")
         try expectSaved(r, since: m)
+        try press(r, "Tide")
+        try pause(0.3)
         m = r.mark()
         try r.relaunchKeeping(file)
         let opened = try r.next("onboarding_opened", since: m, timeout: 3)
@@ -312,6 +342,9 @@ private let resume = Case("O3", "onboarding", "Quitting partway and relaunching 
         try front(r)
         _ = try r.expectWindow("onboarding") { r.onboardingWindow }
         r.check("AX: the window shows Icon", r.dry ? nil : r.onboardingWindow?.has("Icon") == true, "texts \(r.onboardingWindow?.texts.prefix(20) ?? [])")
+        expectPrimary(r, "Continue", enabled: true)
+        r.check("outside: Tide is only picked, not written", r.dry ? nil : (libraryJSON(r)["settings"] as? [String: Any])?["icon"] as? String != "tide",
+                "settings \(libraryJSON(r)["settings"].map { "\($0)" } ?? "none")")
         let t = toggle(r)
         r.check("outside: the toggle and the page name survived", r.dry ? nil : (t?["keyCode"] as? Int) == 49 && firstPage(r)["title"] as? String == "Mid",
                 "toggle \(t.map { "\($0)" } ?? "none"), page \(firstPage(r))")

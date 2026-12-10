@@ -461,7 +461,7 @@ private func iconLuma(_ r: Run, at p: CGPoint?, _ label: String) -> Double? {
     return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
 }
 
-private let numberKeys = Case("L2", "number-keys", "With Launch with 1\u{2013}9 on, a digit darkens its tile on key-down and opens it on key-up, and with a search opens the numbered result", blocked: { r in
+private let numberKeys = Case("L2", "number-keys", "With Number keys open apps on, a digit darkens its tile on key-down and opens it on key-up, and with a search opens the numbered result", blocked: { r in
     if let why = standIn(r) { return why }
     guard let i = r.calculatorIndex else { return "Calculator is not on this run's page" }
     if i >= 9 { return "Calculator is in cell \(i + 1); digits reach the first nine" }

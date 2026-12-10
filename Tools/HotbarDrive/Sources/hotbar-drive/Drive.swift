@@ -399,6 +399,9 @@ final class Run {
             }
             return
         }
+        if target != .dockBand, let dock = World.dock(), dock.revealed, dock.list.contains(p) {
+            throw DriveError.refused("\(what) at \(point(p)) would land on the Dock, which sits above every window, not \(target.rawValue)")
+        }
         let w = World.topWindow(at: p)
         guard allows(target, w) else {
             throw DriveError.refused("\(what) at \(point(p)) would land on \(w?.owner ?? "the desktop") (layer \(w?.layer ?? 0)), not \(target.rawValue)")
