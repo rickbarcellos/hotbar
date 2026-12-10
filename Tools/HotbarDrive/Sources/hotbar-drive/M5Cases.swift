@@ -980,8 +980,13 @@ private let pointerLeaves = Case("N2", "closes-on", "Closes on Pointer leaves wa
             r.check("outside: the shelf is still on screen at its frame", r.dry ? nil : r.shelfWindow(e) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
             r.observe("pointer mode, launched")
             let m3 = r.mark()
-            try r.input.move(to: awayPoint, duration: 0.1)
+            if let e {
+                try r.input.move(to: CGPoint(x: e.cg.midX, y: e.cg.minY + 8), duration: 0.1)
+                try pause(0.2)
+            }
             let left = nowNs()
+            if let e { try r.input.move(to: CGPoint(x: e.cg.midX, y: e.cg.minY - 8), duration: 0) }
+            try r.input.move(to: awayPoint, duration: 0.1)
             let hide = try r.next("hide", since: m3, timeout: wait + 1.5)
             r.check("app log: hide, reason pointer_left", hide.map { $0.reason == "pointer_left" }, hide?.summary ?? "no hide within \(wait + 1.5) s; \(saw(r, m3))")
             let after = hide.map { (Double($0.tNs) - Double(left)) / 1e9 }
