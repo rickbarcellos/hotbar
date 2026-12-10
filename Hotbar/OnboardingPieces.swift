@@ -29,6 +29,7 @@ struct RecommendedTag: View {
             .padding(.horizontal, 6)
             .frame(height: 18)
             .background(RoundedRectangle(cornerRadius: 5).fill(OnboardingStyle.yellow.opacity(0.16)))
+            .fixedSize()
             .accessibilityLabel("Recommended")
     }
 }

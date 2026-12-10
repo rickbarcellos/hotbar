@@ -360,14 +360,23 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         if let content = window.contentView { window.setContentSize(content.fittingSize) }
         let visible = screen.visibleFrame
         let size = window.frame.size
-        let corner = NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - visible.height / 6)
+        let corner = onScreen(NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - visible.height / 6), in: visible)
         window.setFrameTopLeftPoint(corner)
         topLeft = corner
     }
 
+    /// The corner raised just enough that a taller step doesn't run under the Dock or off the screen.
+    private func onScreen(_ corner: NSPoint, in visible: NSRect? = nil) -> NSPoint {
+        guard let visible = visible ?? (window.screen ?? NSScreen.main)?.visibleFrame else { return corner }
+        let top = min(visible.maxY, max(corner.y, visible.minY + window.frame.height))
+        return NSPoint(x: corner.x, y: top)
+    }
+
     func windowDidResize(_ notification: Notification) {
-        guard let topLeft, window.frame.origin.x != topLeft.x || window.frame.maxY != topLeft.y else { return }
-        window.setFrameTopLeftPoint(topLeft)
+        guard let topLeft else { return }
+        let corner = onScreen(topLeft)
+        guard window.frame.origin.x != corner.x || window.frame.maxY != corner.y else { return }
+        window.setFrameTopLeftPoint(corner)
     }
 
     func windowDidMove(_ notification: Notification) {
