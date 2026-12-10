@@ -366,6 +366,9 @@ final class ShelfController {
         case .menuClosed:
             menuOpen = false
             stateLog?.record(.menuClosed)
+            #if DEBUG
+            dockProbe.onMenuClosed(isShown: state.isShown)
+            #endif
             recheckPointer()
         case let .contextMenu(index, event): contextMenu(index, event: event)
         case let .drag(drag): dragged(drag)
@@ -1057,7 +1060,7 @@ private final class DockProbe {
             savedLevel = panel.level
             panel.level = .screenSaver
             record(["phase": "show", "mode": base, "level": panel.level.rawValue])
-        case "hitoolbox_menu":
+        case "hitoolbox_menu", "hitoolbox_menu_repost":
             let pid = ProcessInfo.processInfo.processIdentifier
             DistributedNotificationCenter.default().postNotificationName(
                 Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"),
@@ -1074,13 +1077,20 @@ private final class DockProbe {
                 deliverImmediately: true
             )
             record(["phase": "show", "mode": base])
-        case "coredock_tilesize":
+        case "coredock_tilesize", "coredock_tilesize_rounded":
             if let get = sym(hi, "CoreDockGetTileSize", GetFloat.self),
                let set = sym(hi, "CoreDockSetTileSize", SetFloatCommit.self) {
-                let sz = get()
+                let raw = get()
+                let sz: Float
+                if base == "coredock_tilesize_rounded" {
+                    let px = (Double(raw) * 112.0 + 16.0).rounded()
+                    sz = Float((px - 16.0 + 0.25) / 112.0)
+                } else {
+                    sz = raw
+                }
                 savedTileSize = sz
                 let rc = set(sz, 0)
-                record(["phase": "show", "mode": base, "tile_size": Double(sz), "rc": rc])
+                record(["phase": "show", "mode": base, "raw_tile_size": Double(raw), "tile_size": Double(sz), "rc": rc])
             } else {
                 record(["phase": "show", "mode": base, "error": "missing_symbol"])
             }
@@ -1144,13 +1154,13 @@ private final class DockProbe {
             if let lvl = savedLevel { panel.level = lvl; savedLevel = nil }
             if let beh = savedBehavior { panel.collectionBehavior = beh; savedBehavior = nil }
             record(["phase": "hide", "mode": mode])
-        case "hitoolbox_menu", "hitoolbox_menu_nopid":
+        case "hitoolbox_menu", "hitoolbox_menu_nopid", "hitoolbox_menu_repost":
             DistributedNotificationCenter.default().postNotificationName(
                 Notification.Name("com.apple.HIToolbox.endMenuTrackingNotification"),
                 object: nil, userInfo: nil, deliverImmediately: true
             )
             record(["phase": "hide", "mode": mode])
-        case "coredock_tilesize":
+        case "coredock_tilesize", "coredock_tilesize_rounded":
             if let sz = savedTileSize, let set = sym(hi, "CoreDockSetTileSize", SetFloatCommit.self) {
                 let rc = set(sz, 1)
                 savedTileSize = nil
@@ -1180,6 +1190,18 @@ private final class DockProbe {
         default:
             record(["phase": "hide", "mode": mode])
         }
+    }
+
+    func onMenuClosed(isShown: Bool) {
+        guard isShown, activeMode == "hitoolbox_menu_repost" else { return }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"),
+            object: nil,
+            userInfo: ["ToolboxMessageEventData": NSNumber(value: pid)],
+            deliverImmediately: true
+        )
+        record(["phase": "menu_closed_repost", "mode": "hitoolbox_menu_repost", "pid": pid])
     }
 }
 #endif

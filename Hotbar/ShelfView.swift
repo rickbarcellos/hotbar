@@ -8,7 +8,11 @@ nonisolated final class NoActionLayer: CALayer {
     override func action(forKey event: String) -> (any CAAction)? { nil }
 
     override func add(_ anim: CAAnimation, forKey key: String?) {
+        #if DEBUG
+        assert(key.map { $0.hasPrefix("flip") || $0.hasPrefix("drag") || $0.hasPrefix("bounce") } == true, "unexpected animation key \(key ?? "nil")")
+        #else
         assert(key.map { $0.hasPrefix("flip") || $0.hasPrefix("drag") } == true, "unexpected animation key \(key ?? "nil")")
+        #endif
         super.add(anim, forKey: key)
     }
 }
