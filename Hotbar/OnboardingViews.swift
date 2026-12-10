@@ -552,7 +552,7 @@ struct IconStep: View {
     var body: some View {
         VStack(spacing: 0) {
             ColorwayIcon(colorway: model.iconColorway, size: 120).padding(.bottom, 24)
-            StepHeader(title: "Icon", detail: "Pick colours for the Dock icon.")
+            StepHeader(title: "Icon", detail: "Pick colors for the Dock icon.")
             VStack(spacing: 18) {
                 ForEach(rows, id: \.self) { row in
                     HStack(spacing: 6) {
@@ -681,8 +681,8 @@ struct PlacementStep: View {
 
     private var alignments: [(DockAlignment, String)] {
         model.dockEdge == .bottom
-            ? [(.start, "Left"), (.centre, "Centre"), (.end, "Right")]
-            : [(.start, "Top"), (.centre, "Centre"), (.end, "Bottom")]
+            ? [(.start, "Left"), (.centre, "Center"), (.end, "Right")]
+            : [(.start, "Top"), (.centre, "Center"), (.end, "Bottom")]
     }
 
     var body: some View {
@@ -701,7 +701,7 @@ struct PlacementStep: View {
                         ForEach(alignments, id: \.1) { alignment, label in tile(.dock(alignment), label) }
                     }
                     HStack(spacing: 8) {
-                        tile(.screenCentre, "Screen centre")
+                        tile(.screenCentre, "Screen center")
                         tile(.free, "Free")
                     }
                 }

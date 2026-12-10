@@ -157,7 +157,7 @@ struct GeneralTab: View {
                 RowDivider()
                 SettingsRow(title: "Placement") {
                     Segmented(title: "Placement",
-                              options: [(.dock, "Dock icon"), (.screenCentre, "Screen centre"), (.free, "Free")],
+                              options: [(.dock, "Dock icon"), (.screenCentre, "Screen center"), (.free, "Free")],
                               selection: placement)
                 }
                 if case .dock = settings.placement {
@@ -247,8 +247,8 @@ struct GeneralTab: View {
     /// Left, Centre, Right on a bottom Dock; Top, Centre, Bottom on a side Dock (DESIGN.md, Placement).
     private var alignments: [(value: DockAlignment, label: String)] {
         model.dockEdge == .bottom
-            ? [(.start, "Left"), (.centre, "Centre"), (.end, "Right")]
-            : [(.start, "Top"), (.centre, "Centre"), (.end, "Bottom")]
+            ? [(.start, "Left"), (.centre, "Center"), (.end, "Right")]
+            : [(.start, "Top"), (.centre, "Center"), (.end, "Bottom")]
     }
 
     private var alignment: Binding<DockAlignment> {
@@ -439,7 +439,7 @@ struct ColorwayButton: View {
             .background(RoundedRectangle(cornerRadius: 7).fill(open ? SettingsStyle.controlOpen : SettingsStyle.control))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(page.title) colourway")
+        .accessibilityLabel("\(page.title) colorway")
         .accessibilityValue(IconColorway.name(current))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(spacing: 10) {

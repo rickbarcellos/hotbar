@@ -86,9 +86,9 @@ private func cancelFeedback(_ r: Run, _ w: HotbarWindow?) throws {
     try r.expectWindowGone("Feedback", w) { r.feedbackWindow }
 }
 
-private let placements = ["Dock icon", "Screen centre", "Free"]
+private let placements = ["Dock icon", "Screen center", "Free"]
 private let closesOn = ["Click away", "Pointer leaves", "Click Hotbar"]
-private let alignments = ["Left", "Centre", "Right"]
+private let alignments = ["Left", "Center", "Right"]
 
 /// A segmented control by its segments: a group named for the setting with a button per segment, found by the
 /// segments and spanning their union.
@@ -138,7 +138,7 @@ private let settingsFromGear = Case("K1", "settings", "The shelf's gear opens Se
         if let placement {
             try r.click(CGPoint(x: placement.midX, y: placement.midY), on: .window)
         } else {
-            try r.click(nil, "Placement's middle segment, Screen centre", in: w, on: .window)
+            try r.click(nil, "Placement's middle segment, Screen center", in: w, on: .window)
         }
         let placed = try r.next("setting_changed", since: m2) { $0.reason?.hasPrefix("placement=") == true }
         r.check("app log: setting_changed placement=screen_centre", placed.map { $0.reason == "placement=screen_centre" }, placed?.summary ?? "no setting_changed placement within 1.5 s; \(saw(r, m2))")
@@ -147,7 +147,7 @@ private let settingsFromGear = Case("K1", "settings", "The shelf's gear opens Se
         r.check("outside: the library file's placement is screenCentre", r.dry ? nil : kind == "screenCentre", "placement \(librarySettings(r)["placement"].map { "\($0)" } ?? "none")")
         try pause(0.3)
         let after = r.dry ? nil : r.settingsWindow
-        r.check("AX: the Alignment row is gone with Screen centre", r.dry ? nil : after.map { w in
+        r.check("AX: the Alignment row is gone with Screen center", r.dry ? nil : after.map { w in
             segmented(w, placements) != nil && !alignments.contains { w.control($0, roles: segmentRoles) != nil } && !w.has("Alignment")
         }, segmentedSummary(after))
         r.observe("settings changed")
@@ -1088,4 +1088,65 @@ private let rightClick = Case("J8", "filling", "Right-click menus: empty space o
     }
 }
 
-let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick]
+private func seconds(_ x: Double?) -> String { x.map { String(format: "%.3f", $0) } ?? "none" }
+
+private let dockTiming = Case("N3", "closes-on", "Measures the real Dock's auto-hide after the pointer leaves it: when it starts to slide and when it's gone, at the default timing, a custom autohide-time-modifier and a custom autohide-delay", env: Env(autohide: true)) { r in
+    let original = DockTiming.read()
+    r.record("dock-timing-original", ["timing": original.label])
+    defer { try? r.setDockTiming(original) }
+    for t in [DockTiming.unset, DockTiming(delay: nil, modifier: 1.0), DockTiming(delay: 1.0, modifier: nil)] {
+        try r.setDockTiming(t)
+        let h = try r.measureDockHides(t.label)
+        r.check("outside: the Dock slid away with \(t.label)", r.dry ? nil : h?.start != nil, h.map { "\($0.json)" } ?? "no measurement")
+        if let h {
+            r.note("Dock with \(t.label): starts to hide \(seconds(h.axStart)) s (AX) / \(seconds(h.cgStart)) s (CGWindowList) after the pointer left; gone at \(seconds(h.axEnd)) / \(seconds(h.cgEnd)) s; one sample every \(String(format: "%.1f", h.period * 1000)) ms")
+        }
+    }
+}
+
+/// The CGWindowList window of Hotbar with id, on the current Space (onScreenOnly lists only this Space's windows and
+/// the all-Spaces ones).
+private func onThisSpace(_ r: Run, _ id: Int?) -> Bool? {
+    guard !r.dry, let id else { return nil }
+    return World.windows(pid: r.targetPID).contains { $0.id == id }
+}
+
+private let spaceNeutral = Case("E3", "spaces", "Nothing in Hotbar switches Spaces: with Settings left open on one desktop, a Dock click and the gear on another stay put, and Settings comes over", blocked: standIn) { r in
+    let e0 = try openShelf(r)
+    let w = try openSettingsFromGear(r, e0)
+    let settings = r.dry ? nil : r.cgWindow(w)?.id
+    r.check("outside: Settings is on screen on the first desktop", onThisSpace(r, settings), "Settings window \(settings.map(String.init) ?? "none")")
+    let sw = try r.switchDesktop()
+    do {
+        try r.click(try r.freeDesktopPoint(), on: .desktop)
+        try pause(0.5)
+        r.check("outside: Settings stays behind on the first desktop", onThisSpace(r, settings).map { !$0 }, "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+        var spaces = Spaces.current()
+        let m = r.mark()
+        _ = try r.clickDock()
+        let e = try r.expectShow("dock", since: m)
+        try noSpaceSwitch(r, since: m, spaces: spaces, wait: 1.0)
+        r.check("outside: after the Dock click Settings is on this desktop", onThisSpace(r, settings), "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+        r.observe("dock click on the other desktop")
+        try r.close()
+        try pause(0.4)
+        spaces = Spaces.current()
+        let e2 = try openShelf(r)
+        let m2 = r.mark()
+        let shelf = r.dry ? nil : r.shelfAX(e2)
+        guard try r.click(shelf?.control("Settings", roles: [kAXButtonRole]), "the shelf's Settings button", in: shelf, on: .shelf) else { return }
+        _ = try r.next("settings_opened", since: m2)
+        try noSpaceSwitch(r, since: m2, spaces: spaces, wait: 1.0)
+        r.check("outside: the gear shows Settings on this desktop", onThisSpace(r, settings), "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+        r.observe("gear on the other desktop")
+        _ = e
+        try closeSettings(r, r.dry ? nil : r.settingsWindow)
+    } catch {
+        if let open = r.dry ? nil : r.settingsWindow { try? r.closeWindow(open, "Settings") }
+        if r.dry || Spaces.current()[sw.uuid] != sw.from { try? r.switchBack(sw) }
+        throw error
+    }
+    if r.dry || Spaces.current()[sw.uuid] != sw.from { try r.switchBack(sw) }
+}
+
+let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick, dockTiming, spaceNeutral]

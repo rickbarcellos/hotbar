@@ -267,9 +267,9 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         let closed = try r.next("hide", since: m) { $0.reason == "onboarding" }
         r.check("app log: the shelf closes after Look", closed != nil, closed?.summary ?? saw(r, m))
         expectPrimary(r, "Continue", enabled: false)
-        r.check("AX: five placement tiles, Centre tagged", r.dry ? nil : control(r, "Dock icon, Centre, recommended") != nil && control(r, "Screen centre") != nil && control(r, "Free") != nil,
+        r.check("AX: five placement tiles, Center tagged", r.dry ? nil : control(r, "Dock icon, Center, recommended") != nil && control(r, "Screen center") != nil && control(r, "Free") != nil,
                 "texts \(r.onboardingWindow?.texts.prefix(40) ?? [])")
-        try press(r, "Dock icon, Centre, recommended")
+        try press(r, "Dock icon, Center, recommended")
         try pause(0.3)
         expectPrimary(r, "Continue", enabled: false)
         r.check("AX: Closes on has Click away tagged Recommended, then Pointer leaves and Click Hotbar, none chosen",

@@ -1,6 +1,6 @@
 # Reopen from elsewhere
 
-Opening Hotbar again from Finder, Spotlight, Apps or Terminal shows the shelf anchored like the shortcut does per Settings › Placement (with the default Dock icon and Centre: the last Dock-click point on the display under the pointer, else the midpoint of that screen's Dock edge), never at the pointer, unless the pointer is in the Dock's band. There Hotbar can't tell the reopen from a Dock click, so it places the shelf at the pointer as a Dock click does, logs `dock` and keeps that point as the display's Dock-click point. It opens on the page committed last since Hotbar launched.
+Opening Hotbar again from Finder, Spotlight, Apps or Terminal shows the shelf anchored like the shortcut does per Settings › Placement (with the default Dock icon and Center: the last Dock-click point on the display under the pointer, else the midpoint of that screen's Dock edge), never at the pointer, unless the pointer is in the Dock's band. There Hotbar can't tell the reopen from a Dock click, so it places the shelf at the pointer as a Dock click does, logs `dock` and keeps that point as the display's Dock-click point. It opens on the page committed last since Hotbar launched.
 
 ## Sub-features
 
