@@ -1116,11 +1116,14 @@ private let spaceNeutral = Case("E3", "spaces", "Nothing in Hotbar switches Spac
     let w = try openSettingsFromGear(r, e0)
     let settings = r.dry ? nil : r.cgWindow(w)?.id
     r.check("outside: Settings is on screen on the first desktop", onThisSpace(r, settings), "Settings window \(settings.map(String.init) ?? "none")")
+    try r.clickTextEdit(avoiding: w?.frame)
+    try r.expectFront("com.apple.TextEdit", "TextEdit in front, Settings left open behind it")
     let sw = try r.switchDesktop()
     do {
         try r.click(try r.freeDesktopPoint(), on: .desktop)
-        try pause(0.5)
-        r.check("outside: Settings stays behind on the first desktop", onThisSpace(r, settings).map { !$0 }, "target windows \(World.windows(pid: r.targetPID).map(\.json))")
+        try pause(0.8)
+        r.check("outside: the switch to the other desktop holds with Settings open on the first", r.dry ? nil : Spaces.current()[sw.uuid] == sw.to,
+                "current \(Spaces.current()), switched from \(sw.from) to \(sw.to)")
         var spaces = Spaces.current()
         let m = r.mark()
         _ = try r.clickDock()

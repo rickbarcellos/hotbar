@@ -58,7 +58,7 @@ extension Run {
     /// and samples the Dock's frame until it has settled for 0.5 s (at most 6 s).
     func measureDockHide(_ label: String) throws -> DockHide? {
         guard !dry else { record("would-measure-dock-hide", ["label": label]); return nil }
-        guard let d = World.dock(), let host = d.host, d.edge == .bottom, let pid = World.dockPID else {
+        guard let d = World.dock(), let host = d.host ?? builtin, d.edge == .bottom, let pid = World.dockPID else {
             throw DriveError.setup("the Dock hide measurement needs a bottom Dock on a display")
         }
         let b = host.bounds

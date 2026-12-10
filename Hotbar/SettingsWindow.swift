@@ -102,7 +102,7 @@ extension SMAppService.Status {
 
 /// The Settings window (Paper 9a–f): built on first use, dark, normal level, with General, Pages and Shortcuts as
 /// preference-style toolbar tabs. The window takes its content's size, so a tab switch or a hidden row resizes it
-/// without animation.
+/// without animation. It moves to the active Space whenever Hotbar activates, so using Hotbar never switches Spaces.
 final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let model: SettingsModel
     var onClose: (() -> Void)?
@@ -114,6 +114,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
                           styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: true)
         super.init()
         window.appearance = NSAppearance(named: .darkAqua)
+        window.collectionBehavior = .moveToActiveSpace
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: SettingsView(model: model))
         let toolbar = NSToolbar(identifier: "Settings")

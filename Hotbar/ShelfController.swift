@@ -595,6 +595,7 @@ final class ShelfController {
         open.directoryURL = URL(fileURLWithPath: "/Applications")
         open.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
         open.appearance = NSAppearance(named: .darkAqua)
+        open.collectionBehavior = .moveToActiveSpace
         openPanelUp = true
         NSApp.activate()
         open.begin { [weak self] response in

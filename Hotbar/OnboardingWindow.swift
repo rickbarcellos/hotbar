@@ -287,6 +287,7 @@ final class OnboardingModel {
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.prompt = "Add"
+        panel.collectionBehavior = .moveToActiveSpace
         guard panel.runModal() == .OK else { return }
         add(panel.urls)
     }
@@ -344,7 +345,8 @@ extension Shortcut {
 }
 
 /// The onboarding window: 600 pt wide, dark like Settings, built on first run only and never on the open path. It sits
-/// high on the screen so the shelf it shows on Look and Done has room below it.
+/// high on the screen so the shelf it shows on Look and Done has room below it, and moves to the active Space whenever
+/// Hotbar activates.
 final class OnboardingWindow: NSObject, NSWindowDelegate {
     let model: OnboardingModel
     var onClose: (() -> Void)?
@@ -359,6 +361,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
                           styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: true)
         super.init()
         window.appearance = NSAppearance(named: .darkAqua)
+        window.collectionBehavior = .moveToActiveSpace
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
