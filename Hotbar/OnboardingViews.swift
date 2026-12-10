@@ -146,7 +146,7 @@ struct ShortcutStep: View {
             VStack(spacing: 14) {
                 field
                 line.frame(height: 16)
-                if recording, model.offersRecommended { recommended }
+                if model.offersRecommended, recording || model.toggleShortcut == nil { recommended }
             }
             .padding(.top, 28)
             .background(RecorderArea(recorder: recorder, target: .toggle))

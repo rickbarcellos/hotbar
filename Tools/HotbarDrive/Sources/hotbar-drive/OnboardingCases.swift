@@ -3,7 +3,7 @@ import AppKit
 // MARK: First run (Onboarding, Paper PaA)
 
 private let windowTitle = "Welcome to Hotbar"
-private let recommended = "\u{2325}\u{21E7}Space"
+private let recommended = "\u{2325}\u{21E7} Space"
 
 private func standIn(_ r: Run) -> String? { r.isStandIn ? "the stand-in has no onboarding" : nil }
 
