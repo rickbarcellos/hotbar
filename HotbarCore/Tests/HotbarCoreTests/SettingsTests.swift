@@ -123,7 +123,7 @@ struct PointerStayTests {
         var stay = PointerStay()
         stay.pointer(inside: true, at: 0)
         stay.pointer(inside: false, at: 1)
-        stay.pointer(inside: true, at: 1.1)
+        stay.pointer(inside: true, at: 1 + stay.wait / 2)
         #expect(stay.deadline == nil)
         #expect(!stay.closes(at: 5))
     }
@@ -132,39 +132,19 @@ struct PointerStayTests {
         var stay = PointerStay()
         stay.pointer(inside: true, at: 0)
         stay.pointer(inside: false, at: 1)
-        stay.pointer(inside: false, at: 1.2)
+        stay.pointer(inside: false, at: 1 + stay.wait / 2)
         #expect(stay.deadline == 1 + stay.wait)
     }
 }
 
-struct DockAutohideTimingTests {
-    @Test func unsetValuesTakeMacOSDefaults() {
-        let timing = DockAutohideTiming(autohideDelay: nil, autohideTimeModifier: nil)
-        #expect(timing == .standard)
-        #expect(timing.leaveWait == 0.7)
+struct PointerStayWaitTests {
+    @Test func theShelfGoesAsTheDockStartsToHide() {
+        #expect(PointerStay().wait == PointerStay.dockHideStart)
+        #expect(PointerStay.dockHideStart == 0.05)
     }
 
-    @Test func theWaitFollowsTheDock() {
-        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: 0.1), autohideTimeModifier: NSNumber(value: 0.25)).leaveWait == 0.35)
-        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: 1), autohideTimeModifier: NSNumber(value: 1.5)).leaveWait == 2.5)
-        #expect(DockAutohideTiming(autohideDelay: "0.3", autohideTimeModifier: " 0.2 ").leaveWait == 0.5)
-    }
-
-    @Test func eachValueFallsBackOnItsOwn() {
-        let timing = DockAutohideTiming(autohideDelay: NSNumber(value: 0), autohideTimeModifier: "fast")
-        #expect(timing.delay == 0)
-        #expect(timing.duration == DockAutohideTiming.standard.duration)
-    }
-
-    @Test func anInstantDockStillLeavesAMomentAndASlowOneIsCapped() {
-        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: 0), autohideTimeModifier: NSNumber(value: 0)).leaveWait == DockAutohideTiming.shortest)
-        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: -1), autohideTimeModifier: NSNumber(value: -1)).leaveWait == DockAutohideTiming.shortest)
-        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: 30), autohideTimeModifier: NSNumber(value: 2)).leaveWait == DockAutohideTiming.longest)
-        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: Double.nan), autohideTimeModifier: nil) == .standard)
-    }
-
-    @Test func pointerModeWaitsForTheDocksTiming() {
-        var stay = PointerStay(dock: DockAutohideTiming(delay: 0, duration: 1))
+    @Test func aGivenWaitHolds() {
+        var stay = PointerStay(wait: 1)
         stay.pointer(inside: true, at: 0)
         stay.pointer(inside: false, at: 2)
         #expect(!stay.closes(at: 2.9))

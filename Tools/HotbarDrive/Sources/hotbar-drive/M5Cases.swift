@@ -933,24 +933,10 @@ private let feedbackEmail = Case("M5", "feedback", "With Bug picked, a malformed
     }
 }
 
-/// Pointer leaves' wait as the app reads it (HotbarCore's DockAutohideTiming): the Dock's autohide-delay plus
-/// autohide-time-modifier, 0.2 and 0.5 s when unset, within 0.1 to 5 s.
-private func dockLeaveWait() -> Double {
-    let dock = UserDefaults(suiteName: "com.apple.dock")
-    func seconds(_ key: String, _ fallback: Double) -> Double {
-        switch dock?.object(forKey: key) {
-        case let n as NSNumber: n.doubleValue
-        case let s as String: Double(s.trimmingCharacters(in: .whitespaces)) ?? fallback
-        default: fallback
-        }
-    }
-    return min(max(seconds("autohide-delay", 0.2) + seconds("autohide-time-modifier", 0.5), 0.1), 5)
-}
-
 /// Below the menu bar near the left edge: off any shelf, which opens above the Dock or centred lower down.
 private let awayPoint = CGPoint(x: 200, y: 60)
 
-private let pointerLeaves = Case("N2", "closes-on", "Closes on Pointer leaves waits until the pointer has been on the shelf, stays through a launch, and closes the Dock's auto-hide wait after the pointer leaves", blocked: standInOrNoCalculatorHere) { r in
+private let pointerLeaves = Case("N2", "closes-on", "Closes on Pointer leaves waits until the pointer has been on the shelf, stays through a launch, and closes as the real Dock starts to hide when the pointer leaves", env: Env(autohide: true), blocked: standInOrNoCalculatorHere) { r in
     let icon = r.calculatorIndex ?? 0
     try r.restoringFixture {
         try r.relaunch("N2") { try Fixture.write(to: $0) }
@@ -960,8 +946,9 @@ private let pointerLeaves = Case("N2", "closes-on", "Closes on Pointer leaves wa
         try closeSettings(r, r.dry ? nil : r.settingsWindow ?? w)
         try r.clickTextEdit(avoiding: nil)
         try r.expectFront(textEditID, "TextEdit in front again")
-        let wait = dockLeaveWait()
-        r.record("dock", ["leaveWait": wait])
+        let dock = try r.measureDockHides("N2's Dock")
+        let wait = dock?.axStart ?? 0.05
+        r.check("outside: the auto-hiding Dock was timed on this runner", r.dry ? nil : dock?.axStart != nil, dock.map { "\($0.json)" } ?? "no measurement")
 
         try r.input.move(to: awayPoint)
         let e = try openShelf(r)
@@ -987,11 +974,12 @@ private let pointerLeaves = Case("N2", "closes-on", "Closes on Pointer leaves wa
             let left = nowNs()
             if let e { try r.input.move(to: CGPoint(x: e.cg.midX, y: e.cg.minY - 8), duration: 0) }
             try r.input.move(to: awayPoint, duration: 0.1)
-            let hide = try r.next("hide", since: m3, timeout: wait + 1.5)
-            r.check("app log: hide, reason pointer_left", hide.map { $0.reason == "pointer_left" }, hide?.summary ?? "no hide within \(wait + 1.5) s; \(saw(r, m3))")
+            let hide = try r.next("hide", since: m3, timeout: 1.5)
+            r.check("app log: hide, reason pointer_left", hide.map { $0.reason == "pointer_left" }, hide?.summary ?? "no hide within 1.5 s; \(saw(r, m3))")
             let after = hide.map { (Double($0.tNs) - Double(left)) / 1e9 }
-            r.check("app log: it closes about the Dock's \(String(format: "%.2f", wait)) s after the pointer leaves", r.dry ? nil : after.map { $0 >= wait - 0.15 && $0 <= wait + 0.5 },
-                    "hide \(after.map { String(format: "%.3f s", $0) } ?? "never") after the pointer left")
+            r.check("app log: it closes within 0.1 s of when the Dock starts to hide (\(String(format: "%.3f", wait)) s after the pointer leaves it)",
+                    r.dry ? nil : after.map { abs($0 - wait) <= 0.1 },
+                    "shelf closed \(after.map { String(format: "%.3f s", $0) } ?? "never") after the pointer left it; the Dock starts to hide \(String(format: "%.3f", wait)) s after")
             try r.expectWindowGone("shelf", r.shelfAX(e)) { r.shelfAX(e) }
         }
     }
@@ -1094,7 +1082,7 @@ private let dockTiming = Case("N3", "closes-on", "Measures the real Dock's auto-
     let original = DockTiming.read()
     r.record("dock-timing-original", ["timing": original.label])
     defer { try? r.setDockTiming(original) }
-    for t in [DockTiming.unset, DockTiming(delay: nil, modifier: 1.0), DockTiming(delay: 1.0, modifier: nil)] {
+    for t in [DockTiming.unset, DockTiming(delay: nil, modifier: 2.0), DockTiming(delay: nil, modifier: 0.25), DockTiming(delay: 1.0, modifier: nil)] {
         try r.setDockTiming(t)
         let h = try r.measureDockHides(t.label)
         r.check("outside: the Dock slid away with \(t.label)", r.dry ? nil : h?.start != nil, h.map { "\($0.json)" } ?? "no measurement")

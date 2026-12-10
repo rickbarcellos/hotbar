@@ -34,7 +34,7 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Dock click](./dock-click.md): open above the clicked icon, close and hand focus back to the app in front before, reopen swallow, magnification, auto-hide, left and right Dock, another button in the Dock band (A5–A7, A10, B1–B7).
 - [Outside click and launch](./outside-click-and-launch.md): a click elsewhere closes and leaves focus there, and an icon darkens on mouse-down and launches on mouse-up (A8, A9).
 - [Reopen from elsewhere](./reopen.md): Finder, Spotlight, Apps and `open -a` anchor like the shortcut, and Esc hands focus back to the app in front before (C1–C4).
-- [Full screen and Spaces](./spaces.md): no Space switch over full screen or on another desktop (D1–D4, E1–E2).
+- [Full screen and Spaces](./spaces.md): no Space switch over full screen or on another desktop, including with Settings left open on another desktop (D1–D4, E1–E3).
 - [Stage Manager](./stage-manager.md): the stage stays and focus returns (F1–F3).
 - [Two displays](./displays.md): right screen and per-display anchors (G1–G5).
 - [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).
@@ -42,6 +42,6 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, library recovery, and the right-click menus with Add App… (J1–J8).
 - [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, and a page with apps is deleted after a confirmation (K1–K6).
 - [Search, number keys and the filter](./search-and-filter.md): typing searches every page, digits darken and open tiles and open results, ⌘F's Running filter, × and the Esc order, and the empty search field (L1–L4).
-- [Closes on](./closes-on.md): Click Hotbar floats and stays open through an outside click and a launch, Esc and the shortcut close it; Pointer leaves waits for the pointer, stays through a launch and closes the Dock's auto-hide wait after the pointer leaves (N1, N2).
+- [Closes on](./closes-on.md): Click Hotbar floats and stays open through an outside click and a launch, Esc and the shortcut close it; Pointer leaves waits for the pointer, stays through a launch and closes as an auto-hiding Dock starts to hide, which N3 measures (N1–N3).
 - [The ask card and Feedback](./ask-card-and-feedback.md): the card on the second day only, and Feedback from the card, Help and Settings, with a failed and a sent request to a local listener, and the email check (M1–M5).
 - [Onboarding](./onboarding.md): a fresh library opens the first-run window; every step asks, writes its answer and resumes after a quit with its pick kept; Number keys and Closes on wait for a pick; Skip leaves no shortcut and an empty page; until Done a Dock click brings the window back; the recorder's Used by, Replace and Try it (O1–O4).

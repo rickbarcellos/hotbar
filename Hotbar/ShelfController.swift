@@ -656,12 +656,10 @@ final class ShelfController {
 
     // MARK: Closes on Pointer leaves
 
-    /// Paper 20o: the Dock's auto-hide timing is read at every open, so a change to it applies from the next one.
+    /// Paper 20o: the shelf goes when the pointer leaves, as an auto-hiding Dock starts to (PointerStay.dockHideStart).
     private func watchPointer() {
         stopWatchingPointer()
-        let dock = UserDefaults(suiteName: "com.apple.dock")
-        var stay = PointerStay(dock: DockAutohideTiming(autohideDelay: dock?.object(forKey: "autohide-delay"),
-                                                        autohideTimeModifier: dock?.object(forKey: "autohide-time-modifier")))
+        var stay = PointerStay()
         pointerInside = panel.frame.contains(NSEvent.mouseLocation)
         stay.pointer(inside: pointerInside, at: CACurrentMediaTime())
         pointerStay = stay
