@@ -10,7 +10,7 @@ With Stage Manager on, opening the shelf leaves the current stage alone. From th
 
 ## How to get to it (user POV)
 
-- Turn Stage Manager on in Control Center, then open with ⌃⌥⌘H or the Dock icon. A page shortcut opens like ⌃⌥⌘H, and a reopen from Finder, Spotlight or `open -a` activates Hotbar like a Dock click. No case covers those two with Stage Manager on.
+- Turn Stage Manager on in Control Center, then open with the Show shelf shortcut (⌃⌥⌘H in the fixture) or the Dock icon. A page shortcut opens like ⌃⌥⌘H, and a reopen from Finder, Spotlight or `open -a` activates Hotbar like a Dock click. No case covers those two with Stage Manager on.
 
 ## Driving it with hotbar-drive
 
