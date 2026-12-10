@@ -63,7 +63,7 @@ func shell(_ path: String, _ args: [String]) -> (status: Int32, out: String) {
 }
 
 struct Options {
-    static let booleans: Set<String> = ["dry-run", "immediate", "double", "force", "help", "screenshots"]
+    static let booleans: Set<String> = ["dry-run", "immediate", "double", "force", "help", "screenshots", "overlay-now", "quit"]
     var positional: [String] = []
     var flags: [String: String] = [:]
 
