@@ -68,6 +68,9 @@ final class ShelfController {
     /// The day an open last showed the notice strip: the ask waits for the next day (Paper 20i).
     private var noticeDay: UseDay?
     private var dayObserver: (any NSObjectProtocol)?
+    #if DEBUG
+    private let dockProbe = DockProbe()
+    #endif
 
     /// Opens on the library's first page until a flip, the page menu or a page shortcut commits another. A load that
     /// found a problem says so in the notice strip.
@@ -159,6 +162,9 @@ final class ShelfController {
     /// The frame-critical half: placement, the page strip, order in. `finishShow` runs after Core Animation's commit.
     private func show(_ trigger: Trigger, page: Int) {
         let interval = signposter.beginInterval("show", id: signposter.makeSignpostID())
+        #if DEBUG
+        dockProbe.onShow(trigger: trigger, panel: panel)
+        #endif
         place(savingDockAnchor: trigger == .dock)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -212,6 +218,9 @@ final class ShelfController {
         stopWatchingPointer()
         closePopover()
         panel.orderOut(nil)
+        #if DEBUG
+        dockProbe.onHide(panel: panel)
+        #endif
         endSession()
         view.reset()
         stateLog?.record(.hide, reason: logged ?? dismissal.reason.rawValue, page: pages[lastPage].id)
@@ -975,3 +984,202 @@ private final class MenuActions: NSObject {
         (item.representedObject as? () -> Void)?()
     }
 }
+
+#if DEBUG
+/// Temporary spike probe gated on /tmp/hotbar_dock_probe_mode; does nothing when absent.
+private final class DockProbe {
+    private static let modePath = "/tmp/hotbar_dock_probe_mode"
+    private static let logPath = "/tmp/hotbar_dock_probe.jsonl"
+    private let hi = dlopen("/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/HIServices", RTLD_NOW)
+    private let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW)
+
+    private var activeMode: String?
+    private var savedLevel: NSWindow.Level?
+    private var savedBehavior: NSWindow.CollectionBehavior?
+    private var savedTileSize: Float?
+    private var savedMagSize: Float?
+    private var savedPresentation: NSApplication.PresentationOptions?
+    private var attentionRequest: Int?
+    private var dragWindowID: UInt32?
+
+    private typealias GetFloat = @convention(c) () -> Float
+    private typealias SetFloatCommit = @convention(c) (Float, UInt32) -> Int32
+    private typealias SendDragWin = @convention(c) (Int32, UInt32) -> Int32
+    private typealias MainConn = @convention(c) () -> Int32
+    private typealias GetDockRect = @convention(c) (Int32, UnsafeMutablePointer<CGRect>, UnsafeMutablePointer<Int32>) -> Int32
+    private typealias SetDockRect = @convention(c) (Int32, CGRect, Int32) -> Int32
+
+    private func sym<T>(_ handle: UnsafeMutableRawPointer?, _ name: String, _ type: T.Type) -> T? {
+        guard let handle, let p = dlsym(handle, name) else { return nil }
+        return unsafeBitCast(p, to: type)
+    }
+
+    private func record(_ dict: [String: Any]) {
+        var d = dict
+        d["t_ns"] = MachTime.continuousNs()
+        guard let data = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys]) else { return }
+        var out = data
+        out.append(0x0A)
+        let fd = Darwin.open(Self.logPath, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+        guard fd >= 0 else { return }
+        _ = out.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+        Darwin.close(fd)
+    }
+
+    func onShow(trigger: Trigger, panel: ShelfPanel) {
+        guard let raw = try? String(contentsOfFile: Self.modePath, encoding: .utf8) else { return }
+        let mode = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !mode.isEmpty, mode != "baseline" else {
+            record(["phase": "show", "mode": mode, "trigger": trigger.rawValue])
+            return
+        }
+        // Modes suffixed _any trigger on hotkey too; otherwise Dock click only.
+        let anyTrigger = mode.hasSuffix("_any")
+        let base = anyTrigger ? String(mode.dropLast(4)) : mode
+        guard anyTrigger || trigger == .dock else {
+            record(["phase": "show_skipped", "mode": mode, "trigger": trigger.rawValue])
+            return
+        }
+        activeMode = base
+        switch base {
+        case "appkit_presentation":
+            let before = NSApp.currentSystemPresentationOptions.rawValue
+            savedPresentation = NSApp.presentationOptions
+            NSApp.presentationOptions = []
+            record(["phase": "show", "mode": base, "before_sys_pres": before, "after_sys_pres": NSApp.currentSystemPresentationOptions.rawValue])
+        case "appkit_level_dock":
+            savedLevel = panel.level
+            savedBehavior = panel.collectionBehavior
+            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
+            panel.collectionBehavior.insert(.stationary)
+            record(["phase": "show", "mode": base, "level": panel.level.rawValue])
+        case "appkit_level_screensaver":
+            savedLevel = panel.level
+            panel.level = .screenSaver
+            record(["phase": "show", "mode": base, "level": panel.level.rawValue])
+        case "hitoolbox_menu":
+            let pid = ProcessInfo.processInfo.processIdentifier
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"),
+                object: nil,
+                userInfo: ["ToolboxMessageEventData": NSNumber(value: pid)],
+                deliverImmediately: true
+            )
+            record(["phase": "show", "mode": base, "pid": pid])
+        case "hitoolbox_menu_nopid":
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification"),
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
+            record(["phase": "show", "mode": base])
+        case "coredock_tilesize":
+            if let get = sym(hi, "CoreDockGetTileSize", GetFloat.self),
+               let set = sym(hi, "CoreDockSetTileSize", SetFloatCommit.self) {
+                let sz = get()
+                savedTileSize = sz
+                let rc = set(sz, 0)
+                record(["phase": "show", "mode": base, "tile_size": Double(sz), "rc": rc])
+            } else {
+                record(["phase": "show", "mode": base, "error": "missing_symbol"])
+            }
+        case "coredock_magsize":
+            if let get = sym(hi, "CoreDockGetMagnificationSize", GetFloat.self),
+               let set = sym(hi, "CoreDockSetMagnificationSize", SetFloatCommit.self) {
+                let sz = get()
+                savedMagSize = sz
+                let rc = set(sz, 0)
+                record(["phase": "show", "mode": base, "mag_size": Double(sz), "rc": rc])
+            } else {
+                record(["phase": "show", "mode": base, "error": "missing_symbol"])
+            }
+        case "coredock_drag_window":
+            if let send = sym(hi, "CoreDockSendDragWindowMessage", SendDragWin.self) {
+                let wid = UInt32(panel.windowNumber)
+                dragWindowID = wid
+                let rc = send(1, wid)
+                record(["phase": "show", "mode": base, "wid": wid, "rc": rc])
+            } else {
+                record(["phase": "show", "mode": base, "error": "missing_symbol"])
+            }
+        case "dock_drag_notif":
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("com.apple.dock.drag.started"),
+                object: nil, userInfo: nil, deliverImmediately: true
+            )
+            record(["phase": "show", "mode": base])
+        case "skylight_dock_rect":
+            if let mc = sym(sky, "SLSMainConnectionID", MainConn.self),
+               let getR = sym(sky, "SLSGetDockRectWithOrientation", GetDockRect.self),
+               let setR = sym(sky, "SLSSetDockRectWithOrientation", SetDockRect.self) {
+                let cid = mc()
+                var r = CGRect.zero
+                var orient: Int32 = 0
+                let grc = getR(cid, &r, &orient)
+                let src = setR(cid, r, orient)
+                record(["phase": "show", "mode": base, "get_rc": grc, "set_rc": src, "orient": orient,
+                        "rect": [r.minX, r.minY, r.width, r.height]])
+            } else {
+                record(["phase": "show", "mode": base, "error": "missing_symbol"])
+            }
+        case "user_attention":
+            let req = NSApp.requestUserAttention(.criticalRequest)
+            attentionRequest = req
+            record(["phase": "show", "mode": base, "req": req, "app_active": NSApp.isActive])
+        default:
+            activeMode = nil
+            record(["phase": "show_unknown", "mode": base])
+        }
+    }
+
+    func onHide(panel: ShelfPanel) {
+        guard let mode = activeMode else { return }
+        activeMode = nil
+        switch mode {
+        case "appkit_presentation":
+            if let saved = savedPresentation { NSApp.presentationOptions = saved; savedPresentation = nil }
+            record(["phase": "hide", "mode": mode])
+        case "appkit_level_dock", "appkit_level_screensaver":
+            if let lvl = savedLevel { panel.level = lvl; savedLevel = nil }
+            if let beh = savedBehavior { panel.collectionBehavior = beh; savedBehavior = nil }
+            record(["phase": "hide", "mode": mode])
+        case "hitoolbox_menu", "hitoolbox_menu_nopid":
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("com.apple.HIToolbox.endMenuTrackingNotification"),
+                object: nil, userInfo: nil, deliverImmediately: true
+            )
+            record(["phase": "hide", "mode": mode])
+        case "coredock_tilesize":
+            if let sz = savedTileSize, let set = sym(hi, "CoreDockSetTileSize", SetFloatCommit.self) {
+                let rc = set(sz, 1)
+                savedTileSize = nil
+                record(["phase": "hide", "mode": mode, "tile_size": Double(sz), "rc": rc])
+            }
+        case "coredock_magsize":
+            if let sz = savedMagSize, let set = sym(hi, "CoreDockSetMagnificationSize", SetFloatCommit.self) {
+                let rc = set(sz, 1)
+                savedMagSize = nil
+                record(["phase": "hide", "mode": mode, "mag_size": Double(sz), "rc": rc])
+            }
+        case "coredock_drag_window":
+            if let wid = dragWindowID, let send = sym(hi, "CoreDockSendDragWindowMessage", SendDragWin.self) {
+                let rc = send(2, wid)
+                dragWindowID = nil
+                record(["phase": "hide", "mode": mode, "wid": wid, "rc": rc])
+            }
+        case "dock_drag_notif":
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("com.apple.dock.drag.ended"),
+                object: nil, userInfo: nil, deliverImmediately: true
+            )
+            record(["phase": "hide", "mode": mode])
+        case "user_attention":
+            if let req = attentionRequest { NSApp.cancelUserAttentionRequest(req); attentionRequest = nil }
+            record(["phase": "hide", "mode": mode])
+        default:
+            record(["phase": "hide", "mode": mode])
+        }
+    }
+}
+#endif
