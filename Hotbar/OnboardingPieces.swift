@@ -2,7 +2,7 @@ import AppKit
 import HotbarCore
 import SwiftUI
 
-/// Paper's Onboarding tokens (PaA): label colours on the near-black window, the yellow Recommended tag, the accent blue.
+/// Paper's Onboarding tokens (PaA): label colours on the near-black window and the accent blue the Recommended tag shares.
 enum OnboardingStyle {
     static let window = Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x1E / 255)
     static let label = Color.white.opacity(0.95)
@@ -12,7 +12,8 @@ enum OnboardingStyle {
     static let grey400 = SettingsStyle.grey400
     static let field = Color.white.opacity(0.043)
     static let fillHover = Color.white.opacity(0.06)
-    static let yellow = Color(red: 1, green: 0xC9 / 255, blue: 0x4D / 255)
+    /// The accent lifted a fifth toward white, as Paper's #409CFF over the blue accent.
+    static let accentText = Color(nsColor: NSColor.controlAccentColor.highlight(withLevel: 0.2) ?? .controlAccentColor)
     static let warning = SettingsStyle.warning
     static let success = Color(red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255)
     static let recording = Color(red: 1, green: 0x45 / 255, blue: 0x3A / 255)
@@ -20,15 +21,18 @@ enum OnboardingStyle {
     static let primaryText = Color(red: 0x16 / 255, green: 0x16 / 255, blue: 0x16 / 255)
 }
 
-/// The yellow tag beside a recommended option: tagged, never preselected.
+/// The tag beside a recommended option, in the system accent: tagged, never preselected.
 struct RecommendedTag: View {
+    /// White on a picked accent segment, where the accent tag would vanish.
+    var onAccent = false
+
     var body: some View {
         Text("Recommended")
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(OnboardingStyle.yellow)
+            .foregroundStyle(onAccent ? Color.white : OnboardingStyle.accentText)
             .padding(.horizontal, 6)
             .frame(height: 18)
-            .background(RoundedRectangle(cornerRadius: 5).fill(OnboardingStyle.yellow.opacity(0.16)))
+            .background(RoundedRectangle(cornerRadius: 5).fill(onAccent ? Color.white.opacity(0.2) : Color.accentColor.opacity(0.2)))
             .fixedSize()
             .accessibilityLabel("Recommended")
     }
@@ -380,5 +384,60 @@ struct PlacementPicture: View {
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.white.opacity(0.22)))
             .frame(width: 32, height: 20)
             .offset(x: shelfOrigin.x, y: shelfOrigin.y)
+    }
+}
+
+/// Off | On with nothing picked until the user picks, Recommended inside its segment (Paper 2d window A aS98).
+struct OffOnCard: View {
+    let title: String
+    let value: Bool?
+    let recommended: Bool
+    let id: String
+    let pick: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                segment(false, "Off")
+                Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 14)
+                segment(true, "On")
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.08)))
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .frame(width: 420, height: 56)
+        .background(RoundedRectangle(cornerRadius: 14).fill(OnboardingStyle.field))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.07)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+
+    private func segment(_ on: Bool, _ label: String) -> some View {
+        let selected = value == on
+        let tagged = on == recommended
+        return Button { pick(on) } label: {
+            HStack(spacing: 6) {
+                Text(label)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(selected ? Color.white : OnboardingStyle.label)
+                if tagged { RecommendedTag(onAccent: selected) }
+            }
+            .padding(.leading, tagged ? 12 : 0)
+            .padding(.trailing, tagged ? 8 : 0)
+            .frame(minWidth: 56)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.accentColor : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(label)" + (tagged ? ", recommended" : ""))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("onboarding.\(id).\(on ? "on" : "off")")
     }
 }

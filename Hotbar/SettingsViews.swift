@@ -489,8 +489,8 @@ struct ShortcutsTab: View {
                 }
             }
             SettingsGroup {
-                SettingsRow(title: "Launch with 1–9") {
-                    Toggle("Launch with 1–9", isOn: model.toggle(\.numberKeys, log: "number_keys"))
+                SettingsRow(title: "Number keys open apps") {
+                    Toggle("Number keys open apps", isOn: model.toggle(\.numberKeys, log: "number_keys"))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }

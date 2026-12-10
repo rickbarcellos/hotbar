@@ -1,6 +1,7 @@
 import AppKit
 import HotbarCore
 import SwiftUI
+import Synchronization
 import UniformTypeIdentifiers
 
 /// One step per board (Paper PaA): a 44 pt title bar, the step, and an 80 pt footer with the dots and the buttons.
@@ -132,7 +133,7 @@ struct WelcomeStep: View {
     }
 }
 
-// MARK: 2 Shortcut
+// MARK: 2 Shortcuts
 
 struct ShortcutStep: View {
     let model: OnboardingModel
@@ -142,14 +143,17 @@ struct ShortcutStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepHeader(title: "Shortcut", detail: "Opens the shelf from anywhere.")
-            VStack(spacing: 14) {
+            StepHeader(title: "Shortcuts", detail: "Opens the shelf from anywhere.")
+            VStack(spacing: 12) {
                 field
-                line.frame(height: 16)
+                line
                 if model.offersRecommended, recording || model.toggleShortcut == nil { recommended }
             }
             .padding(.top, 28)
             .background(RecorderArea(recorder: recorder, target: .toggle))
+            OffOnCard(title: "Number keys open apps", value: model.draft.numberKeys, recommended: Onboarding.recommendedNumberKeys,
+                      id: "numberKeys", pick: model.pickNumberKeys)
+                .padding(.top, 32)
         }
     }
 
@@ -176,7 +180,7 @@ struct ShortcutStep: View {
                     KeyCaps(shortcut: shortcut)
                 }
             }
-            .frame(width: 320, height: 56)
+            .frame(width: 420, height: 56)
             .background(RoundedRectangle(cornerRadius: 14).fill(OnboardingStyle.field))
             .overlay {
                 RoundedRectangle(cornerRadius: 14).strokeBorder(ring ?? Color.white.opacity(0.07), lineWidth: 1)
@@ -236,6 +240,7 @@ struct ShortcutStep: View {
         HStack(spacing: 10) {
             KeyCaps(shortcut: Onboarding.recommendedShortcut)
             RecommendedTag()
+            Spacer(minLength: 0)
             Button { model.useRecommended() } label: {
                 Text("Use").font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 10)
@@ -247,11 +252,11 @@ struct ShortcutStep: View {
             .accessibilityLabel("Use \(Onboarding.recommendedShortcut.display)")
             .accessibilityIdentifier("onboarding.use")
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 8)
-        .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: 12).fill(OnboardingStyle.fillHover))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.06)))
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .frame(width: 420, height: 48)
+        .background(RoundedRectangle(cornerRadius: 14).fill(OnboardingStyle.fillHover))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.06)))
     }
 }
 
@@ -362,15 +367,37 @@ struct FirstPageStep: View {
     }
 }
 
-/// An app's icon from its bundle, as Finder draws it.
+/// An app's icon from its bundle, as Finder draws it, read and rasterized off the main actor once per path and size,
+/// so First page's Dock apps never hold up the window.
 struct AppIcon: View {
     let path: String
     let size: CGFloat
+    @State private var loaded: CGImage?
+    @Environment(\.displayScale) private var scale
+
+    private var key: String { "\(Int((size * scale).rounded())) \(path)" }
 
     var body: some View {
-        Image(nsImage: NSWorkspace.shared.icon(forFile: path))
-            .resizable()
-            .frame(width: size, height: size)
+        Group {
+            if let image = loaded ?? Self.cache.withLock({ $0[key] }) {
+                Image(decorative: image, scale: scale).resizable()
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.22).fill(Color.white.opacity(0.06))
+            }
+        }
+        .frame(width: size, height: size)
+        .task(id: key) { loaded = await Self.load(path, pixels: Int((size * scale).rounded()), key: key) }
+    }
+
+    nonisolated private static let cache = Mutex<[String: CGImage]>([:])
+
+    @concurrent
+    nonisolated private static func load(_ path: String, pixels: Int, key: String) async -> CGImage? {
+        if let hit = cache.withLock({ $0[key] }) { return hit }
+        var rect = NSRect(x: 0, y: 0, width: pixels, height: pixels)
+        guard let image = NSWorkspace.shared.icon(forFile: path).cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        cache.withLock { $0[key] = image }
+        return image
     }
 
     static func name(_ path: String) -> String {
@@ -486,7 +513,7 @@ struct LookStep: View {
                     .accessibilityHidden(true)
                 ZStack(alignment: .leading) {
                     Rectangle()
-                        .fill(OnboardingStyle.yellow)
+                        .fill(OnboardingStyle.accentText)
                         .frame(width: 2, height: 12)
                         .offset(x: x(Onboarding.recommendedOpacity) - 1)
                     Slider(value: Binding(get: { model.sliderOpacity }, set: { model.slide(to: $0) }), in: range) {
@@ -550,6 +577,8 @@ struct PlacementStep: View {
             .padding(.top, 28)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Placement")
+            OffOnCard(title: "Pin open", value: model.draft.pinned, recommended: Onboarding.recommendedPinned, id: "pinned", pick: model.pickPinned)
+                .padding(.top, 32)
         }
     }
 
@@ -600,7 +629,7 @@ struct LoginStep: View {
                     .accessibilityIdentifier("onboarding.login")
             }
             .padding(.horizontal, 14)
-            .frame(width: 420, height: 60)
+            .frame(width: model.login == .requiresApproval ? 504 : 420, height: 60)
             .background(RoundedRectangle(cornerRadius: 14).fill(OnboardingStyle.field))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.07)))
             .padding(.top, 28)

@@ -12,7 +12,9 @@ import SwiftUI
 final class OnboardingModel {
     private(set) var step: OnboardingStep
     private(set) var library: Library
-    var draft = Onboarding.Draft()
+    var draft: Onboarding.Draft {
+        didSet { UserDefaults.standard.set(draft.stored, forKey: Self.draftKey) }
+    }
     /// What Look's slider shows before the user touches it: the shelf's opacity now.
     var sliderOpacity: Double
     private(set) var trial = ShortcutTrial.waiting
@@ -32,11 +34,11 @@ final class OnboardingModel {
     @ObservationIgnored var onFinish: (() -> Void)?
     /// Shows a colourway on the Dock icon while Icon is up; nil puts the library's back.
     @ObservationIgnored var previewIcon: ((Colorway?) -> Void)?
-    @ObservationIgnored private var answered: Set<OnboardingStep> = []
     @ObservationIgnored private var flagsMonitor: Any?
     @ObservationIgnored private(set) var finished = false
 
     static let recordKey = "onboarding"
+    static let draftKey = "onboardingDraft"
 
     static var record: OnboardingRecord? {
         OnboardingRecord(stored: UserDefaults.standard.string(forKey: recordKey))
@@ -48,6 +50,12 @@ final class OnboardingModel {
         self.hotKeys = hotKeys
         library = shelf.library
         sliderOpacity = shelf.library.settings.opacity
+        if case .at = Self.record {
+            draft = Onboarding.Draft(stored: UserDefaults.standard.data(forKey: Self.draftKey))
+        } else {
+            draft = Onboarding.Draft()
+            UserDefaults.standard.removeObject(forKey: Self.draftKey)
+        }
         recorder = ShortcutRecorder(shelf: shelf, hotKeys: hotKeys)
     }
 
@@ -86,17 +94,18 @@ final class OnboardingModel {
         case .firstPage:
             let own = Bundle.main.bundleIdentifier
             dockApps = LibraryFile.dockApps().filter { $0.bundleID != own && !$0.bundleID.hasPrefix("app.hotbar.") }
-            let page = Onboarding.Draft.firstPage(of: library)
-            draft.title = page.title
-            draft.apps = page.apps
+            if draft.title.isEmpty, draft.apps.isEmpty {
+                let page = Onboarding.Draft.firstPage(of: library)
+                draft.title = page.title
+                draft.apps = page.apps
+            }
         case .icon:
-            draft.icon = answered.contains(.icon) ? library.settings.icon : nil
+            if let icon = draft.icon { previewIcon?(icon) }
         case .look:
-            draft.opacity = answered.contains(.look) ? library.settings.opacity : nil
-            sliderOpacity = library.settings.opacity
+            sliderOpacity = draft.opacity ?? library.settings.opacity
+            if let opacity = draft.opacity { shelf.view.setOpacity(opacity) }
             shelf.showBesideOnboarding()
         case .placement:
-            draft.placement = answered.contains(.placement) ? library.settings.placement : nil
             dockEdge = DockPreferences.read().edge
         case .login:
             login = LoginItem.status
@@ -128,8 +137,11 @@ final class OnboardingModel {
         guard step.skippable else { return }
         switch step {
         case .shortcut:
-            answer(.shortcut(nil), log: "shortcut=none")
+            draft.numberKeys = nil
+            answer(.skipShortcuts, log: "shortcut=none")
         case .firstPage:
+            draft.title = ""
+            draft.apps = []
             answer(.skipFirstPage, log: "first_page=skipped")
         default: break
         }
@@ -141,6 +153,7 @@ final class OnboardingModel {
         switch step {
         case .shortcut:
             shelf.stateLog?.record(.onboardingAnswer, reason: "shortcut=\(library.toggleShortcut?.display ?? "none")")
+            if let on = draft.numberKeys { answer(.numberKeys(on), log: "number_keys=\(on ? "on" : "off")") }
         case .firstPage:
             answer(.firstPage(title: draft.title, apps: draft.apps), log: "first_page=\(draft.apps.count)")
         case .icon:
@@ -149,12 +162,12 @@ final class OnboardingModel {
             if let opacity = draft.opacity { answer(.opacity(opacity), log: "opacity=\((opacity * 100).rounded() / 100)") }
         case .placement:
             if let placement = draft.placement { answer(.placement(placement), log: "placement=\(placement.logName)") }
+            if let on = draft.pinned { answer(.pinned(on), log: "pinned=\(on ? "on" : "off")") }
         case .login:
             shelf.stateLog?.record(.onboardingAnswer, reason: "login=\(login == .enabled || login == .requiresApproval ? "on" : "off")")
         case .welcome, .done:
             break
         }
-        answered.insert(step)
         advance()
     }
 
@@ -175,6 +188,7 @@ final class OnboardingModel {
         recorder.stop()
         stopTrial()
         UserDefaults.standard.set(OnboardingRecord.finished.stored, forKey: Self.recordKey)
+        UserDefaults.standard.removeObject(forKey: Self.draftKey)
         shelf.apply([], reason: nil)
         shelf.stateLog?.record(.onboardingClosed, reason: "done")
         onFinish?()
@@ -282,6 +296,14 @@ final class OnboardingModel {
         draft.placement = placement
     }
 
+    func pickPinned(_ on: Bool) {
+        draft.pinned = on
+    }
+
+    func pickNumberKeys(_ on: Bool) {
+        draft.numberKeys = on
+    }
+
     func setLogin(_ on: Bool) {
         login = LoginItem.set(on, stateLog: shelf.stateLog)
     }
@@ -340,6 +362,13 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     }
 
     var isVisible: Bool { window.isVisible }
+
+    /// Back in front without re-entering the step, as a Dock click before setup is done.
+    func raise() {
+        NSApp.unhide(nil)
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
 
     func show() {
         model.enter(model.step)

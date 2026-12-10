@@ -10,10 +10,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var feedback: FeedbackWindow?
     private var onboarding: OnboardingWindow?
     private var dockIcon = Colorway.original
+    private var writable = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainMenu.install(target: self)
         let loaded = LibraryFile.load()
+        writable = loaded.writer != nil
         let shelf = ShelfController(loaded: loaded)
         self.shelf = shelf
         let hotKeys = HotKeyCenter(stateLog: shelf.stateLog)
@@ -47,8 +49,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shelf?.flush()
     }
 
+    /// Until setup is done, a Dock click brings the onboarding window back, at the step that was left, instead of
+    /// opening the shelf.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        shelf?.reopen()
+        if let onboarding {
+            onboarding.raise()
+            shelf?.stateLog?.record(.onboardingOpened, reason: onboarding.model.step.rawValue)
+        } else if writable, case let .at(step) = OnboardingModel.record {
+            openOnboarding(at: step)
+        } else {
+            shelf?.reopen()
+        }
         return false
     }
 
