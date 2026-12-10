@@ -981,6 +981,38 @@ private let dockUpDeepDiveProbe = Case(
         return try waitUntil(2.5) { World.dock()?.revealed == false }
     }
 
+    @MainActor func revealAndClickHotbarDock(magnified: Bool = false) throws -> CGRect? {
+        if !magnified {
+            _ = try r.clickDock()
+            return dockAXList().flatMap { AX.frame($0) }
+        }
+        guard var item = World.dockItem(r.s.appURL), var dock = World.dock(), let host = dock.host else {
+            throw DriveError.setup("no Dock item or host")
+        }
+        if !dock.revealed {
+            let b = host.bounds
+            let edgePt = CGPoint(x: min(max(item.frame.midX, b.minX + 2), b.maxX - 2), y: b.maxY - 1)
+            try r.input.move(to: edgePt)
+            try r.input.push(dx: 0, dy: 4)
+            _ = try waitUntil(3.0) { World.dock()?.revealed == true }
+            try pause(0.25)
+            item = World.dockItem(r.s.appURL) ?? item
+            dock = World.dock() ?? dock
+        }
+        // Aim inside the Dock's base bar height (y = dock.list.midY) while horizontally following magnification
+        var p = CGPoint(x: item.frame.midX, y: dock.list.midY)
+        for _ in 0..<5 {
+            try r.input.move(to: p, duration: 0.08)
+            try pause(0.12)
+            guard let now = World.dockItem(r.s.appURL) else { break }
+            let nextX = now.frame.midX
+            if abs(nextX - p.x) < 3 { break }
+            p = CGPoint(x: nextX, y: dock.list.midY)
+        }
+        try r.input.click(at: p, glide: false)
+        return dockAXList().flatMap { AX.frame($0) }
+    }
+
     // 1. hitoolbox_menu + Magnification ON
     do {
         try r.baseline(Env(autohide: true, orientation: .bottom, magnification: true))
@@ -988,7 +1020,7 @@ private let dockUpDeepDiveProbe = Case(
         try r.input.move(to: probeAway, duration: 0.05)
         try waitForDockHidden(2.5)
         let m = r.mark()
-        _ = try r.clickDock()
+        _ = try revealAndClickHotbarDock(magnified: true)
         _ = try r.expectShow("dock", since: m)
         try pause(0.08)
         guard let list = dockAXList(), let base = AX.frame(list), let shelf = shelfBounds() else {
@@ -1161,7 +1193,7 @@ private let dockUpDeepDiveProbe = Case(
         try r.input.move(to: probeAway, duration: 0.05)
         try waitForDockHidden(2.5)
         let m = r.mark()
-        _ = try r.clickDock()
+        _ = try revealAndClickHotbarDock(magnified: true)
         _ = try r.expectShow("dock", since: m)
         try pause(0.08)
         guard let list = dockAXList(), let base = AX.frame(list), let shelf = shelfBounds() else {
