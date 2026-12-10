@@ -39,9 +39,9 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Two displays](./displays.md): right screen and per-display anchors (G1–G5).
 - [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).
 - [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, and per-page shortcuts (H2–H6).
-- [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, and library recovery (J1–J7).
+- [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, library recovery, and the right-click menus with Add App… (J1–J8).
 - [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, and a page with apps is deleted after a confirmation (K1–K6).
 - [Search, number keys and the filter](./search-and-filter.md): typing searches every page, digits darken and open tiles and open results, ⌘F's Running filter, × and the Esc order, and the empty search field (L1–L4).
-- [Pin open](./pin.md): a pinned shelf floats and stays open through an outside click and a launch; Esc and the shortcut close it (N1).
+- [Closes on](./closes-on.md): Click Hotbar floats and stays open through an outside click and a launch, Esc and the shortcut close it; Pointer leaves waits for the pointer, stays through a launch and closes the Dock's auto-hide wait after the pointer leaves (N1, N2).
 - [The ask card and Feedback](./ask-card-and-feedback.md): the card on the second day only, and Feedback from the card, Help and Settings, with a failed and a sent request to a local listener, and the email check (M1–M5).
-- [Onboarding](./onboarding.md): a fresh library opens the first-run window; every step asks, writes its answer and resumes after a quit with its pick kept; Number keys and Pin open wait for a pick; Skip leaves no shortcut and an empty page; until Done a Dock click brings the window back; the recorder's Used by, Replace and Try it (O1–O4).
+- [Onboarding](./onboarding.md): a fresh library opens the first-run window; every step asks, writes its answer and resumes after a quit with its pick kept; Number keys and Closes on wait for a pick; Skip leaves no shortcut and an empty page; until Done a Dock click brings the window back; the recorder's Used by, Replace and Try it (O1–O4).

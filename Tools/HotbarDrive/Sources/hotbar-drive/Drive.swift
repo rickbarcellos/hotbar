@@ -92,6 +92,7 @@ struct PageMenuItem {
     let key: String
     let modifiers: Int
     let frame: CGRect?
+    var enabled = true
 }
 
 /// HotbarCore's ShelfLayout and PageDots in CG points from the shelf's top edge: 96 pt cells from 32 pt in and 73 pt
@@ -593,7 +594,8 @@ final class Run {
         return AX.children(menu).filter { AX.role($0) == kAXMenuItemRole }.map { item in
             PageMenuItem(title: AX.get(item, kAXTitleAttribute) ?? "", mark: AX.get(item, kAXMenuItemMarkCharAttribute) ?? "",
                          key: AX.get(item, kAXMenuItemCmdCharAttribute) ?? "",
-                         modifiers: (AX.get(item, kAXMenuItemCmdModifiersAttribute) as NSNumber?)?.intValue ?? -1, frame: AX.frame(item))
+                         modifiers: (AX.get(item, kAXMenuItemCmdModifiersAttribute) as NSNumber?)?.intValue ?? -1, frame: AX.frame(item),
+                         enabled: (AX.get(item, kAXEnabledAttribute) as Bool?) ?? true)
         }
     }
 
