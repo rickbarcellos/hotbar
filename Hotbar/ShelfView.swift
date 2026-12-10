@@ -3,12 +3,13 @@ import Carbon.HIToolbox
 import HotbarCore
 import QuartzCore
 
-/// Implicit actions are off; only animations added by name may run, and every name starts with "flip" or "drag".
+/// Implicit actions are off; only animations added by name may run, and every name starts with "flip", "drag" or
+/// "bounce".
 nonisolated final class NoActionLayer: CALayer {
     override func action(forKey event: String) -> (any CAAction)? { nil }
 
     override func add(_ anim: CAAnimation, forKey key: String?) {
-        assert(key.map { $0.hasPrefix("flip") || $0.hasPrefix("drag") } == true, "unexpected animation key \(key ?? "nil")")
+        assert(key.map { $0.hasPrefix("flip") || $0.hasPrefix("drag") || $0.hasPrefix("bounce") } == true, "unexpected animation key \(key ?? "nil")")
         super.add(anim, forKey: key)
     }
 }
@@ -42,6 +43,8 @@ final class ShelfView: NSView, NSDraggingSource {
         case pointerDown
         case press(AppRef)
         case label(AppRef)
+        /// A click launched the app whose name showed, and its label hid.
+        case labelHidden(AppRef)
         /// `reason` is click, number or return.
         case launch(AppRef, reason: String)
         /// Mouse-up on an icon whose app isn't on disk: never a launch.
@@ -164,6 +167,8 @@ final class ShelfView: NSView, NSDraggingSource {
     let focusRing = NoActionLayer()
     /// The result under a mouse-down, opened if the mouse-up lands on it too.
     var resultsPress: ResultsPress?
+    /// The icon layer a click is launching, for its bounce; taken by the launch it belongs to.
+    var launchTile: CALayer?
     /// VoiceOver's elements and the page they were built for, nil until it asks after a change (ShelfAccessibility.swift).
     var accessibilityTiles: (page: Int, plain: Bool, elements: [NSAccessibilityElement])?
 
@@ -296,6 +301,12 @@ final class ShelfView: NSView, NSDraggingSource {
     /// The app's name for the popover and the open panel: the label's name, or the bundle's file name.
     func name(of app: AppRef) -> String {
         icons[app.path]?.name ?? URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent
+    }
+
+    /// The clicked icon's layer for the launch now going out, once.
+    func takeLaunchTile() -> CALayer? {
+        defer { launchTile = nil }
+        return launchTile
     }
 
     /// Whether any icon has landed, for the flip bench.
@@ -515,7 +526,11 @@ final class ShelfView: NSView, NSDraggingSource {
         guard let launch else { return }
         let app = app(launch)
         if FileManager.default.fileExists(atPath: app.path) {
+            let named = pointer.named == launch
+            update { $0.launched(launch) }
+            launchTile = launch < strip.tiles[strip.page].count ? strip.tiles[strip.page][launch] : nil
             onEvent?(.launch(app, reason: "click"))
+            if named { onEvent?(.labelHidden(app)) }
         } else {
             onEvent?(.missing(app, index: launch))
         }

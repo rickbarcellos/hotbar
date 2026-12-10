@@ -144,6 +144,14 @@ extension ShelfView {
         return true
     }
 
+    /// A result's icon layer: the filter strip's tile on the shown results page, or the search tile's icon.
+    private func resultIconLayer(_ index: Int) -> CALayer? {
+        if let (strip, pages) = resultsStrip, case .grid = resultsView.content {
+            return pages.indices.contains(resultsPage) && index < strip.tiles[resultsPage].count ? strip.tiles[resultsPage][index] : nil
+        }
+        return resultsView.iconLayer(index)
+    }
+
     /// The result under a point in the shelf: the filter's tile where its strip is on screen now, or the results view's.
     private func resultTile(at point: NSPoint) -> Int? {
         if let resultsStrip, case .grid = resultsView.content { return resultsStrip.strip.tileIndex(at: point) }
@@ -170,6 +178,7 @@ extension ShelfView {
         switch pressed {
         case let .tile(index):
             guard resultTile(at: point) == index, index < resultsView.shown.count else { return }
+            launchTile = resultIconLayer(index)
             onEvent?(.openResult(resultsView.shown[index], reason: "click"))
         case let .row(index):
             guard resultsView.row(at: local) == index, index < resultsView.rows.count else { return }

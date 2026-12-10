@@ -34,6 +34,7 @@ final class ShelfController {
     private var iconScale: CGFloat = 0
     private let signposter = OSSignposter(subsystem: "app.hotbar.Hotbar", category: "open")
     let stateLog: StateLog?
+    let launchBounces = LaunchBounces()
     private var dockPreferences = DockPreferences.read()
     private var dockAnchors: [CGDirectDisplayID: CGPoint] = [:]
     /// Free placement's origin per display, relative to the screen's bottom-left corner, saved when a drag ends.
@@ -78,6 +79,7 @@ final class ShelfController {
         view = ShelfView(library: library, writable: loaded.writer != nil, shortcuts: library.pageShortcuts)
         panel = ShelfPanel(contentView: view)
         stateLog = StateLog.open(panel: panel)
+        launchBounces.stateLog = stateLog
         view.onEvent = { [weak self] in self?.viewEvent($0) }
         applySettings()
         if let notice = loaded.notice {
@@ -213,6 +215,7 @@ final class ShelfController {
         closePopover()
         panel.orderOut(nil)
         endSession()
+        launchBounces.removeAll(reason: "hidden")
         view.reset()
         stateLog?.record(.hide, reason: logged ?? dismissal.reason.rawValue, page: pages[lastPage].id)
         decideAskCard()
@@ -348,6 +351,7 @@ final class ShelfController {
         case .pointerDown: closePopover()
         case let .press(app): stateLog?.record(.press, app: app.bundleID)
         case let .label(app): stateLog?.record(.label, app: app.bundleID)
+        case let .labelHidden(app): stateLog?.record(.labelHidden, app: app.bundleID)
         case let .launch(app, reason): launch(app, reason: reason)
         case let .missing(app, index): openPopover(app, index: index)
         case let .page(page, change): committed(page, change)
@@ -393,20 +397,41 @@ final class ShelfController {
     }
 
     /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn, unless
-    /// it's pinned (Paper 20m). The app opens from its saved path, never another copy that shares its bundle ID.
+    /// it's pinned (Paper 20m). The app opens from its saved path, never another copy that shares its bundle ID. A click
+    /// on an app that isn't running bounces its icon while the shelf stays open (`LaunchBounce`).
     func launch(_ app: AppRef, reason: String) {
         let interval = signposter.beginInterval("launch", id: signposter.makeSignpostID())
+        let tile = view.takeLaunchTile()
+        let bounces = tile != nil && LaunchBounce.plays(reason: reason, stayOpen: library.settings.stayOpen,
+                                                        reduceMotion: launchBounces.reducesMotion, alreadyRunning: Self.isRunning(app))
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSApp.yieldActivation(toApplicationWithBundleIdentifier: app.bundleID)
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: configuration) { [weak self] _, error in
-            guard let error else { return }
-            Self.log.error("Opening \(app.path) failed: \(error.localizedDescription)")
-            Task { @MainActor in self?.handBack() }
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: configuration) { [weak self] process, error in
+            if let error { Self.log.error("Opening \(app.path) failed: \(error.localizedDescription)") }
+            guard error != nil || bounces else { return }
+            Task { @MainActor in
+                if error != nil { self?.handBack() }
+                guard bounces else { return }
+                if let process, error == nil {
+                    self?.launchBounces.follow(app, process: process)
+                } else {
+                    self?.launchBounces.land(app.path, reason: "failed")
+                }
+            }
         }
         signposter.endInterval("launch", interval)
         stateLog?.record(.launch, reason: reason, app: app.bundleID)
+        if bounces, let tile { launchBounces.start(app, on: tile) }
         if library.settings.stayOpen.closesOnLaunch { dismiss(.launch) }
+    }
+
+    /// A copy of the app at its saved path is running already.
+    private static func isRunning(_ app: AppRef) -> Bool {
+        let url = URL(fileURLWithPath: app.path).standardizedFileURL
+        let running = app.bundleID.isEmpty ? NSWorkspace.shared.runningApplications
+            : NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleID)
+        return running.contains { !$0.isTerminated && $0.bundleURL?.standardizedFileURL == url }
     }
 
     /// Rasterizes every page's icons off the main actor at the sharpest screen's scale, each app once however many pages

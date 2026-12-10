@@ -119,4 +119,35 @@ struct GridPointerTests {
         pointer.move(to: 3)
         #expect(pointer.label == .due(3))
     }
+
+    @Test func aLaunchedIconsNameHidesUntilThePointerLeavesIt() {
+        var pointer = GridPointer()
+        pointer.move(to: 3)
+        pointer.labelDelayPassed(on: 3)
+        #expect(pointer.named == 3)
+        pointer.down(on: 3)
+        #expect(pointer.up(on: 3) == 3)
+        pointer.launched(3)
+        #expect(pointer.named == nil)
+        pointer.move(to: 3)
+        #expect(pointer.named == nil)
+        pointer.move(to: 4)
+        #expect(pointer.named == 4)
+        pointer.move(to: 3)
+        #expect(pointer.named == 3)
+    }
+
+    @Test func aLaunchedIconsNameStaysHiddenAfterTheDelay() {
+        var pointer = GridPointer()
+        pointer.move(to: 2)
+        pointer.down(on: 2)
+        _ = pointer.up(on: 2)
+        pointer.launched(2)
+        pointer.labelDelayPassed(on: 2)
+        #expect(pointer.named == nil)
+        pointer.leave()
+        pointer.move(to: 2)
+        pointer.labelDelayPassed(on: 2)
+        #expect(pointer.named == 2)
+    }
 }

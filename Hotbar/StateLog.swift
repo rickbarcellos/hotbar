@@ -44,6 +44,14 @@ final class StateLog {
         /// First page's well: reason moved (index is where the app landed) or removed (dragged out).
         case onboardingWell = "onboarding_well"
         case onboardingClosed = "onboarding_closed"
+        /// A launch bounce: reason start, then launched, terminated or failed when the app got that far (index is the
+        /// hops it will make).
+        case bounce
+        /// The bounce landed or was removed: reason launched, terminated, failed, capped (three hops with no launch
+        /// finished) or hidden; index is the hops it made.
+        case bounceEnd = "bounce_end"
+        /// A click launched the icon whose name label showed, and the label hid.
+        case labelHidden = "label_hidden"
     }
 
     private struct Line: Encodable {

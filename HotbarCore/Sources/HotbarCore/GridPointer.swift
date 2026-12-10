@@ -20,6 +20,8 @@ public struct GridPointer: Hashable, Sendable {
     public private(set) var pressed: Int?
     /// The icon under the pointer.
     public private(set) var over: Int?
+    /// The icon a click just launched: its name stays hidden until the pointer leaves it, as the Dock's does.
+    public private(set) var hushed: Int?
 
     public init() {}
 
@@ -30,10 +32,11 @@ public struct GridPointer: Hashable, Sendable {
 
     /// The icon whose name label shows.
     public var named: Int? {
-        if case let .warm(icon) = label { icon } else { nil }
+        if case let .warm(icon) = label, icon != hushed { icon } else { nil }
     }
 
     public mutating func move(to icon: Int?) {
+        if icon != hushed { hushed = nil }
         over = icon
         switch label {
         case .warm: label = .warm(icon)
@@ -48,7 +51,13 @@ public struct GridPointer: Hashable, Sendable {
     /// The pointer left the grid, so the next name waits again.
     public mutating func leave() {
         over = nil
+        hushed = nil
         label = .cold
+    }
+
+    /// A click launched the icon: its name hides, and stays hidden while the pointer rests on it.
+    public mutating func launched(_ icon: Int) {
+        hushed = icon
     }
 
     /// A press before the name shows keeps it from showing on the held icon.
