@@ -24,6 +24,9 @@ hotbar-drive: drive Hotbar (or a stand-in) on this Mac the way a user does, and 
   fixture PATH [--pages N]            write the fixture library launch gives the app (HOTBAR_LIBRARY; 3 pages), e.g. for the bench
   idle --pid N [--seconds S]          CPU time, wake-ups and footprint of a process over S seconds (default 300); posts nothing
   reorder --pid PID --from I --to J   drag the icon in cell I of PID's open shelf onto cell J with real mouse events (bench)
+  capture-stand-in --marker PATH [--hotkey COMBO] [--overlay-now] [--hold S] [--quit]
+                                      a screenshot tool's stand-in for the P cases: holds COMBO as CleanShot does and puts up
+                                      a full-screen overlay on its press (or at once); posts nothing, writes JSON lines to PATH
 
 Input commands start a listen-only guard that aborts on any event this process did not post, wait for
 --idle S seconds of HIDIdleTime first (default 10; --immediate skips the wait), and accept --dry-run.
@@ -412,6 +415,8 @@ do {
         let report = try Idle.measure(pid: pid, seconds: options.double("seconds", 300))
         print(json(report, pretty: true))
         exit(report["ok"] as? Bool == true ? 0 : 1)
+    case "capture-stand-in":
+        try CaptureStandIn.run(options)
     case "screenshot":
         guard let path = options.positional.first else { throw DriveError.usage("screenshot PATH") }
         guard Shots.allowed else { throw DriveError.refused("screen capture is not granted to this process; nothing captured, nothing requested") }

@@ -2,14 +2,13 @@ import Foundation
 
 extension Library {
     /// What a library started over after an unreadable one holds: one page of the apps in the user's Dock, in Dock order.
-    /// A first run starts from `Onboarding.startingLibrary()` instead.
+    /// A first run starts from `Onboarding.startingLibrary()` instead. The page has no shortcut; page shortcuts are opt-in.
     /// Each app goes in through `apply`, so a repeat or a 25th app is refused like any other edit and skipped.
     /// Nothing is written until the user changes something.
     public static func firstLaunch(dockApps: [AppRef]) -> Library {
         var library = Library(emptyPage: "Everyday")
         let page = library.pages[0].id
         try? library.apply(.setToggleShortcut(.legacyToggle))
-        try? library.apply(.setPageShortcut(page, library.nextFreePageShortcut))
         for app in dockApps {
             try? library.apply(.addApp(app, page: page))
         }

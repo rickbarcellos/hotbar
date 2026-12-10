@@ -81,9 +81,9 @@ final class SettingsModel {
         shelf.stateLog?.record(.settingChanged, reason: log, page: page)
     }
 
-    /// "Untitled", appended with the lowest free ⌥⌘N, or none once all nine are taken (Paper 20b).
+    /// "Untitled", appended with no shortcut (Paper 20b); the row's recorder shows Record.
     func addPage() -> PageID {
-        let page = Page(title: "Untitled", shortcut: library.nextFreePageShortcut)
+        let page = Page.added()
         change([.addPage(page)], log: "page_added", page: page.id)
         return page.id
     }

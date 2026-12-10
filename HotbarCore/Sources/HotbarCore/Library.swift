@@ -53,8 +53,8 @@ public struct Page: Identifiable, Hashable, Codable, Sendable {
     public let id: PageID
     public var title: String
     public var items: [AppRef]
-    /// Nil means none (Settings › Pages shows Record). A new page gets `Library.nextFreePageShortcut`, and a schema 1
-    /// file's pages get the ⌥⌘N they had by position (`Library.positionalShortcuts`).
+    /// Nil means none (Settings › Pages shows Record). Page shortcuts are opt-in: no page gets one unless the user records
+    /// it, and a schema 1 file's pages keep the ⌥⌘N they had by position (`Library.positionalShortcuts`).
     public var shortcut: Shortcut?
     public var colorway: Colorway?
 
@@ -65,6 +65,9 @@ public struct Page: Identifiable, Hashable, Codable, Sendable {
         self.shortcut = shortcut
         self.colorway = colorway
     }
+
+    /// The page Settings › Pages adds: "Untitled", empty and with no shortcut.
+    public static func added() -> Page { Page(title: "Untitled") }
 }
 
 /// The user's pages. Every value satisfies the invariants in `validate`; `apply` is the only way to change one.
@@ -97,13 +100,6 @@ public struct Library: Hashable, Sendable {
     /// Each page's shortcut, aligned with `pages`.
     public var pageShortcuts: [Shortcut?] {
         pages.map(\.shortcut)
-    }
-
-    /// The lowest ⌥⌘1 to ⌥⌘9 nothing else uses, for a new page; none once all nine are taken.
-    public var nextFreePageShortcut: Shortcut? {
-        var taken = Set(pages.compactMap(\.shortcut))
-        if let toggleShortcut { taken.insert(toggleShortcut) }
-        return Self.digitKeyCodes.lazy.map { Shortcut(keyCode: $0, modifiers: [.option, .command]) }.first { !taken.contains($0) }
     }
 
     /// What schema 1 meant by a page without its own shortcut: ⌥⌘N for the Nth of the first nine pages when no other page
