@@ -399,6 +399,7 @@ struct OffOnCard: View {
         HStack(spacing: 12) {
             Text(title)
                 .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
@@ -408,6 +409,7 @@ struct OffOnCard: View {
             }
             .padding(2)
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.08)))
+            .fixedSize()
         }
         .padding(.leading, 14)
         .padding(.trailing, 10)
