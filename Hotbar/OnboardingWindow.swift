@@ -333,7 +333,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
         window.standardWindowButton(.zoomButton)?.isEnabled = false
         let hosting = NSHostingView(rootView: OnboardingView(model: model))
-        hosting.sizingOptions = [.preferredContentSize]
+        hosting.safeAreaRegions = []
         window.contentView = hosting
         window.delegate = self
         model.onFinish = { [weak self] in self?.finish() }
@@ -357,7 +357,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     private func place() {
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main
         else { return window.center() }
-        window.layoutIfNeeded()
+        if let content = window.contentView { window.setContentSize(content.fittingSize) }
         let visible = screen.visibleFrame
         let size = window.frame.size
         let corner = NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - visible.height / 6)
