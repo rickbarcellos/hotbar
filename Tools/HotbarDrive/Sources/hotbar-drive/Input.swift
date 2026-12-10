@@ -181,6 +181,34 @@ final class Input {
         }
     }
 
+    /// Modifiers down and up with no key between, as fingers starting a shortcut whose key another app takes.
+    func tapModifiers(_ names: [String]) throws {
+        let mods = try names.map { name -> (code: CGKeyCode, flag: CGEventFlags) in
+            guard let m = modifierKeys[name] else { throw DriveError.usage("unknown modifier \(name)") }
+            return m
+        }
+        trace("modifiers", ["names": names])
+        do {
+            var flags: CGEventFlags = []
+            for m in mods {
+                flags.insert(m.flag)
+                try post(key(m.code, down: true, flags: flags, modifier: true))
+                heldKeys.append((m.code, flags))
+                try pause(0.012)
+            }
+            try pause(0.05)
+            for m in mods.reversed() {
+                flags.remove(m.flag)
+                try post(key(m.code, down: false, flags: flags, modifier: true))
+                heldKeys.removeLast()
+                try pause(0.012)
+            }
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
     func type(_ text: String) throws {
         trace("type", ["text": text])
         do {

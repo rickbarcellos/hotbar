@@ -796,6 +796,13 @@ final class Run {
         return typed
     }
 
+    /// Quits and opens the app again on the library it has now, keeping its preferences: a user quitting and coming back.
+    func relaunchKeeping(_ library: URL) throws {
+        guard !dry else { return record("would-relaunch", ["library": library.path, "keeps": true]) }
+        try relaunch(on: library)
+        try baseline(env)
+    }
+
     private func relaunch(on library: URL, env extra: [String: String] = [:], freshDefaults: Bool = false, whileOpening: () throws -> Void = {}) throws {
         let old = targetPID
         let r = try Lifecycle.relaunch(&s, library: library, env: extra, freshDefaults: freshDefaults, whileOpening: whileOpening)
@@ -805,13 +812,13 @@ final class Run {
 
     /// Runs body, then relaunches the app on a fresh copy of the standard fixture whatever body did, so the cases after
     /// it find the three pages launch wrote, unedited.
-    func restoringFixture(_ body: () throws -> Void) throws {
+    func restoringFixture(freshDefaults: Bool = false, _ body: () throws -> Void) throws {
         var failure: Error?
         do { try body() } catch { failure = error }
         if !dry {
             input.releaseAll()
             try Fixture.write(to: s.fixtureURL)
-            try relaunch(on: s.fixtureURL)
+            try relaunch(on: s.fixtureURL, freshDefaults: freshDefaults)
         }
         if let failure { throw failure }
     }
