@@ -41,6 +41,8 @@ final class ShelfController {
     private var outsideClickMonitor: Any?
     private var mouseUpMonitor: Any?
     private var finishShowPending = false
+    /// Onboarding's Look and Done steps show the shelf beside their window, which keeps key.
+    private var takesKeyOnShow = true
     private var commitObserver: CFRunLoopObserver?
     private var screenObserver: (any NSObjectProtocol)?
     private var activationObserver: (any NSObjectProtocol)?
@@ -122,6 +124,24 @@ final class ShelfController {
         hide(dismissal)
     }
 
+    /// Opens the shelf where its placement puts it, leaving keyboard focus with the onboarding window.
+    func showBesideOnboarding() {
+        guard !state.isShown else { return }
+        takesKeyOnShow = false
+        trigger(.reopenOther)
+        if !state.isShown { takesKeyOnShow = true }
+    }
+
+    /// Closes a shelf onboarding opened, leaving focus with the onboarding window.
+    func closeForOnboarding() {
+        if state.dismiss(.esc) { hide(.esc, logged: "onboarding", handsBack: false) }
+    }
+
+    /// Onboarding finished with the shelf open: it takes keyboard focus as if just opened.
+    func takeKeyIfShown() {
+        if state.isShown { panel.makeKey() }
+    }
+
     // MARK: Show and hide
 
     /// The frame-critical half: placement, the page strip, order in. `finishShow` runs after Core Animation's commit.
@@ -153,7 +173,8 @@ final class ShelfController {
         guard state.isShown else { return }
         let interval = signposter.beginInterval("finishShow", id: signposter.makeSignpostID())
         panel.warming = false
-        panel.makeKey()
+        if takesKeyOnShow { panel.makeKey() }
+        takesKeyOnShow = true
         view.syncMenu()
         countAskDay()
         if outsideClickMonitor == nil {

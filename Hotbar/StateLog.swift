@@ -37,6 +37,11 @@ final class StateLog {
         case feedbackOpened = "feedback_opened"
         case feedbackSent = "feedback_sent"
         case feedbackClosed = "feedback_closed"
+        case onboardingOpened = "onboarding_opened"
+        case onboardingStep = "onboarding_step"
+        case onboardingAnswer = "onboarding_answer"
+        case onboardingTrial = "onboarding_trial"
+        case onboardingClosed = "onboarding_closed"
     }
 
     private struct Line: Encodable {

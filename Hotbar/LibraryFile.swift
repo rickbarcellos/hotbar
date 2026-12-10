@@ -15,6 +15,8 @@ enum LibraryFile {
         let notice: LibraryLoadPlan.Notice?
         /// Where an unreadable library was moved, for Show File.
         let kept: URL?
+        /// No library and no backup, and nothing went wrong: first run, which onboarding asks about.
+        let fresh: Bool
     }
 
     static var url: URL {
@@ -47,6 +49,8 @@ enum LibraryFile {
             (library, lastGood) = (decoded.library, primary.data)
         case let (.backup, _, .decoded(decoded)):
             (library, lastGood) = (decoded.library, backup.data)
+        case (.firstLaunch, _, _) where plan.notice == nil:
+            (library, lastGood) = (Onboarding.startingLibrary(), nil)
         default:
             (library, lastGood) = (.firstLaunch(dockApps: dockApps()), nil)
         }
@@ -54,7 +58,7 @@ enum LibraryFile {
             log.error("\(url.path): \(String(describing: notice)), loaded \(String(describing: plan.source)), kept \(kept?.path ?? "-")")
         }
         return Loaded(library: library, writer: writable ? LibraryWriter(url: url, backup: backupURL, lastGood: lastGood) : nil,
-                      notice: plan.notice, kept: kept)
+                      notice: plan.notice, kept: kept, fresh: plan.source == .firstLaunch && plan.notice == nil)
     }
 
     private static func read(_ url: URL) -> (read: LibraryRead, data: Data?) {
@@ -87,7 +91,7 @@ enum LibraryFile {
         return nil
     }
 
-    private static func dockApps() -> [AppRef] {
+    static func dockApps() -> [AppRef] {
         DockApps.parse(UserDefaults(suiteName: "com.apple.dock")?.array(forKey: "persistent-apps") ?? [])
     }
 }

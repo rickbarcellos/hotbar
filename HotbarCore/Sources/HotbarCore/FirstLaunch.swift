@@ -1,7 +1,8 @@
 import Foundation
 
 extension Library {
-    /// What a first launch shows while no library file exists: one page of the apps in the user's Dock, in Dock order.
+    /// What a library started over after an unreadable one holds: one page of the apps in the user's Dock, in Dock order.
+    /// A first run starts from `Onboarding.startingLibrary()` instead.
     /// Each app goes in through `apply`, so a repeat or a 25th app is refused like any other edit and skipped.
     /// Nothing is written until the user changes something.
     public static func firstLaunch(dockApps: [AppRef]) -> Library {

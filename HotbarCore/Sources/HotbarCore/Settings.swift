@@ -101,7 +101,7 @@ extension Placement: Codable {
 }
 
 extension Shortcut {
-    /// ⌃⌥⌘H: the toggle every library had before the shortcut recorder, kept for files from then and for a first launch
-    /// until onboarding asks.
+    /// ⌃⌥⌘H: the toggle every library had before the shortcut recorder, kept for files from then and for a library
+    /// started over after an unreadable one.
     public static let legacyToggle = Shortcut(keyCode: 0x04, modifiers: [.control, .option, .command])
 }
