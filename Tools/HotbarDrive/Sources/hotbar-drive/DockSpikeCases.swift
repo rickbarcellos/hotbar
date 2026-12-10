@@ -947,9 +947,12 @@ private func findDockItem(bundleID: String) -> (el: AXUIElement, frame: CGRect)?
 
 private func restartDockAndWait() throws {
     _ = shell("/usr/bin/killall", ["Dock"])
-    try pause(0.5)
-    _ = try waitUntil(5.0) { World.dockPID != nil && dockAXList() != nil }
-    try pause(0.5)
+    try pause(0.8)
+    _ = try waitUntil(8.0) {
+        guard let list = dockAXList(), let f = AX.frame(list), f.width > 100 || f.height > 100 else { return false }
+        return World.dock()?.host != nil
+    }
+    try pause(0.6)
 }
 
 private let dockUpDeepDiveProbe = Case(
@@ -1483,5 +1486,158 @@ private let launchBounceBenchCase = Case(
     r.check("spike P3 bounce bench ran all sequences cleanly", seqSet.count >= 18 && exitCode == 0, "sequences=\(seqSet.count), exit=\(exitCode), hitches=\(hitches), lateCommits=\(commitsLate)/\(commitsTotal)")
 }
 
-let dockSpikeCases: [Case] = [dockUpProbe, launchBounceProbe, dockUpDeepDiveProbe, launchBounceBenchCase]
+
+private let dockUpFinalChecks = Case(
+    "P1C", "spike",
+    "Part A remaining checks: coredock_tilesize_rounded drift+prefs+race+SIGKILL, plus AXList AXFocused",
+    env: Env(autohide: true, orientation: .bottom, magnification: false)
+) { r in
+    guard !r.dry else { return }
+    defer {
+        writeProbeMode(nil)
+        _ = try? r.baseline(Env(autohide: true, orientation: .bottom, magnification: false))
+    }
+    try? FileManager.default.removeItem(atPath: probeLogPath)
+
+    @MainActor func shelfBounds() -> CGRect? {
+        World.windows(pid: r.targetPID).first { $0.bounds.width > 200 && $0.bounds.height > 150 }?.bounds
+    }
+
+    @MainActor func isShelfOpen() -> Bool {
+        shelfBounds() != nil
+    }
+
+    @MainActor func closeAndWaitHidden() throws -> Bool {
+        if isShelfOpen() {
+            try r.input.press("esc")
+            _ = try waitUntil(1.5) { !isShelfOpen() }
+        }
+        try r.input.move(to: probeAway, duration: 0.05)
+        return try waitUntil(2.5) { World.dock()?.revealed == false }
+    }
+
+    // 7b: Rounded drift + com.apple.dock.plist mutation + 0ms fast-flick (3 trials)
+    do {
+        writeProbeMode("coredock_tilesize_rounded")
+        _ = shell("/usr/bin/defaults", ["delete", "com.apple.dock", "tilesize"])
+        try restartDockAndWait()
+        let prefsBefore = readDockPrefsSnapshot()
+        var fastCount = 0
+        var fastDetails: [[String: Any]] = []
+        for trial in 1...3 {
+            try r.input.move(to: probeAway, duration: 0.04)
+            try waitForDockHidden(2.5)
+            let click = try DockDriver.target(r.s.appURL, input: r.input)
+            guard let list2 = dockAXList(), let base2 = AX.frame(list2) else { continue }
+            try r.input.click(at: click.point, glide: false)
+            try r.input.move(to: CGPoint(x: click.point.x, y: max(80, click.point.y - 220)), duration: 0.03)
+            _ = try waitUntil(1.0) { isShelfOpen() }
+            let hold = sampleDockAxis(list2, seconds: 1.0, baseline: base2, edge: .bottom)
+            if hold.stayedUp { fastCount += 1 }
+            let hid = try closeAndWaitHidden()
+            fastDetails.append(["trial": trial, "stayed_up": hold.stayedUp, "max_delta_y": hold.maxDeltaY, "after_close_hid": hid])
+        }
+        let prefsAfter = readDockPrefsSnapshot()
+        r.record("p1c-tilesize-rounded-drift-and-race", [
+            "tilesize_before": prefsBefore.tilesize,
+            "tilesize_after": prefsAfter.tilesize,
+            "prefs_bytes_changed": prefsBefore.bytes != prefsAfter.bytes,
+            "fast_stayed_count": fastCount,
+            "fast_trials": fastDetails,
+        ])
+        r.note("P1C.7b[tilesize_rounded drift+race]: tilesize '\(prefsBefore.tilesize)'->'\(prefsAfter.tilesize)' prefsChanged=\(prefsBefore.bytes != prefsAfter.bytes) fastFlick=\(fastCount)/3")
+    }
+
+    // 7c: coredock_tilesize_rounded + SIGKILL crash recovery
+    do {
+        writeProbeMode("coredock_tilesize_rounded")
+        try r.input.move(to: probeAway, duration: 0.04)
+        try waitForDockHidden(2.5)
+        let mKill = r.mark()
+        _ = try r.clickDock()
+        _ = try r.expectShow("dock", since: mKill)
+        try pause(0.08)
+        if let shelf2 = shelfBounds() {
+            try r.input.move(to: CGPoint(x: shelf2.midX, y: shelf2.midY), duration: 0.1)
+        }
+        try pause(0.5)
+        let heldBeforeKill = World.dock()?.revealed ?? false
+        let killedPID = r.targetPID
+        kill(killedPID, SIGKILL)
+        try pause(0.25)
+        try r.input.move(to: probeAway, duration: 0.05)
+        let hidAfterKill = try waitUntil(2.5) { World.dock()?.revealed == false }
+        // Try opening and closing Apple menu to see if normal UI clears overrideShowType 0x10
+        try r.input.move(to: CGPoint(x: 20, y: 12), duration: 0.05)
+        try r.input.click(at: CGPoint(x: 20, y: 12), glide: false)
+        try pause(0.25)
+        try r.input.press("esc")
+        try r.input.move(to: probeAway, duration: 0.05)
+        let hidAfterMenu = try waitUntil(2.0) { World.dock()?.revealed == false }
+        // Also try hovering into the Dock and back out to see if mouse-leave clears 0x10!
+        var hidAfterDockHover = hidAfterMenu
+        if !hidAfterMenu, let list = dockAXList(), let f = AX.frame(list) {
+            try r.input.move(to: CGPoint(x: f.midX, y: f.midY), duration: 0.06)
+            try pause(0.15)
+            try r.input.move(to: probeAway, duration: 0.06)
+            hidAfterDockHover = try waitUntil(2.0) { World.dock()?.revealed == false }
+        }
+        r.record("p1c-tilesize-sigkill", [
+            "killed_pid": killedPID,
+            "held_before_kill": heldBeforeKill,
+            "dock_hid_after_sigkill": hidAfterKill,
+            "dock_hid_after_apple_menu": hidAfterMenu,
+            "dock_hid_after_dock_hover": hidAfterDockHover,
+        ])
+        r.note("P1C.7c[tilesize_rounded SIGKILL]: heldBefore=\(heldBeforeKill) hidAfterKill9=\(hidAfterKill) hidAfterAppleMenu=\(hidAfterMenu) hidAfterDockHover=\(hidAfterDockHover)")
+        if !hidAfterDockHover {
+            try restartDockAndWait()
+        }
+        writeProbeMode(nil)
+        try r.relaunchKeeping(r.s.libraryURL)
+    }
+
+    // 8. AXList AXFocused = true (DockKeyFocus overrideShowType = 0x20)
+    do {
+        writeProbeMode(nil)
+        try r.baseline(Env(autohide: true, orientation: .bottom, magnification: false))
+        try r.input.move(to: probeAway, duration: 0.04)
+        try waitForDockHidden(2.5)
+        let m = r.mark()
+        _ = try r.clickDock()
+        _ = try r.expectShow("dock", since: m)
+        try pause(0.08)
+        guard let list = dockAXList(), let base = AX.frame(list), let shelf = shelfBounds() else {
+            throw DriveError.setup("P1C.8 missing dock list or shelf")
+        }
+        let setErr = AXUIElementSetAttributeValue(list, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        let focusedPIDAfterSet = World.focusedPID()
+        try r.input.move(to: CGPoint(x: shelf.midX, y: shelf.midY), duration: 0.1)
+        let hold = sampleDockAxis(list, seconds: 1.5, baseline: base, edge: .bottom)
+        try r.input.press("esc")
+        try pause(0.25)
+        let shelfClosedOnEsc = !isShelfOpen()
+        _ = AXUIElementSetAttributeValue(list, kAXFocusedAttribute as CFString, kCFBooleanFalse)
+        let hidAfter = try closeAndWaitHidden()
+        r.record("p1c-ax-list-focused", [
+            "ax_set_rc": Int(setErr.rawValue),
+            "focused_pid_after_set": focusedPIDAfterSet ?? NSNull(),
+            "dock_pid": World.dockPID ?? NSNull(),
+            "hotbar_pid": r.targetPID,
+            "hold": hold.json,
+            "shelf_closed_on_escape": shelfClosedOnEsc,
+            "hid_after_clear": hidAfter,
+        ])
+        r.note("P1C.8[AXList AXFocused]: setRC=\(setErr.rawValue) focusedPID=\(focusedPIDAfterSet ?? -1) (dock=\(World.dockPID ?? -1) hotbar=\(r.targetPID)) stayedUp=\(hold.stayedUp) escClosedShelf=\(shelfClosedOnEsc) hidAfter=\(hidAfter)")
+    }
+
+    if let logText = try? String(contentsOfFile: probeLogPath, encoding: .utf8) {
+        let lines = logText.split(separator: "\n").map(String.init)
+        r.record("p1c-probe-app-log", ["line_count": lines.count, "lines": lines])
+    }
+
+    r.check("spike P1C completed final Part A checks", true, "7b, 7c, and 8 recorded")
+}
+
+let dockSpikeCases: [Case] = [dockUpProbe, launchBounceProbe, dockUpDeepDiveProbe, launchBounceBenchCase, dockUpFinalChecks]
 
