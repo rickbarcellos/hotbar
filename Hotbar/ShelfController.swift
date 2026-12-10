@@ -213,9 +213,9 @@ final class ShelfController {
 
     /// Only a left press in the Dock band can be a Dock click on Hotbar, so only it arms the swallow window. A right or
     /// middle press there still hands focus back, but never waits for a left mouse-up that belongs to a later click.
-    /// A pinned shelf stays open (Paper 20l); a click on Hotbar's Dock icon then closes it as a trigger.
+    /// A shelf kept until clicked stays open (Paper 20l); a click on Hotbar's Dock icon then closes it as a trigger.
     private func outsideClick(_ event: NSEvent) {
-        guard !ignoresOutsideClicks, !library.settings.pinned else { return }
+        guard !ignoresOutsideClicks, library.settings.stayOpen.closesOnOutsideClick else { return }
         let pointer = NSEvent.mouseLocation
         let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
         let armed = inDockBand && event.type == .leftMouseDown
@@ -386,7 +386,7 @@ final class ShelfController {
         }
         signposter.endInterval("launch", interval)
         stateLog?.record(.launch, reason: reason, app: app.bundleID)
-        if !library.settings.pinned { dismiss(.launch) }
+        if library.settings.stayOpen.closesOnLaunch { dismiss(.launch) }
     }
 
     /// Rasterizes every page's icons off the main actor at the sharpest screen's scale, each app once however many pages
@@ -472,7 +472,7 @@ final class ShelfController {
 
     /// The settings the shelf draws or behaves by, from the library. Placement is read on the next open.
     private func applySettings() {
-        panel.setPinned(library.settings.pinned)
+        panel.setPinned(library.settings.stayOpen.floats)
         view.setOpacity(library.settings.opacity)
         view.movable = library.settings.placement == .free
         view.numberKeys = library.settings.numberKeys

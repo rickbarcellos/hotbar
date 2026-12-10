@@ -142,6 +142,30 @@ public enum Onboarding {
             }
         }
 
+        /// Moves a picked app to `cell` of the well by the shelf's own drop rule (M4's `dropOutcome`): the cell itself,
+        /// or the end for a cell past the last app. Returns whether the order changed.
+        @discardableResult public mutating func move(_ app: AppRef, to cell: Int) -> Bool {
+            guard var library = well, let page = library.pages.first,
+                  case let .apply(edits) = library.dropOutcome(of: .shelf(app, page: page.id), at: .cell(cell), on: page.id, writable: true),
+                  (try? edits.forEach { try library.apply($0) }) != nil else { return false }
+            apps = library.pages[0].items
+            return true
+        }
+
+        /// The well's cells while `app` is dragged over `cell`, nil marking the gap it would drop into (M4's
+        /// `dropPreview`).
+        public func preview(moving app: AppRef, over cell: Int) -> [AppRef?] {
+            guard let library = well, let page = library.pages.first else { return apps }
+            let source = DragSource.shelf(app, page: page.id)
+            let outcome = library.dropOutcome(of: source, at: .cell(cell), on: page.id, writable: true)
+            return library.dropPreview(of: source, at: .cell(cell), on: page, outcome: outcome)
+        }
+
+        /// The picked apps as a one-page library, so the well reorders with the shelf's drop rules.
+        private var well: Library? {
+            try? Library(pages: [Page(id: PageID(rawValue: "well"), title: Onboarding.untitled, items: apps)])
+        }
+
         /// Adds the app unless it's already there or the page is full. Returns whether it went in.
         @discardableResult public mutating func add(_ app: AppRef) -> Bool {
             guard apps.count < Page.capacity, !apps.contains(where: { $0.path == app.path }) else { return false }

@@ -52,7 +52,7 @@ struct LibraryCodecTests {
 
     @Test func pinnedRoundTrips() throws {
         var library = Library(emptyPage: "A")
-        try library.apply(.setSettings(Settings(pinned: true)))
+        try library.apply(.setSettings(Settings(stayOpen: .untilClicked)))
         #expect(try LibraryCodec.decode(LibraryCodec.encode(library)).library.settings.pinned)
     }
 

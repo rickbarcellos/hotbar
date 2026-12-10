@@ -193,7 +193,7 @@ struct OnboardingAnswerTests {
         let keys = try applied(.numberKeys(true), to: start)
         #expect(keys.settings == Settings(numberKeys: true))
         let pinned = try applied(.pinned(true), to: keys)
-        #expect(pinned.settings == Settings(numberKeys: true, pinned: true))
+        #expect(pinned.settings == Settings(numberKeys: true, stayOpen: .untilClicked))
         #expect(pinned.pages == start.pages)
     }
 
@@ -225,6 +225,38 @@ struct OnboardingAnswerTests {
 }
 
 struct OnboardingDraftTests {
+    @Test func aPickedAppMovesToTheCellItsDroppedOn() {
+        var draft = Onboarding.Draft(apps: [safari, notes, mail])
+        let first = draft.move(mail, to: 0)
+        #expect(first)
+        #expect(draft.apps == [mail, safari, notes])
+        let second = draft.move(mail, to: 2)
+        #expect(second)
+        #expect(draft.apps == [safari, notes, mail])
+    }
+
+    @Test func aDropPastTheLastAppGoesToTheEnd() {
+        var draft = Onboarding.Draft(apps: [safari, notes, mail])
+        let moved = draft.move(safari, to: 20)
+        #expect(moved)
+        #expect(draft.apps == [notes, mail, safari])
+    }
+
+    @Test func aDropOnItsOwnCellOrOfAnUnpickedAppChangesNothing() {
+        var draft = Onboarding.Draft(apps: [safari, notes])
+        let own = draft.move(notes, to: 1)
+        let unpicked = draft.move(mail, to: 0)
+        #expect(!own)
+        #expect(!unpicked)
+        #expect(draft.apps == [safari, notes])
+    }
+
+    @Test func thePreviewOpensAGapWhereTheAppWouldLand() {
+        let draft = Onboarding.Draft(apps: [safari, notes, mail])
+        #expect(draft.preview(moving: mail, over: 0) == [nil, safari, notes])
+        #expect(draft.preview(moving: safari, over: 2) == [notes, mail, nil])
+    }
+
     @Test func theDraftSurvivesAQuit() {
         let draft = Onboarding.Draft(title: "Work", apps: [safari], icon: .tide, opacity: 0.8, placement: .dock(.end), numberKeys: false, pinned: true)
         #expect(Onboarding.Draft(stored: draft.stored) == draft)

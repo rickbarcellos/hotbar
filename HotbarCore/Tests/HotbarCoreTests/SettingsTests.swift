@@ -46,6 +46,127 @@ struct SettingsCodingTests {
     }
 }
 
+struct StayOpenMigrationTests {
+    private func decode(_ json: String) throws -> Settings {
+        try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+    }
+
+    @Test func aFileFromBeforeTheChoiceKeepsPinOpen() throws {
+        #expect(try decode(#"{"pinned": true}"#).stayOpen == .untilClicked)
+        #expect(try decode(#"{"pinned": false}"#).stayOpen == .standard)
+        #expect(try decode("{}").stayOpen == .standard)
+    }
+
+    @Test func theNewChoiceWinsOverPinned() throws {
+        #expect(try decode(#"{"stayOpen": "whilePointerInside", "pinned": true}"#).stayOpen == .whilePointerInside)
+        #expect(try decode(#"{"stayOpen": "standard", "pinned": true}"#).stayOpen == .standard)
+    }
+
+    @Test func anUnknownChoiceFallsBackToPinned() throws {
+        #expect(try decode(#"{"stayOpen": "forever", "pinned": true}"#).stayOpen == .untilClicked)
+        #expect(try decode(#"{"stayOpen": 2}"#).stayOpen == .standard)
+    }
+
+    @Test(arguments: StayOpen.allCases)
+    func everyChoiceRoundTripsAndWritesPinnedForOlderBuilds(_ stayOpen: StayOpen) throws {
+        let data = try JSONEncoder().encode(Settings(stayOpen: stayOpen))
+        #expect(try JSONDecoder().decode(Settings.self, from: data).stayOpen == stayOpen)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["stayOpen"] as? String == stayOpen.rawValue)
+        #expect(object["pinned"] as? Bool == (stayOpen == .untilClicked))
+    }
+
+    @Test func pinOpenReadsAndWritesTheChoice() {
+        var settings = Settings(stayOpen: .whilePointerInside)
+        #expect(!settings.pinned)
+        settings.pinned = true
+        #expect(settings.stayOpen == .untilClicked)
+        settings.pinned = false
+        #expect(settings.stayOpen == .standard)
+    }
+}
+
+struct StayOpenPolicyTests {
+    @Test func eachChoiceClosesOnItsOwnEvents() {
+        #expect(StayOpen.standard.closesOnOutsideClick && StayOpen.standard.closesOnLaunch && !StayOpen.standard.closesWhenPointerLeaves)
+        #expect(StayOpen.whilePointerInside.closesOnOutsideClick && !StayOpen.whilePointerInside.closesOnLaunch)
+        #expect(StayOpen.whilePointerInside.closesWhenPointerLeaves)
+        #expect(!StayOpen.untilClicked.closesOnOutsideClick && !StayOpen.untilClicked.closesOnLaunch && !StayOpen.untilClicked.closesWhenPointerLeaves)
+        #expect(StayOpen.allCases.filter(\.floats) == [.untilClicked])
+    }
+}
+
+struct PointerStayTests {
+    @Test func aShelfOpenedAwayFromThePointerWaitsForAVisit() {
+        var stay = PointerStay()
+        stay.pointer(inside: false, at: 0)
+        #expect(!stay.armed)
+        #expect(stay.deadline == nil)
+        #expect(!stay.closes(at: 60))
+    }
+
+    @Test func leavingClosesAfterTheGrace() {
+        var stay = PointerStay()
+        stay.pointer(inside: true, at: 0)
+        stay.pointer(inside: false, at: 1)
+        #expect(stay.deadline == 1 + stay.wait)
+        #expect(!stay.closes(at: 1 + stay.wait / 2))
+        #expect(stay.closes(at: 1 + stay.wait))
+    }
+
+    @Test func brushingPastTheEdgeKeepsItOpen() {
+        var stay = PointerStay()
+        stay.pointer(inside: true, at: 0)
+        stay.pointer(inside: false, at: 1)
+        stay.pointer(inside: true, at: 1.1)
+        #expect(stay.deadline == nil)
+        #expect(!stay.closes(at: 5))
+    }
+
+    @Test func moreMovesOutsideDontPushTheDeadline() {
+        var stay = PointerStay()
+        stay.pointer(inside: true, at: 0)
+        stay.pointer(inside: false, at: 1)
+        stay.pointer(inside: false, at: 1.2)
+        #expect(stay.deadline == 1 + stay.wait)
+    }
+}
+
+struct DockAutohideTimingTests {
+    @Test func unsetValuesTakeMacOSDefaults() {
+        let timing = DockAutohideTiming(autohideDelay: nil, autohideTimeModifier: nil)
+        #expect(timing == .standard)
+        #expect(timing.leaveWait == 0.7)
+    }
+
+    @Test func theWaitFollowsTheDock() {
+        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: 0.1), autohideTimeModifier: NSNumber(value: 0.25)).leaveWait == 0.35)
+        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: 1), autohideTimeModifier: NSNumber(value: 1.5)).leaveWait == 2.5)
+        #expect(DockAutohideTiming(autohideDelay: "0.3", autohideTimeModifier: " 0.2 ").leaveWait == 0.5)
+    }
+
+    @Test func eachValueFallsBackOnItsOwn() {
+        let timing = DockAutohideTiming(autohideDelay: NSNumber(value: 0), autohideTimeModifier: "fast")
+        #expect(timing.delay == 0)
+        #expect(timing.duration == DockAutohideTiming.standard.duration)
+    }
+
+    @Test func anInstantDockStillLeavesAMomentAndASlowOneIsCapped() {
+        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: 0), autohideTimeModifier: NSNumber(value: 0)).leaveWait == DockAutohideTiming.shortest)
+        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: -1), autohideTimeModifier: NSNumber(value: -1)).leaveWait == DockAutohideTiming.shortest)
+        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: 30), autohideTimeModifier: NSNumber(value: 2)).leaveWait == DockAutohideTiming.longest)
+        #expect(DockAutohideTiming(autohideDelay: NSNumber(value: Double.nan), autohideTimeModifier: nil) == .standard)
+    }
+
+    @Test func pointerModeWaitsForTheDocksTiming() {
+        var stay = PointerStay(dock: DockAutohideTiming(delay: 0, duration: 1))
+        stay.pointer(inside: true, at: 0)
+        stay.pointer(inside: false, at: 2)
+        #expect(!stay.closes(at: 2.9))
+        #expect(stay.closes(at: 3))
+    }
+}
+
 struct PlacementCodingTests {
     private func json<T: Encodable>(_ value: T) throws -> String {
         let encoder = JSONEncoder()
