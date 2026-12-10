@@ -15,9 +15,7 @@ extension Shortcut {
 
 /// Registers the toggle and page shortcuts with Carbon, which needs no permission. `reconcile` keeps the registrations in
 /// step with the library, touching only the combinations that changed; each registration's id maps to its target, so a
-/// press finds its page by id even after the pages move. Carbon sends a combination to every app that registered it, so
-/// Hotbar never shares one: a combination another app holds is skipped when registering, and given up on a press when the
-/// other app took it later.
+/// press finds its page by id even after the pages move.
 final class HotKeyCenter {
     fileprivate static weak var current: HotKeyCenter?
     private static let log = Logger(subsystem: "app.hotbar.Hotbar", category: "hotkey")
@@ -76,16 +74,16 @@ final class HotKeyCenter {
                 registrations[shortcut]?.target = target
                 continue
             }
-            if isTaken(shortcut) {
-                Self.log.info("\(shortcut.display, privacy: .public) belongs to another app; not registered")
-                failed.append(shortcut)
-                continue
-            }
             let id = nextID
             nextID += 1
-            if register(shortcut, id: id, target: target) {
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers,
+                                             EventHotKeyID(signature: hotKeySignature, id: id), GetApplicationEventTarget(), 0, &ref)
+            if status == noErr, let ref {
+                registrations[shortcut] = Registration(ref: ref, id: id, target: target)
                 changed = true
             } else {
+                Self.log.error("RegisterEventHotKey \(shortcut.display, privacy: .public) failed: \(status)")
                 failed.append(shortcut)
             }
         }
@@ -108,35 +106,9 @@ final class HotKeyCenter {
         return status == eventHotKeyExistsErr
     }
 
-    private func register(_ shortcut: Shortcut, id: UInt32, target: ShortcutTarget) -> Bool {
-        var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers,
-                                         EventHotKeyID(signature: hotKeySignature, id: id), GetApplicationEventTarget(), 0, &ref)
-        guard status == noErr, let ref else {
-            Self.log.error("RegisterEventHotKey \(shortcut.display, privacy: .public) failed: \(status)")
-            return false
-        }
-        registrations[shortcut] = Registration(ref: ref, id: id, target: target)
-        return true
-    }
-
     fileprivate func pressed(_ id: UInt32) {
-        guard let (shortcut, registration) = registrations.first(where: { $0.value.id == id }) else { return }
-        guard ownsAlone(shortcut, registration) else { return }
-        onPress?(registration.target)
-    }
-
-    /// Whether Hotbar is the only app holding the combination. Another app may have registered it after Hotbar did, and
-    /// then the press is that app's too (CleanShot's capture on ⌥⌘1): Hotbar lets the combination go, ignores the press
-    /// and logs the combination as failed until the next reconcile.
-    private func ownsAlone(_ shortcut: Shortcut, _ registration: Registration) -> Bool {
-        UnregisterEventHotKey(registration.ref)
-        registrations[shortcut] = nil
-        if !isTaken(shortcut), register(shortcut, id: registration.id, target: registration.target) { return true }
-        Self.log.info("\(shortcut.display, privacy: .public) is another app's too; let go")
-        if !failed.contains(shortcut) { failed.append(shortcut) }
-        stateLog?.record(.hotkeys, reason: failed.map(\.display).joined(separator: ","), index: registrations.count)
-        return false
+        guard let target = registrations.values.first(where: { $0.id == id })?.target else { return }
+        onPress?(target)
     }
 }
 
