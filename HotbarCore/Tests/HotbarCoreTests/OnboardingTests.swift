@@ -58,7 +58,7 @@ struct OnboardingLaunchTests {
         #expect(library.pages.count == 1)
         #expect(library.pages[0].title == "Untitled")
         #expect(library.pages[0].items.isEmpty)
-        #expect(library.pages[0].shortcut == Shortcut(keyCode: 0x12, modifiers: [.option, .command]))
+        #expect(library.pages[0].shortcut == nil)
         #expect(library.toggleShortcut == nil)
         #expect(library.settings == Settings())
     }

@@ -222,15 +222,18 @@ struct PageShortcutTests {
         #expect(library.pageShortcuts == [nil, pageOne])
     }
 
-    @Test func aNewPageGetsTheLowestFreeOptionCommandDigit() throws {
-        let library = try Library(pages: [page("a", shortcut: optionCommand(0x12)), page("b", shortcut: optionCommand(0x14))],
-                                  toggleShortcut: optionCommand(0x13))
-        #expect(library.nextFreePageShortcut == optionCommand(0x15))
+    @Test func anAddedPageGetsNoShortcutAndLeavesTheOthers() throws {
+        var library = try Library(pages: [page("a", shortcut: optionCommand(0x12))], toggleShortcut: optionCommand(0x13))
+        let added = Page.added()
+        try library.apply(.addPage(added))
+        #expect(added.title == "Untitled" && added.items.isEmpty)
+        #expect(library.pageShortcuts == [optionCommand(0x12), nil])
+        #expect(library.toggleShortcut == optionCommand(0x13))
     }
 
-    @Test func noneOnceAllNineAreTaken() throws {
-        let digits: [UInt16] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19]
-        let library = try Library(pages: digits.enumerated().map { page("p\($0.offset)", shortcut: optionCommand($0.element)) })
-        #expect(library.nextFreePageShortcut == nil)
+    @Test func anAddedPageGetsNoneEvenWithEveryDigitFree() throws {
+        var library = try Library(pages: [page("a")])
+        try library.apply(.addPage(Page.added()))
+        #expect(library.pageShortcuts == [nil, nil])
     }
 }

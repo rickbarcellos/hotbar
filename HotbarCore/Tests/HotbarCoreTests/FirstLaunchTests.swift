@@ -39,5 +39,6 @@ struct FirstLaunchTests {
         let library = Library.firstLaunch(dockApps: [])
         #expect(library.pages.count == 1)
         #expect(library.pages[0].items.isEmpty)
+        #expect(library.pageShortcuts == [nil])
     }
 }

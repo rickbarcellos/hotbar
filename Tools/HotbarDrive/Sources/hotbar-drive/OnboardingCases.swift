@@ -84,7 +84,7 @@ private func firstRun(_ r: Run, _ id: String) throws -> URL {
     let opened = try r.next("onboarding_opened", since: m, timeout: 3)
     r.check("app log: onboarding_opened at welcome", opened.map { $0.reason == "welcome" }, opened?.summary ?? "no onboarding_opened within 3 s; \(saw(r, m))")
     let hotkeys = r.dry ? nil : r.events(since: m).last { $0.event == "hotkeys" }
-    r.check("app log: one hotkey registered (the first page's \u{2325}\u{2318}1), no toggle assumed", r.dry ? nil : hotkeys?.index == 1,
+    r.check("app log: no hotkey registered: no toggle and no page shortcut assumed", r.dry ? nil : hotkeys?.index == 0,
             hotkeys?.summary ?? "no hotkeys line")
     r.check("outside: no library file yet", r.dry ? nil : !FileManager.default.fileExists(atPath: file.path), file.path)
     try front(r)
@@ -111,9 +111,11 @@ private func useRecommended(_ r: Run) throws {
     let m = r.mark()
     try press(r, "Use \(recommended)")
     try expectAnswer(r, "shortcut_use=\(recommended)", since: m)
-    let hotkeys = try r.next("hotkeys", since: m) { ($0.index ?? 0) == 2 }
-    r.check("app log: two hotkeys now, \u{2325}\u{21E7}Space and \u{2325}\u{2318}1", hotkeys != nil, hotkeys?.summary ?? saw(r, m))
+    let hotkeys = try r.next("hotkeys", since: m) { ($0.index ?? 0) == 1 }
+    r.check("app log: one hotkey now, \u{2325}\u{21E7}Space", hotkeys != nil, hotkeys?.summary ?? saw(r, m))
     try expectSaved(r, since: m)
+    r.check("outside: the first page has no shortcut (page shortcuts are opt-in)", r.dry ? nil : firstPage(r)["shortcut"] == nil || firstPage(r)["shortcut"] is NSNull,
+            "page \(firstPage(r))")
     let t = toggle(r)
     r.check("outside: the library's toggle is \u{2325}\u{21E7}Space (key code 49, modifiers 6)", r.dry ? nil : (t?["keyCode"] as? Int) == 49 && (t?["modifiers"] as? Int) == 6,
             "toggleShortcut \(t.map { "\($0)" } ?? "none")")
@@ -398,7 +400,7 @@ private let resume = Case("O3", "onboarding", "Quitting partway and relaunching 
         r.check("outside: the toggle and the page name survived", r.dry ? nil : (t?["keyCode"] as? Int) == 49 && firstPage(r)["title"] as? String == "Mid",
                 "toggle \(t.map { "\($0)" } ?? "none"), page \(firstPage(r))")
         let hotkeys = r.dry ? nil : r.events(since: m).last { $0.event == "hotkeys" }
-        r.check("app log: two hotkeys after the relaunch", r.dry ? nil : hotkeys?.index == 2, hotkeys?.summary ?? "no hotkeys line")
+        r.check("app log: one hotkey after the relaunch, the toggle", r.dry ? nil : hotkeys?.index == 1, hotkeys?.summary ?? "no hotkeys line")
         m = r.mark()
         try press(r, "Back")
         try expectStep(r, "firstPage", title: "First page", since: m)
@@ -408,22 +410,21 @@ private let resume = Case("O3", "onboarding", "Quitting partway and relaunching 
     }
 }
 
-// O4: the recorder is Settings' own: a clash names its owner with Used by and Replace takes it; a press that never comes
+// O4: the recorder is Settings' own. With page shortcuts opt-in, the first page holds none, so \u{2325}\u{2318}1 is free and
+// becomes the toggle at once (Used by and Replace are K5's, on pages with recorded shortcuts); a press that never comes
 // through says so after 3 s.
-private let recorder = Case("O4", "onboarding", "The Shortcut step's recorder says Used by, offers Replace, and catches a press that never arrives", blocked: standIn) { r in
+private let recorder = Case("O4", "onboarding", "The Shortcut step's recorder takes \u{2325}\u{2318}1 at once because no page holds it, and catches a press that never arrives", blocked: standIn) { r in
     try r.restoringFixture(freshDefaults: true) {
         _ = try firstRun(r, "O4")
         try getStarted(r)
         var m = r.mark()
         try r.panelKey("opt+cmd+1")
         let taken = try r.next("shortcut_recorded", since: m)
-        r.check("app log: shortcut_recorded hotbar for \u{2325}\u{2318}1", taken.map { $0.reason == "hotbar" && $0.path == "\u{2325}\u{2318}1" }, taken?.summary ?? saw(r, m))
-        try pause(0.3)
-        r.check("AX: Used by Untitled", r.dry ? nil : r.onboardingWindow?.texts.contains("Used by Untitled") == true, "texts \(r.onboardingWindow?.texts.prefix(30) ?? [])")
-        r.observe("used by")
-        m = r.mark()
-        try press(r, "Replace")
+        r.check("app log: shortcut_recorded available for \u{2325}\u{2318}1", taken.map { $0.reason == "available" && $0.path == "\u{2325}\u{2318}1" }, taken?.summary ?? saw(r, m))
         try expectSaved(r, since: m)
+        try pause(0.3)
+        r.check("AX: no Used by line", r.dry ? nil : r.onboardingWindow?.texts.contains { $0.hasPrefix("Used by") } == false, "texts \(r.onboardingWindow?.texts.prefix(30) ?? [])")
+        r.observe("recorded")
         let t = toggle(r)
         r.check("outside: the toggle is \u{2325}\u{2318}1 and the page has none", r.dry ? nil : (t?["keyCode"] as? Int) == 18 && (firstPage(r)["shortcut"] == nil || firstPage(r)["shortcut"] is NSNull),
                 "toggle \(t.map { "\($0)" } ?? "none"), page \(firstPage(r))")

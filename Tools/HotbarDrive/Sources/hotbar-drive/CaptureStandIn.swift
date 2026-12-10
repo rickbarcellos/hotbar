@@ -13,7 +13,7 @@ enum CaptureStandIn {
     private static var quits = false
 
     static func run(_ o: Options) throws -> Never {
-        guard let path = o.flags["marker"] else { throw DriveError.usage("capture-stand-in --marker PATH [--hotkey COMBO] [--overlay-now] [--hold S] [--quit] [--time-checks N]") }
+        guard let path = o.flags["marker"] else { throw DriveError.usage("capture-stand-in --marker PATH [--hotkey COMBO] [--overlay-now] [--hold S] [--quit]") }
         FileManager.default.createFile(atPath: path, contents: nil)
         marker = FileHandle(forWritingAtPath: path)
         hold = o.double("hold", 1.0)
@@ -30,7 +30,6 @@ enum CaptureStandIn {
             var ref: EventHotKeyRef?
             let status = RegisterEventHotKey(code, modifiers, EventHotKeyID(signature: 0x4844_5349, id: 1), GetApplicationEventTarget(), 0, &ref)
             write("registered", ["combo": combo, "status": Int(status)])
-            if let n = o.flags["time-checks"].flatMap(Int.init) { timeChecks(n) }
         }
         if o.has("overlay-now") {
             DispatchQueue.main.async { show(reason: "launch") }
@@ -72,33 +71,6 @@ enum CaptureStandIn {
                 exit(0)
             }
         }
-    }
-
-    /// What Hotbar's press-time check costs: give a combination up, test it with an exclusive registration and take it
-    /// back, n times, on a combination this process holds alone.
-    private static func timeChecks(_ n: Int) {
-        let code = UInt32(kVK_ANSI_0), modifiers = UInt32(cmdKey | optionKey | controlKey | shiftKey)
-        var ref: EventHotKeyRef?
-        guard RegisterEventHotKey(code, modifiers, EventHotKeyID(signature: 0x4844_5349, id: 2), GetApplicationEventTarget(), 0, &ref) == noErr else {
-            return write("time_checks", ["error": "could not register the timing combination"])
-        }
-        var ns: [UInt64] = []
-        for _ in 0..<n {
-            let t0 = nowNs()
-            if let ref { UnregisterEventHotKey(ref) }
-            var test: EventHotKeyRef?
-            let status = RegisterEventHotKey(code, modifiers, EventHotKeyID(signature: 0x4844_5349, id: 0), GetApplicationEventTarget(),
-                                             OptionBits(kEventHotKeyExclusive), &test)
-            if let test { UnregisterEventHotKey(test) }
-            ref = nil
-            _ = RegisterEventHotKey(code, modifiers, EventHotKeyID(signature: 0x4844_5349, id: 2), GetApplicationEventTarget(), 0, &ref)
-            ns.append(nowNs() - t0)
-            if status != noErr { return write("time_checks", ["error": "the test registration came back \(status)"]) }
-        }
-        if let ref { UnregisterEventHotKey(ref) }
-        let sorted = ns.sorted()
-        write("time_checks", ["n": n, "median_us": Double(sorted[n / 2]) / 1000, "p95_us": Double(sorted[n * 95 / 100]) / 1000,
-                              "max_us": Double(sorted[n - 1]) / 1000])
     }
 
     private static func carbon(_ combo: String) throws -> (UInt32, UInt32) {

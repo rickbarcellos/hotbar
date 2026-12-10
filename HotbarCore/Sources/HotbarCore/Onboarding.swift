@@ -79,12 +79,10 @@ public enum Onboarding {
         }
     }
 
-    /// The library first run starts from: one empty page with the first free page shortcut (DESIGN.md's ⌥⌘1) and no
-    /// toggle, so skipping the shortcut leaves none.
+    /// The library first run starts from: one empty page and no shortcut at all, so skipping the shortcut leaves none.
+    /// Page shortcuts are opt-in (DESIGN.md): the user records one in Settings.
     public static func startingLibrary() -> Library {
-        var library = Library(emptyPage: untitled)
-        try? library.apply(.setPageShortcut(library.pages[0].id, library.nextFreePageShortcut))
-        return library
+        Library(emptyPage: untitled)
     }
 
     /// Whether Continue is on: the shortcut needs one, the first page a name, and the picks a pick.

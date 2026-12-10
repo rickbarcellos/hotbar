@@ -9,7 +9,7 @@ The shelf shows one page of the user's library at a time: its title, a hairline,
 
 ## How to get to it (user POV)
 
-- Open the shelf. The pages come from `~/Library/Application Support/Hotbar/library.json`. With no file and no readable `library.backup.json` beside it, it starts from one empty "Untitled" page with ⌥⌘1 and no Show shelf shortcut, opens onboarding ([Onboarding](./onboarding.md)) and writes nothing until an answer does. A missing file with a readable backup opens the backup. A file it can't read is set aside, and the backup, or else up to 24 of the Dock's apps on a page titled "Everyday" with ⌃⌥⌘H, opens under a notice strip. A newer Hotbar's file opens read-only (J7).
+- Open the shelf. The pages come from `~/Library/Application Support/Hotbar/library.json`. With no file and no readable `library.backup.json` beside it, it starts from one empty "Untitled" page with no shortcut (page shortcuts are opt-in) and no Show shelf shortcut, opens onboarding ([Onboarding](./onboarding.md)) and writes nothing until an answer does. A missing file with a readable backup opens the backup. A file it can't read is set aside, and the backup, or else up to 24 of the Dock's apps on a page titled "Everyday" with ⌃⌥⌘H, opens under a notice strip. A newer Hotbar's file opens read-only (J7).
 - Rest the pointer on an icon, then move to the next one.
 
 ## Driving it with hotbar-drive

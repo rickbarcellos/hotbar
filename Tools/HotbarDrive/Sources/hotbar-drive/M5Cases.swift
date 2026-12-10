@@ -54,7 +54,7 @@ private func openSettingsFromGear(_ r: Run, _ e: StateEvent?) throws -> HotbarWi
     return w
 }
 
-private func closeSettings(_ r: Run, _ w: HotbarWindow?) throws {
+func closeSettings(_ r: Run, _ w: HotbarWindow?) throws {
     let m = r.mark()
     try r.closeWindow(w, "Settings")
     let closed = try r.next("settings_closed", since: m)
@@ -241,7 +241,7 @@ private let shortcutRecorder = Case("K3", "settings", "Settings › Shortcuts re
 // MARK: Settings › Pages: the recorder's clear and Replace, and deleting a page
 
 /// Settings from the gear on a relaunch onto this case's own copy of the fixture, on its Pages tab.
-private func pagesTab(_ r: Run, _ id: String, _ pages: [Fixture.Page]) throws -> HotbarWindow? {
+func pagesTab(_ r: Run, _ id: String, _ pages: [Fixture.Page]) throws -> HotbarWindow? {
     try r.relaunch(id) { try Fixture.write(pages, to: $0) }
     let e = try openShelf(r)
     let w = try openSettingsFromGear(r, e)
@@ -251,15 +251,15 @@ private func pagesTab(_ r: Run, _ id: String, _ pages: [Fixture.Page]) throws ->
 }
 
 /// A page's recorder pill, the AX button "<title> shortcut".
-private func pill(_ w: HotbarWindow?, _ page: Fixture.Page) -> Control? { w?.control("\(page.title) shortcut", roles: [kAXButtonRole]) }
+func pill(_ w: HotbarWindow?, _ page: Fixture.Page) -> Control? { w?.control("\(page.title) shortcut", roles: [kAXButtonRole]) }
 
 /// A pill with no shortcut draws Record; its AX value is Record or None.
-private func showsRecord(_ c: Control?) -> Bool? { c.map { ["Record", "None"].contains($0.value) } }
+func showsRecord(_ c: Control?) -> Bool? { c.map { ["Record", "None"].contains($0.value) } }
 
 /// The library file's pages as JSON, in order.
-private func filePages(_ r: Run) -> [[String: Any]] { libraryJSON(r)["pages"] as? [[String: Any]] ?? [] }
+func filePages(_ r: Run) -> [[String: Any]] { libraryJSON(r)["pages"] as? [[String: Any]] ?? [] }
 
-private func fileShortcut(_ r: Run, _ index: Int) -> [String: Any]? {
+func fileShortcut(_ r: Run, _ index: Int) -> [String: Any]? {
     let pages = filePages(r)
     return index < pages.count ? pages[index]["shortcut"] as? [String: Any] : nil
 }
@@ -267,7 +267,7 @@ private func fileShortcut(_ r: Run, _ index: Int) -> [String: Any]? {
 private func describe(_ shortcut: [String: Any]?) -> String { shortcut.map { "key code \($0["keyCode"] ?? "?"), modifiers \($0["modifiers"] ?? "?")" } ?? "none" }
 
 /// Clicks a pill and expects Hotbar's hotkeys off and the AX value Recording.
-private func startRecording(_ r: Run, _ w: HotbarWindow?, _ page: Fixture.Page) throws -> HotbarWindow? {
+func startRecording(_ r: Run, _ w: HotbarWindow?, _ page: Fixture.Page) throws -> HotbarWindow? {
     let m = r.mark()
     try r.click(pill(w, page), "\(page.title)'s recorder", in: w, on: .window)
     let off = try r.next("hotkeys", since: m)
@@ -279,7 +279,7 @@ private func startRecording(_ r: Run, _ w: HotbarWindow?, _ page: Fixture.Page) 
 }
 
 /// The hotkeys line after a recorder change: count registered, none failing, then saved.
-private func expectHotkeys(_ r: Run, _ count: Int, since m: Int) throws {
+func expectHotkeys(_ r: Run, _ count: Int, since m: Int) throws {
     let on = try r.next("hotkeys", since: m) { ($0.index ?? 0) > 0 }
     r.check("app log: the hotkeys come back, \(count) of them, none failing", on.map { $0.index == count && $0.reason == nil }, on?.summary ?? "no hotkeys line within 1.5 s; \(saw(r, m))")
     let saved = try r.next("saved", since: m)
