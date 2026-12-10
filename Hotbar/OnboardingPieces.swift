@@ -486,10 +486,10 @@ struct ClosesOnCard: View {
                 Text(stayOpen.label)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(selected ? Color.white : OnboardingStyle.label)
-                    .lineLimit(1)
+                    .fixedSize()
                 if tagged { RecommendedTag(onAccent: selected) }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
             .frame(maxWidth: grows ? .infinity : nil)
             .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.accentColor : .clear))

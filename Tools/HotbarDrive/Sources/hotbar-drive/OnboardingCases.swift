@@ -248,7 +248,7 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         r.check("app log: the shelf never took key on Look", r.dry ? nil : !r.events(since: m).contains { $0.event == "became_key" }, saw(r, m))
         expectPrimary(r, "Continue", enabled: false)
         let track = control(r, "Opacity")
-        r.check("AX: Look waits on a bare track, no slider and no value above it", r.dry ? nil : track.map { $0.value == "Not set" }
+        r.check("AX: Look waits on a bare track, no slider and no value above it", r.dry ? nil : track.map { $0.role != kAXSliderRole && $0.value != "60" }
             .map { $0 && r.onboardingWindow?.has("60%") == false }, track?.summary ?? "no Opacity track")
         r.observe("look waiting")
         if let track {

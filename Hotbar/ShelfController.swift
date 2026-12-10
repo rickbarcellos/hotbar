@@ -43,6 +43,8 @@ final class ShelfController {
     /// Closes on Pointer leaves: the leave rule, the tracking area's owner and the check due when the wait ends.
     private var pointerStay: PointerStay?
     private var pointerWatcher: PointerWatcher?
+    private var pointerMonitor: Any?
+    private var pointerInside = false
     private var pointerCheck: DispatchWorkItem?
     /// The page menu, a context menu or an icon drag is up: Pointer leaves waits for it to end.
     private var menuOpen = false
@@ -592,6 +594,7 @@ final class ShelfController {
         open.canChooseDirectories = false
         open.directoryURL = URL(fileURLWithPath: "/Applications")
         open.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+        open.appearance = NSAppearance(named: .darkAqua)
         openPanelUp = true
         NSApp.activate()
         open.begin { [weak self] response in
@@ -658,13 +661,26 @@ final class ShelfController {
         let dock = UserDefaults(suiteName: "com.apple.dock")
         var stay = PointerStay(dock: DockAutohideTiming(autohideDelay: dock?.object(forKey: "autohide-delay"),
                                                         autohideTimeModifier: dock?.object(forKey: "autohide-time-modifier")))
-        stay.pointer(inside: panel.frame.contains(NSEvent.mouseLocation), at: CACurrentMediaTime())
+        pointerInside = panel.frame.contains(NSEvent.mouseLocation)
+        stay.pointer(inside: pointerInside, at: CACurrentMediaTime())
         pointerStay = stay
-        let watcher = PointerWatcher { [weak self] inside in self?.pointer(inside: inside) }
+        let watcher = PointerWatcher { [weak self] in self?.pointerMoved() }
         let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: watcher)
         view.addTrackingArea(area)
         watcher.area = area
         pointerWatcher = watcher
+        pointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) {
+            [weak self] _ in self?.pointerMoved()
+        }
+    }
+
+    /// Where the pointer is decides, not which window is under it: a window that opens over the shelf under a still
+    /// pointer (a launched app's) sends the tracking area an exit, but the pointer hasn't left.
+    private func pointerMoved() {
+        let inside = panel.frame.contains(NSEvent.mouseLocation)
+        guard inside != pointerInside else { return }
+        pointerInside = inside
+        pointer(inside: inside)
     }
 
     private func stopWatchingPointer() {
@@ -672,6 +688,8 @@ final class ShelfController {
         pointerCheck = nil
         if let area = pointerWatcher?.area { view.removeTrackingArea(area) }
         pointerWatcher = nil
+        if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
+        pointerMonitor = nil
         pointerStay = nil
     }
 
@@ -697,6 +715,7 @@ final class ShelfController {
         if panel.frame.contains(NSEvent.mouseLocation) {
             stay.pointer(inside: true, at: CACurrentMediaTime())
             pointerStay = stay
+            pointerInside = true
             return
         }
         guard !menuOpen, !dragging, !openPanelUp, !popover.isShown, !session.filterMenuOpen else { return }
@@ -708,6 +727,7 @@ final class ShelfController {
         guard state.isShown, pointerStay != nil, pointerCheck == nil, !panel.frame.contains(NSEvent.mouseLocation) else { return }
         pointer(inside: true)
         pointer(inside: false)
+        pointerInside = false
     }
 
     // MARK: Ask card
@@ -925,12 +945,12 @@ extension DockPreferences {
     }
 }
 
-/// Owns Pointer leaves' tracking area on the shelf and reports each enter and exit.
+/// Owns Pointer leaves' tracking area on the shelf; each enter and exit asks for the pointer's place again.
 private final class PointerWatcher: NSResponder {
-    let changed: (Bool) -> Void
+    let changed: () -> Void
     var area: NSTrackingArea?
 
-    init(_ changed: @escaping (Bool) -> Void) {
+    init(_ changed: @escaping () -> Void) {
         self.changed = changed
         super.init()
     }
@@ -938,8 +958,8 @@ private final class PointerWatcher: NSResponder {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override func mouseEntered(with event: NSEvent) { changed(true) }
-    override func mouseExited(with event: NSEvent) { changed(false) }
+    override func mouseEntered(with event: NSEvent) { changed() }
+    override func mouseExited(with event: NSEvent) { changed() }
 }
 
 /// The context menu's target: each item runs the closure it holds as its represented object.

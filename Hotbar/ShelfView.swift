@@ -476,6 +476,7 @@ final class ShelfView: NSView, NSDraggingSource {
     override func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard display == nil, resultsView.isHidden, layout.viewport.contains(point) else { return }
+        update { $0.leave() }
         onEvent?(.contextMenu(icon(at: event), event))
     }
 
