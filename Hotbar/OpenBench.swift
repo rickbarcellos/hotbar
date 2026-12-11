@@ -263,6 +263,12 @@ enum QueryProbe {
         row["miss_fallbacks"] = Double(fallbacks - misses)
         row["after_miss_hits"] = Double(shelf.view.resultsView.shown.count)
         row["stale_mac"] = shelf.session.macApps.isEmpty ? 0 : 1
+        shelf.view.numberKeys = true
+        let first = shelf.view.resultsView.shown.first
+        shelf.view.setHeldDigit(.init(keyCode: 18, index: 0, onPage: false))
+        shelf.searchChanged("cale")
+        row["target_changed"] = first != nil && !shelf.view.resultsView.shown.isEmpty && shelf.view.resultsView.shown.first != first ? 1 : 0
+        row["changed_held"] = shelf.view.heldDigit == nil ? 0 : 1
         try? JSONEncoder().encode(row).write(to: output, options: .atomic)
         NSApp.terminate(nil)
     }
