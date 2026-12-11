@@ -189,6 +189,77 @@ private func expectNoFlip(_ r: Run, _ what: String, since m: Int) throws {
             r.events(since: m).filter { $0.event == "page" || $0.event == "hide" }.map(\.summary).joined(separator: " | "))
 }
 
+private func checkPageFocus(_ r: Run, long: Fixture.Page, short: Fixture.Page, empty: Fixture.Page) throws {
+    func arrows(_ count: Int) throws {
+        let m = r.mark()
+        for _ in 0..<count { try r.shelfKey("right") }
+        let index = count - 1
+        let focus = try r.next("focus", since: m) { $0.reason == "arrow" && $0.index == index }
+        r.check("app log: Right selects cell \(index)", focus != nil, focus?.summary ?? "no matching focus")
+        r.observe("selected cell \(index)")
+    }
+
+    func noSelection(_ page: Fixture.Page) throws -> Bool {
+        guard r.dry || r.lastPage == page.id else {
+            r.check("app log: \(page.title) is current before Return", false, r.lastPage ?? "no page")
+            return false
+        }
+        let m = r.mark()
+        try r.shelfKey("return")
+        try pause(0.6)
+        let events = r.events(since: m)
+        let quiet = !events.contains { ["launch", "hide", "popover_opened"].contains($0.event) }
+        let alive = World.alive(r.targetPID)
+        let open = r.shelfWindow(r.last) != nil
+        r.check("app log: Return on \(page.title) opens nothing", quiet, events.map(\.summary).joined(separator: " | "))
+        r.check("outside: Hotbar survives Return on \(page.title) with the shelf open", alive && open,
+                "alive \(alive), shelf visible \(open)")
+        return r.dry || (quiet && alive && open)
+    }
+
+    func jump(_ number: Int, to page: Fixture.Page) throws {
+        let m = r.mark()
+        try r.pageShortcut(number)
+        try expectFlip(r, to: page, reason: "shortcut", since: m)
+    }
+
+    let m = r.mark()
+    try r.pageShortcut(1)
+    pageShown(r, try r.expectShow("page_shortcut", since: m), long, "page shortcut")
+    try arrows(6)
+    try jump(2, to: short)
+    guard try noSelection(short) else { return }
+    try arrows(1)
+    try jump(3, to: empty)
+    guard try noSelection(empty) else { return }
+
+    try jump(1, to: long)
+    try arrows(6)
+    for (key, page) in [("pagedown", short), ("pageup", long)] {
+        let start = r.mark()
+        try r.shelfKey(key)
+        try expectFlip(r, to: page, reason: "key", since: start)
+        let focus = try r.next("focus", since: start)
+        r.check("app log: \(key) carries focus to cell 0", focus.map { $0.reason == "page" && $0.index == 0 }, focus?.summary ?? "no focus")
+    }
+    try jump(2, to: short)
+    guard try noSelection(short) else { return }
+    try arrows(1)
+    try r.close()
+    let reopen = r.mark()
+    try r.pageShortcut(2)
+    pageShown(r, try r.expectShow("page_shortcut", since: reopen), short, "reopen")
+    guard try noSelection(short) else { return }
+    try arrows(1)
+    let selected = r.mark()
+    try r.shelfKey("return")
+    let launch = try r.next("launch", since: selected)
+    r.check("app log: Return on a fresh selection launches Calculator",
+            launch.map { $0.app == calculator && $0.reason == "return" }, launch?.summary ?? "no launch")
+    try r.expectHide("launch", since: selected)
+    try r.expectFront(calculator, "Calculator comes to the front", timeout: 5)
+}
+
 /// A swipe over the grid, 24 steps by default. Returns the state-log mark taken before it.
 private func swipe(_ r: Run, _ e: StateEvent?, _ dy: Int32, dx: Int32 = 0, steps: Int = 24, interval: Double = 0.016) throws -> Int {
     let m = r.mark()
@@ -1185,6 +1256,21 @@ private let checklistCases: [Case] = [
         let one = try r.expectShow("page_shortcut", since: m6)
         pageShown(r, one, pages[0], "\u{2325}\u{2318}1")
         try r.close()
+    },
+    Case("H7", "pages", "Shortcuts and close clear the selection. Page Down and Page Up carry it.", blocked: { r in
+        noPages(r) ?? noCalculator(r) ?? (r.page.count < 6 ? "needs six apps on page 1" : nil)
+    }) { r in
+        guard let long = r.pages.first, let app = long.items.first(where: { $0.path == Fixture.calculator }) else {
+            throw DriveError.setup("Calculator missing")
+        }
+        let short = Fixture.Page(id: "short", title: "Short", items: [app])
+        let empty = Fixture.Page(id: "empty", title: "Empty", items: [])
+        try r.restoringFixture {
+            try r.relaunch("H7") { try Fixture.write([long, short, empty], to: $0, settings: [:]) }
+            try r.launching([calculator]) {
+                try checkPageFocus(r, long: long, short: short, empty: empty)
+            }
+        }
     },
     Case("J1", "filling", "An app dragged in from Finder, with a page shortcut pressed mid-drag, lands in the cell it's dropped on", blocked: { noFinderDrag($0) }) { r in
         let pages = Fixture.pages(), page = pages[1]
