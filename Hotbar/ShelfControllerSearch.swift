@@ -6,11 +6,11 @@ import HotbarCore
 struct SearchSession {
     var query = ShelfQuery()
     var searching = false
-    var facts: [String: AppFacts]?
+    var running: Set<String> = []
+    var facts: [String: ShelfFacts]?
     var factsTask: Task<Void, Never>?
     var macApps: [MacApp] = []
-    /// The text the apps on this Mac were asked for.
-    var macText = ""
+    var macRequest: (text: String, id: UUID)?
     var filterMenuOpen = false
     /// A filter picked before the facts landed logs its count once they do.
     var filterLogPending = false
@@ -40,7 +40,6 @@ extension ShelfController {
         guard session.searching else {
             session.searching = true
             session.query.text = text
-            loadFacts()
             refreshResults()
             if session.query.hasText { logSearch() }
             return
@@ -56,9 +55,7 @@ extension ShelfController {
     func closeSearch(_ reason: String) {
         session.searching = false
         session.query.text = ""
-        session.macApps = []
-        session.macText = ""
-        macSearch.stop()
+        stopMacSearch()
         stateLog?.record(.searchClosed, reason: reason)
         refreshResults()
     }
@@ -89,11 +86,11 @@ extension ShelfController {
 
     /// Closing the shelf clears both, with the reason close.
     func endSession() {
-        guard session.isActive || session.factsTask != nil else { return }
+        guard session.isActive || session.factsTask != nil || session.facts != nil else { return }
         if session.searching { stateLog?.record(.searchClosed, reason: "close") }
         if session.query.filter != nil { stateLog?.record(.filterCleared, reason: "close") }
         session.factsTask?.cancel()
-        macSearch.stop()
+        stopMacSearch()
         session = SearchSession(query: ShelfQuery(scope: session.query.scope))
         setAskHidden(false)
         view.show(nil)
@@ -120,26 +117,34 @@ extension ShelfController {
         let results = currentResults
         if case let .search(sections) = results, sections.isEmpty {
             searchMac()
-        } else if !session.macApps.isEmpty || !session.macText.isEmpty {
-            session.macApps = []
-            session.macText = ""
-            macSearch.stop()
+        } else {
+            stopMacSearch()
         }
         view.show(ShelfView.Display(searching: session.searching, filter: session.query.filter, scope: session.query.scope,
                                     results: results, macApps: session.macApps))
     }
 
     private var currentResults: ShelfResults {
-        ShelfResults.of(session.query, pages: pages, current: pages[lastPageIndex].id, facts: session.facts ?? baseFacts, now: Date())
+        guard session.query.hasText || session.query.filter != nil else { return .page }
+        return ShelfResults.of(session.query, pages: pages, current: pages[lastPageIndex].id,
+                               facts: currentFacts(filtered: session.query.filter != nil), now: Date())
     }
 
-    /// The names and missing apps the shelf already knows, so search answers before Spotlight's facts land.
-    private var baseFacts: [String: AppFacts] {
-        allApps.reduce(into: [:]) { $0[$1.path] = AppFacts(name: view.name(of: $1), missing: view.missing[$1.path] != nil) }
+    private func currentFacts(filtered: Bool) -> [String: AppFacts] {
+        allApps.reduce(into: [:]) { facts, app in
+            var fact = AppFacts(name: view.name(of: app), missing: view.missing[app.path] != nil)
+            if filtered {
+                let metadata = session.facts?[app.path]
+                fact.running = session.running.contains(app.bundleID)
+                fact.lastUsed = metadata?.lastUsed
+                fact.category = metadata?.category
+            }
+            facts[app.path] = fact
+        }
     }
 
     private var categories: [String] {
-        ShelfResults.categories(pages: pages, current: pages[lastPageIndex].id, scope: session.query.scope, facts: session.facts ?? baseFacts)
+        ShelfResults.categories(pages: pages, current: pages[lastPageIndex].id, scope: session.query.scope, facts: currentFacts(filtered: true))
     }
 
     /// Unknown until the facts land; then whether Spotlight has any last-used date at all.
@@ -147,22 +152,19 @@ extension ShelfController {
         session.facts.map { $0.values.contains { $0.lastUsed != nil } } ?? true
     }
 
-    /// Once per open, off the main actor.
     private func loadFacts() {
         guard session.facts == nil, session.factsTask == nil else { return }
         let apps = allApps
-        let names = apps.reduce(into: [String: String]()) { $0[$1.path] = view.name(of: $1) }
-        let missing = Set(view.missing.keys)
 #if HOTBAR_ICON_BENCH
         QueryProbe.snapshots += 1
         let snap = MachTime.absoluteNs()
 #endif
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        session.running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
 #if HOTBAR_ICON_BENCH
         QueryProbe.snapshot = MachTime.absoluteNs() - snap
 #endif
         session.factsTask = Task { [weak self] in
-            let facts = await ShelfFacts.read(apps, names: names, missing: missing, running: running)
+            let facts = await ShelfFacts.read(apps)
             guard !Task.isCancelled, let self else { return }
             session.factsTask = nil
             session.facts = facts
@@ -173,7 +175,7 @@ extension ShelfController {
             if session.filterMenuOpen {
                 view.updateFilterMenu(categories: categories, datesKnown: datesKnown, filter: session.query.filter)
             }
-            guard session.isActive else { return }
+            guard let filter = session.query.filter, filter != .running else { return }
             refreshResults()
             if session.filterLogPending { logFilter() }
         }
@@ -182,8 +184,9 @@ extension ShelfController {
     /// No matches in Hotbar: Spotlight looks for apps on this Mac, once per text.
     private func searchMac() {
         let text = session.query.text
-        guard text != session.macText else { return }
-        session.macText = text
+        guard text != session.macRequest?.text else { return }
+        let id = UUID()
+        session.macRequest = (text, id)
 #if HOTBAR_ICON_BENCH
         QueryProbe.fallbacks += 1
 #endif
@@ -191,10 +194,17 @@ extension ShelfController {
         let excluding = Set(allApps.map(\.path))
         let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
         macSearch.search(text, excluding: excluding, limit: 6, scale: scale) { [weak self] apps in
-            guard let self, session.searching, session.macText == text else { return }
+            guard let self, session.macRequest?.id == id else { return }
             session.macApps = apps
             refreshResults()
         }
+    }
+
+    private func stopMacSearch() {
+        guard session.macRequest != nil else { return }
+        session.macRequest = nil
+        session.macApps = []
+        macSearch.stop()
     }
 
     private func logSearch() {
@@ -203,7 +213,7 @@ extension ShelfController {
 
     private func logFilter() {
         guard let filter = session.query.filter else { return }
-        guard session.facts != nil else {
+        guard filter == .running || session.facts != nil else {
             session.filterLogPending = true
             return
         }
