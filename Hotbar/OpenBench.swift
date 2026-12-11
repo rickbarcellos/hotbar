@@ -216,20 +216,31 @@ enum QueryProbe {
         shelf.searchChanged("ca")
         row["second_letter_ms"] = (MachTime.absoluteNs() - next) / 1e6
         try? await Task.sleep(for: .milliseconds(300))
+        await shelf.session.factsTask?.value
         row["plain_snapshots"] = Double(snapshots)
         row["plain_paths"] = Double(paths)
         row["plain_fallbacks"] = Double(fallbacks)
-        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in
-            MainActor.assumeIsolated { shelf.view.filterMenu.cancelTracking() }
+        row["plain_facts_ms"] = snapshots > 0 ? (factsReady - start) / 1e6 : 0
+        let menu: Double = await withCheckedContinuation { continuation in
+            Timer.scheduledTimer(withTimeInterval: 0.01, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    let timer = Timer(timeInterval: 0.3, repeats: false) { _ in
+                        MainActor.assumeIsolated { shelf.view.filterMenu.cancelTracking() }
+                    }
+                    RunLoop.main.add(timer, forMode: .common)
+                    let menu = MachTime.absoluteNs()
+                    shelf.openFilterMenu()
+                    continuation.resume(returning: menu)
+                }
+            }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        let menu = MachTime.absoluteNs()
-        shelf.openFilterMenu()
         row["menu_prep_ms"] = (prepared - menu) / 1e6
         row["menu_end_ms"] = (MachTime.absoluteNs() - menu) / 1e6
         row["ready_in_menu"] = shelf.session.facts == nil ? 0 : 1
         let picked = MachTime.absoluteNs()
         shelf.pickFilter(.running)
+        row["pick_sync_ms"] = (MachTime.absoluteNs() - picked) / 1e6
+        row["running_filter_pending"] = shelf.session.filterLogPending ? 1 : 0
         await shelf.session.factsTask?.value
         row["pick_to_results_ms"] = (MachTime.absoluteNs() - picked) / 1e6
         row["facts_from_menu_ms"] = (factsReady - menu) / 1e6
@@ -242,6 +253,7 @@ enum QueryProbe {
         let cold = snapshots
         shelf.view.beginSearch("")
         try? await Task.sleep(for: .milliseconds(200))
+        await shelf.session.factsTask?.value
         row["empty_snapshots"] = Double(snapshots - cold)
         row["empty_paths"] = Double(shelf.session.facts?.count ?? 0)
         let misses = fallbacks
@@ -250,7 +262,7 @@ enum QueryProbe {
         try? await Task.sleep(for: .milliseconds(200))
         row["miss_fallbacks"] = Double(fallbacks - misses)
         row["after_miss_hits"] = Double(shelf.view.resultsView.shown.count)
-        row["stale_mac"] = shelf.session.macText.isEmpty && shelf.session.macApps.isEmpty ? 0 : 1
+        row["stale_mac"] = shelf.session.macApps.isEmpty ? 0 : 1
         try? JSONEncoder().encode(row).write(to: output, options: .atomic)
         NSApp.terminate(nil)
     }

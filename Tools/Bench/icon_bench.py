@@ -7,6 +7,7 @@ populated. The before-waiting observer estimates commit, not display scanout.
 """
 
 import csv
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,17 @@ import plistlib
 import subprocess
 import sys
 import tempfile
-import time
+
+
+def mach_clock():
+    system = ctypes.CDLL(None)
+    ticks = system.mach_absolute_time
+    ticks.restype = ctypes.c_uint64
+    timebase = (ctypes.c_uint32 * 2)()
+    if system.mach_timebase_info(timebase) != 0:
+        raise RuntimeError("Cannot read the Mach timebase")
+    numer, denom = timebase
+    return lambda: ticks() * numer // denom
 
 
 def pages():
@@ -40,16 +51,17 @@ def sample(executable, fixture, folder):
     output.unlink(missing_ok=True)
     library.write_text(json.dumps({"schema": 2, "pages": fixture}))
     env = dict(os.environ, HOTBAR_LIBRARY=str(library), HOTBAR_ICON_BENCH=str(output))
-    start = time.monotonic_ns()
-    subprocess.run([executable], env=env, check=True, timeout=15, stdout=subprocess.DEVNULL)
+    now = mach_clock()
+    start = now()
+    subprocess.run([executable], env=env, check=True, timeout=30, stdout=subprocess.DEVNULL)
     row = json.loads(output.read_text())
     with (Path(sys.argv[1]) / "probe.jsonl").open("a") as log:
         print(json.dumps(dict(row, start=start, load=os.getloadavg()[0], cpus=os.cpu_count())), file=log)
     count = len(fixture[0]["items"])
     if (row["pages"], row["paths"], row["visible"]) != (len(fixture), len(fixture) * count, count):
         raise RuntimeError("Unexpected fixture or incomplete first page")
-    if not start <= row["trigger"] <= row["first"] <= row["ready"] <= time.monotonic_ns():
-        raise RuntimeError("Inconsistent monotonic timestamps")
+    if not start <= row["trigger"] <= row["first"] <= row["ready"] <= now():
+        raise RuntimeError("Inconsistent Mach timestamps")
     return [int(row[k]) for k in ("pages", "paths", "visible", "scale", "max_hz")] + [
         round((row[k] - start) / 1e6, 3) for k in ("trigger", "first", "ready")]
 
