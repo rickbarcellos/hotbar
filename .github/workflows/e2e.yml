@@ -146,10 +146,30 @@ jobs:
             python3 Tools/Bench/analyze.py "$csv" > "${csv%.csv}.txt" 2>&1 || true
           }
           # Interleaved on the same VM, so the main build is the yardstick for this branch's numbers.
-          for round in 1 2; do
+          rounds=(1 2)
+          variants=(head)
+          if [[ "$GITHUB_REF_NAME" == drop-through-spike && " $CASES " == *" X1 "* ]]; then
+            git -C baseline rev-parse HEAD > "$bench/baseline.txt"
+            rounds=(1 2 3 4 5)
+            variants=(main head)
+            { uptime; sysctl -n hw.ncpu; } > "$bench/load.txt"
+          fi
+          for round in "${rounds[@]}"; do
             run_bench "$base_app" "$bench/main_$round.csv"
             run_bench "$head_app" "$bench/head_$round.csv"
           done
+          original="$bench"
+          variant_app="$head_app"
+          for variant in "${variants[@]}"; do
+          if [[ "$variant" == main ]]; then
+            head_app="$base_app"
+            bench="$original/main"
+            mkdir -p "$bench"
+            cp "$original/library.json" "$bench/library.json"
+          else
+            head_app="$variant_app"
+            bench="$original"
+          fi
           # The flip bench: this ref flips through the six pages on its own, writes flips.csv and quits.
           open -g -n --env HOTBAR_FLIP_BENCH="$bench/flips.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
           for _ in $(seq 1 200); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
@@ -180,6 +200,8 @@ jobs:
           echo "$reorder" > "$bench/reorder.txt"
           $HD idle --pid "$pid" --seconds "$idle_s" > "$bench/idle.json" || echo "::warning::hidden idle missed its limit on the VM; see idle.json"
           kill "$pid" || true
+          if [[ "$variant" == main ]]; then sleep 2; fi
+          done
           {
             echo "## Bench (Release on the hosted VM: a proxy, not hardware numbers)"
             echo '```'
