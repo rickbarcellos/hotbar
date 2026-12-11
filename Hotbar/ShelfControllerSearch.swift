@@ -153,12 +153,23 @@ extension ShelfController {
         let apps = allApps
         let names = apps.reduce(into: [String: String]()) { $0[$1.path] = view.name(of: $1) }
         let missing = Set(view.missing.keys)
+#if HOTBAR_ICON_BENCH
+        QueryProbe.snapshots += 1
+        let snap = MachTime.absoluteNs()
+#endif
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+#if HOTBAR_ICON_BENCH
+        QueryProbe.snapshot = MachTime.absoluteNs() - snap
+#endif
         session.factsTask = Task { [weak self] in
             let facts = await ShelfFacts.read(apps, names: names, missing: missing, running: running)
             guard !Task.isCancelled, let self else { return }
             session.factsTask = nil
             session.facts = facts
+#if HOTBAR_ICON_BENCH
+            QueryProbe.factsReady = MachTime.absoluteNs()
+            QueryProbe.paths = facts.count
+#endif
             if session.filterMenuOpen {
                 view.updateFilterMenu(categories: categories, datesKnown: datesKnown, filter: session.query.filter)
             }
@@ -173,6 +184,9 @@ extension ShelfController {
         let text = session.query.text
         guard text != session.macText else { return }
         session.macText = text
+#if HOTBAR_ICON_BENCH
+        QueryProbe.fallbacks += 1
+#endif
         session.macApps = []
         let excluding = Set(allApps.map(\.path))
         let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2

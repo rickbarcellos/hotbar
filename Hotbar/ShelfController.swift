@@ -429,7 +429,13 @@ final class ShelfController {
         guard !apps.isEmpty else { return }
         let scale = iconScale
         Task { [weak self] in
+#if HOTBAR_ICON_BENCH
+            let start = MachTime.absoluteNs()
+#endif
             let icons = await ShelfIcon.render(apps, scale: scale)
+#if HOTBAR_ICON_BENCH
+            QueryProbe.renderDuration = MachTime.absoluteNs() - start
+#endif
             guard let self, scale == iconScale else { return }
             var rendered: [String: ShelfIcon] = [:]
             for (app, icon) in zip(apps, icons) { rendered[app.path] = icon }

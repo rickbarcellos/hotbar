@@ -188,11 +188,71 @@ extension OpenBench {
                     "visible": Double(apps.count), "scale": screen.backingScaleFactor,
                     "max_hz": Double(screen.maximumFramesPerSecond),
                 ]
-                try? JSONEncoder().encode(row).write(to: output, options: .atomic)
-                DispatchQueue.main.async { NSApp.terminate(nil) }
+                Task { await QueryProbe.run(shelf, row, output) }
             }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+}
+
+enum QueryProbe {
+    static var prepared = 0.0
+    static var snapshot = 0.0
+    static var factsReady = 0.0
+    static var renderDuration = 0.0
+    static var snapshots = 0
+    static var paths = 0
+    static var fallbacks = 0
+
+    static func run(_ shelf: ShelfController, _ input: [String: Double], _ output: URL) async {
+        var row = input
+        row["render_ms"] = renderDuration / 1e6
+        try? await Task.sleep(for: .milliseconds(200))
+        let start = MachTime.absoluteNs()
+        shelf.view.beginSearch("c")
+        row["first_letter_ms"] = (MachTime.absoluteNs() - start) / 1e6
+        row["matches"] = Double(shelf.view.resultsView.shown.count)
+        let next = MachTime.absoluteNs()
+        shelf.searchChanged("ca")
+        row["second_letter_ms"] = (MachTime.absoluteNs() - next) / 1e6
+        try? await Task.sleep(for: .milliseconds(300))
+        row["plain_snapshots"] = Double(snapshots)
+        row["plain_paths"] = Double(paths)
+        row["plain_fallbacks"] = Double(fallbacks)
+        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in
+            MainActor.assumeIsolated { shelf.view.filterMenu.cancelTracking() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        let menu = MachTime.absoluteNs()
+        shelf.openFilterMenu()
+        row["menu_prep_ms"] = (prepared - menu) / 1e6
+        row["menu_end_ms"] = (MachTime.absoluteNs() - menu) / 1e6
+        row["ready_in_menu"] = shelf.session.facts == nil ? 0 : 1
+        let picked = MachTime.absoluteNs()
+        shelf.pickFilter(.running)
+        await shelf.session.factsTask?.value
+        row["pick_to_results_ms"] = (MachTime.absoluteNs() - picked) / 1e6
+        row["facts_from_menu_ms"] = (factsReady - menu) / 1e6
+        row["snapshot_ms"] = snapshot / 1e6
+        row["filter_snapshots"] = Double(snapshots)
+        row["filter_paths"] = Double(paths)
+        row["active"] = shelf.session.query.filter == .running ? 1 : 0
+        shelf.dismiss(.esc)
+        shelf.trigger(.hotkey)
+        let cold = snapshots
+        shelf.view.beginSearch("")
+        try? await Task.sleep(for: .milliseconds(200))
+        row["empty_snapshots"] = Double(snapshots - cold)
+        row["empty_paths"] = Double(shelf.session.facts?.count ?? 0)
+        let misses = fallbacks
+        shelf.searchChanged("outside-fixture")
+        shelf.searchChanged("calc")
+        try? await Task.sleep(for: .milliseconds(200))
+        row["miss_fallbacks"] = Double(fallbacks - misses)
+        row["after_miss_hits"] = Double(shelf.view.resultsView.shown.count)
+        row["stale_mac"] = shelf.session.macText.isEmpty && shelf.session.macApps.isEmpty ? 0 : 1
+        try? JSONEncoder().encode(row).write(to: output, options: .atomic)
+        NSApp.terminate(nil)
     }
 }
 #endif

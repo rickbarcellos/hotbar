@@ -43,6 +43,8 @@ def sample(executable, fixture, folder):
     start = time.monotonic_ns()
     subprocess.run([executable], env=env, check=True, timeout=15, stdout=subprocess.DEVNULL)
     row = json.loads(output.read_text())
+    with (Path(sys.argv[1]) / "probe.jsonl").open("a") as log:
+        print(json.dumps(dict(row, start=start, load=os.getloadavg()[0], cpus=os.cpu_count())), file=log)
     count = len(fixture[0]["items"])
     if (row["pages"], row["paths"], row["visible"]) != (len(fixture), len(fixture) * count, count):
         raise RuntimeError("Unexpected fixture or incomplete first page")

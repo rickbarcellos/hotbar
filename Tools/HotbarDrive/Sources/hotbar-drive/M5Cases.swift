@@ -1177,4 +1177,12 @@ private let spaceNeutral = Case("E3", "spaces", "Nothing in Hotbar switches Spac
     if r.dry || Spaces.current()[sw.uuid] != sw.from { try r.switchBack(sw) }
 }
 
-let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick, dockTiming, spaceNeutral]
+private let queryBench = Case("L5", "search", "Measure cold launch and query work", blocked: standIn) { r in
+    guard !r.dry else { return }
+    let directory = URL(fileURLWithPath: r.s.out)
+    let run = shell("/usr/bin/python3", ["Tools/Bench/icon_bench.py", directory.path])
+    try run.out.write(to: directory.appendingPathComponent("probe.log"), atomically: true, encoding: .utf8)
+    r.check("probe exited cleanly", run.status == 0, "status \(run.status)")
+}
+
+let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick, dockTiming, spaceNeutral, queryBench]
