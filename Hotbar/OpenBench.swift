@@ -198,6 +198,7 @@ extension OpenBench {
 enum QueryProbe {
     static var prepared = 0.0
     static var snapshot = 0.0
+    static var runningReady = 0.0
     static var factsReady = 0.0
     static var renderDuration = 0.0
     static var snapshots = 0
@@ -240,7 +241,7 @@ enum QueryProbe {
         let picked = MachTime.absoluteNs()
         shelf.pickFilter(.running)
         row["pick_sync_ms"] = (MachTime.absoluteNs() - picked) / 1e6
-        row["running_filter_pending"] = shelf.session.filterLogPending ? 1 : 0
+        row["running_from_menu_ms"] = runningReady == 0 ? 0 : (runningReady - menu) / 1e6
         await shelf.session.factsTask?.value
         row["pick_to_results_ms"] = (MachTime.absoluteNs() - picked) / 1e6
         row["facts_from_menu_ms"] = (factsReady - menu) / 1e6

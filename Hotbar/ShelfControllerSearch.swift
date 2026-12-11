@@ -6,16 +6,22 @@ import HotbarCore
 struct SearchSession {
     var query = ShelfQuery()
     var searching = false
-    var running: Set<String> = []
+    var running: Set<String>?
     var facts: [String: ShelfFacts]?
     var factsTask: Task<Void, Never>?
     var macApps: [MacApp] = []
     var macRequest: (text: String, id: UUID)?
     var filterMenuOpen = false
-    /// A filter picked before the facts landed logs its count once they do.
-    var filterLogPending = false
 
     var isActive: Bool { searching || query.filter != nil }
+
+    var filterReady: Bool {
+        switch query.filter {
+        case nil: true
+        case .running: running != nil
+        default: facts != nil
+        }
+    }
 }
 
 /// Search and filter (DESIGN.md, Filter, No results; architecture.md, Features): the session, its facts and the
@@ -63,7 +69,6 @@ extension ShelfController {
     func clearFilter(_ reason: String) {
         guard session.query.filter != nil else { return }
         session.query.filter = nil
-        session.filterLogPending = false
         stateLog?.record(.filterCleared, reason: reason)
         refreshResults()
     }
@@ -115,7 +120,7 @@ extension ShelfController {
         setAskHidden(session.searching)
         guard session.isActive else { return view.show(nil) }
         let results = currentResults
-        if case let .search(sections) = results, sections.isEmpty {
+        if case let .search(sections) = results, sections.isEmpty, session.filterReady {
             searchMac()
         } else {
             stopMacSearch()
@@ -135,7 +140,7 @@ extension ShelfController {
             var fact = AppFacts(name: view.name(of: app), missing: view.missing[app.path] != nil)
             if filtered {
                 let metadata = session.facts?[app.path]
-                fact.running = session.running.contains(app.bundleID)
+                fact.running = session.running?.contains(app.bundleID) == true
                 fact.lastUsed = metadata?.lastUsed
                 fact.category = metadata?.category
             }
@@ -155,17 +160,25 @@ extension ShelfController {
     private func loadFacts() {
         guard session.facts == nil, session.factsTask == nil else { return }
         let apps = allApps
-#if HOTBAR_ICON_BENCH
-        QueryProbe.snapshots += 1
-        let snap = MachTime.absoluteNs()
-#endif
-        session.running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-#if HOTBAR_ICON_BENCH
-        QueryProbe.snapshot = MachTime.absoluteNs() - snap
-#endif
         session.factsTask = Task { [weak self] in
-            let facts = await ShelfFacts.read(apps)
+            guard !Task.isCancelled else { return }
+#if HOTBAR_ICON_BENCH
+            QueryProbe.snapshots += 1
+            let snap = MachTime.absoluteNs()
+#endif
+            let running = await ShelfFacts.runningBundleIDs()
             guard !Task.isCancelled, let self else { return }
+            session.running = running
+#if HOTBAR_ICON_BENCH
+            QueryProbe.snapshot = MachTime.absoluteNs() - snap
+            QueryProbe.runningReady = MachTime.absoluteNs()
+#endif
+            if session.query.filter == .running {
+                refreshResults()
+                logFilter()
+            }
+            let facts = await ShelfFacts.read(apps)
+            guard !Task.isCancelled else { return }
             session.factsTask = nil
             session.facts = facts
 #if HOTBAR_ICON_BENCH
@@ -177,7 +190,7 @@ extension ShelfController {
             }
             guard let filter = session.query.filter, filter != .running else { return }
             refreshResults()
-            if session.filterLogPending { logFilter() }
+            logFilter()
         }
     }
 
@@ -212,12 +225,7 @@ extension ShelfController {
     }
 
     private func logFilter() {
-        guard let filter = session.query.filter else { return }
-        guard filter == .running || session.facts != nil else {
-            session.filterLogPending = true
-            return
-        }
-        session.filterLogPending = false
+        guard let filter = session.query.filter, session.filterReady else { return }
         let scope = session.query.scope == .thisPage ? "this_page" : "all_pages"
         stateLog?.record(.filter, reason: "\(filter.logName)/\(scope)", index: currentResults.numbered.count)
     }

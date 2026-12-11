@@ -7,6 +7,11 @@ nonisolated struct ShelfFacts: Sendable {
     let category: String?
 
     @concurrent
+    static func runningBundleIDs() async -> Set<String> {
+        Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+    }
+
+    @concurrent
     static func read(_ apps: [AppRef]) async -> [String: ShelfFacts] {
         var facts: [String: ShelfFacts] = [:]
         for app in apps {

@@ -548,7 +548,7 @@ final class ShelfController {
             }
         }
         view.setMissing(missing)
-        if old != missing, session.isActive { refreshResults() }
+        if session.isActive, old != missing { refreshResults() }
     }
 
     /// Mouse-up on a tile whose app isn't on disk. LaunchServices is asked again here, so the offer is current.
