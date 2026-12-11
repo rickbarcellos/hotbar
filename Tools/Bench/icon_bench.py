@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import plistlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -56,9 +55,6 @@ def sample(executable, fixture, folder):
     start = now()
     subprocess.run([executable], env=env, check=True, timeout=30, stdout=subprocess.DEVNULL)
     row = json.loads(output.read_text())
-    with (Path(sys.argv[1]) / "probe.jsonl").open("a") as log:
-        print(json.dumps(dict(row, start=start, load=os.getloadavg()[0], cpus=os.cpu_count(),
-                              control="control" in executable.parts)), file=log)
     count = len(fixture[0]["items"])
     if (row["pages"], row["paths"], row["visible"]) != (len(fixture), len(fixture) * count, count):
         raise RuntimeError("Unexpected fixture or incomplete first page")
@@ -68,38 +64,22 @@ def sample(executable, fixture, folder):
         round((row[k] - start) / 1e6, 3) for k in ("trigger", "first", "ready")]
 
 
-def compile_app(root):
-    build = root / "build/icon-bench"
-    subprocess.run(["xcodebuild", "-project", root / "Hotbar.xcodeproj", "-scheme", "Hotbar",
+def main():
+    build = Path("build/icon-bench")
+    subprocess.run(["xcodebuild", "-project", "Hotbar.xcodeproj", "-scheme", "Hotbar",
                     "-configuration", "Release", "-derivedDataPath", build,
                     "PRODUCT_BUNDLE_IDENTIFIER=app.hotbar.IconBench",
                     "SWIFT_ACTIVE_COMPILATION_CONDITIONS=HOTBAR_ICON_BENCH", "-quiet", "build"],
                    check=True, stdout=sys.stderr)
-    return build / "Build/Products/Release/Hotbar.app/Contents/MacOS/Hotbar"
-
-
-def main():
-    candidate = compile_app(Path("."))
-    base = "cf5078fc0e5497c1902d554083b22cc7df6c1a79"
-    control = Path("build/control")
-    for source in ("Hotbar.xcodeproj", "Hotbar", "HotbarCore"):
-        shutil.copytree(source, control / source, ignore=shutil.ignore_patterns(".build", "xcuserdata"))
-    subjects = [candidate]
-    if subprocess.run(["git", "fetch", "--quiet", "--depth=1", "origin", base]).returncode == 0:
-        for file in ("ShelfController", "ShelfControllerSearch", "ShelfFacts", "ShelfSearchView"):
-            path = "Hotbar/" + file + ".swift"
-            (control / path).write_bytes(subprocess.check_output(["git", "show", base + ":" + path]))
-        subjects.append(compile_app(control))
+    executable = build / "Build/Products/Release/Hotbar.app/Contents/MacOS/Hotbar"
     fixture = pages()
     writer = csv.writer(sys.stdout)
     writer.writerow(["trial", "pages", "paths", "visible", "scale", "max_hz", "trigger_ms", "first_ms", "ready_ms"])
     with tempfile.TemporaryDirectory() as folder:
-        for trial in range(1, 8):
-            for executable in subjects:
-                for n in (1, 6):
-                    writer.writerow([trial, *sample(executable, fixture[:n], Path(folder))])
-                    sys.stdout.flush()
-            subjects.reverse()
+        for trial in range(1, 7):
+            for n in (1, 6):
+                writer.writerow([trial, *sample(executable, fixture[:n], Path(folder))])
+                sys.stdout.flush()
 
 
 if __name__ == "__main__":

@@ -209,9 +209,6 @@ extension ShelfView {
         updateFilterMenu(categories: categories, datesKnown: datesKnown, filter: filter)
         header.setFilterHighlight(true)
         let button = header.filterButton.frame
-#if HOTBAR_ICON_BENCH
-        QueryProbe.prepared = MachTime.absoluteNs()
-#endif
         filterMenu.popUp(positioning: nil, at: NSPoint(x: button.minX, y: button.minY - 4), in: header)
         header.setFilterHighlight(false)
     }

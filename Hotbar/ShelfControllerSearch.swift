@@ -131,6 +131,7 @@ extension ShelfController {
 
     private var currentResults: ShelfResults {
         guard session.query.hasText || session.query.filter != nil else { return .page }
+        guard session.filterReady else { return session.query.hasText ? .search([]) : .filtered([]) }
         return ShelfResults.of(session.query, pages: pages, current: pages[lastPageIndex].id,
                                facts: currentFacts(filtered: session.query.filter != nil), now: Date())
     }
@@ -162,17 +163,9 @@ extension ShelfController {
         let apps = allApps
         session.factsTask = Task { [weak self] in
             guard !Task.isCancelled else { return }
-#if HOTBAR_ICON_BENCH
-            QueryProbe.snapshots += 1
-            let snap = MachTime.absoluteNs()
-#endif
             let running = await ShelfFacts.runningBundleIDs()
             guard !Task.isCancelled, let self else { return }
             session.running = running
-#if HOTBAR_ICON_BENCH
-            QueryProbe.snapshot = MachTime.absoluteNs() - snap
-            QueryProbe.runningReady = MachTime.absoluteNs()
-#endif
             if session.query.filter == .running {
                 refreshResults()
                 logFilter()
@@ -181,10 +174,6 @@ extension ShelfController {
             guard !Task.isCancelled else { return }
             session.factsTask = nil
             session.facts = facts
-#if HOTBAR_ICON_BENCH
-            QueryProbe.factsReady = MachTime.absoluteNs()
-            QueryProbe.paths = facts.count
-#endif
             if session.filterMenuOpen {
                 view.updateFilterMenu(categories: categories, datesKnown: datesKnown, filter: session.query.filter)
             }
@@ -200,9 +189,6 @@ extension ShelfController {
         guard text != session.macRequest?.text else { return }
         let id = UUID()
         session.macRequest = (text, id)
-#if HOTBAR_ICON_BENCH
-        QueryProbe.fallbacks += 1
-#endif
         session.macApps = []
         let excluding = Set(allApps.map(\.path))
         let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
