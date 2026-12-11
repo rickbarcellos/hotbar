@@ -195,6 +195,7 @@ final class ShelfView: NSView, NSDraggingSource {
     /// Where the button went down on an icon, until the pointer moves far enough to drag it.
     var pressPoint: NSPoint?
     var drag: ShelfDragState?
+    var dropProbe: DropProbe?
     /// The drop the next library update lands: the page, the item index and the point it falls from.
     var landing: (page: Int, index: Int, point: CGPoint)?
 
@@ -250,11 +251,39 @@ final class ShelfView: NSView, NSDraggingSource {
     }
 
     /// A search or a filter shows results, not pages, so nothing drops while either shows.
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { showsResults ? [] : dragEntered(sender) }
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { showsResults ? [] : dragUpdated(sender) }
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragExited(sender) }
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { performDrop(sender) }
-    override func draggingEnded(_ sender: any NSDraggingInfo) { dragEnded() }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard !showsResults else { return [] }
+        if drag == nil, getenv("HOTBAR_PNG_PROBE") != nil, let probe = DropProbe() {
+            dropProbe = probe
+            return probe.enter(sender, on: self)
+        }
+        return dragEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        showsResults ? [] : dropProbe?.update(sender, on: self) ?? dragUpdated(sender)
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        endProbe()
+        dragExited(sender)
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard let dropProbe else { return performDrop(sender) }
+        defer { endProbe() }
+        return dropProbe.perform(sender, on: self)
+    }
+
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        endProbe()
+        dragEnded()
+    }
+
+    private func endProbe() {
+        dropProbe?.finish()
+        dropProbe = nil
+    }
 
     /// The open path: only the strip's precomputed state for the page.
     func open(on page: Int) {
@@ -312,6 +341,7 @@ final class ShelfView: NSView, NSDraggingSource {
     /// Back to rest for the next open: nothing pressed, no label, a flip in flight ended on its page, and an outside
     /// drag that never said it ended let go.
     func reset() {
+        endProbe()
         if let drag, case .outside = drag.source { finishDrag("cancelled") }
         setHeldDigit(nil)
         update { $0 = GridPointer() }

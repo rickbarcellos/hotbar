@@ -1473,4 +1473,4 @@ private let checklistCases: [Case] = [
     },
 ]
 
-let cases = checklistCases + m5Cases + onboardingCases + captureCases
+let cases = checklistCases + m5Cases + onboardingCases + captureCases + dropCases
