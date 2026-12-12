@@ -434,6 +434,7 @@ final class ShelfController {
             var rendered: [String: ShelfIcon] = [:]
             for (app, icon) in zip(apps, icons) { rendered[app.path] = icon }
             view.setIcons(rendered, scale: scale)
+            if session.query.hasText { refreshResults() }
         }
     }
 
@@ -541,6 +542,7 @@ final class ShelfController {
             }
         }
         view.setMissing(missing)
+        if session.isActive, old != missing { refreshResults() }
     }
 
     /// Mouse-up on a tile whose app isn't on disk. LaunchServices is asked again here, so the offer is current.

@@ -513,6 +513,29 @@ private func launchByDigit(_ r: Run, _ digit: Int) throws {
     r.check("app log: the digit doesn't join the search text", r.dry ? nil : !r.events(since: m3).contains { $0.event == "search" && $0.reason == "calc1" }, saw(r, m3))
     try r.expectHide("launch", since: m3)
     try r.expectFront(calculatorID, "the running Calculator comes to the front", timeout: 3)
+
+    try r.clickTextEdit(avoiding: nil)
+    try r.expectFront(textEditID, "TextEdit back in front before the filtered search")
+    let shelf = try openShelf(r)
+    _ = try applyRunning(r, shelf)
+    try r.type("calc")
+    try pause(0.3)
+    let ax = r.dry ? nil : r.shelfAX(shelf)
+    let clear = ax?.control("Clear Filter", roles: [kAXButtonRole])
+    r.check("AX: Calculator matches inside Running", ax?.has("Calculator"), ax?.texts.joined(separator: ", ") ?? "no shelf")
+    let m4 = r.mark()
+    try r.holdKey("1")
+    try r.click(clear, "the filter token's clear button", in: ax, on: .shelf)
+    let cleared = try r.next("filter_cleared", since: m4)
+    r.check("app log: the filter clears while 1 is held", cleared.map { $0.reason == "x" }, saw(r, m4))
+    r.check("app log: the refresh doesn't launch Calculator", try r.none("launch", since: m4, for: 0.2), saw(r, m4))
+    let m5 = r.mark()
+    try r.releaseKey()
+    try r.expectHide("launch", since: m5)
+    try r.expectFront(calculatorID, "Calculator comes to the front after the refresh", timeout: 3)
+    let launches = r.events(since: m5).filter { $0.event == "launch" }
+    r.check("app log: key-up launches the unchanged first result once", r.dry ? nil :
+            launches.count == 1 && launches.first?.app == calculatorID && launches.first?.reason == "number", saw(r, m5))
 }
 
 /// The shelf's search field, an AX text field (or search field) named Search.
@@ -581,6 +604,7 @@ private func applyRunning(_ r: Run, _ e: StateEvent?) throws -> StateEvent? {
 }
 
 private let filter = Case("L3", "filter", "\u{2318}F's Running filter titles the shelf with its count, \u{00D7} clears it, and Esc clears the search, then the filter, then closes", blocked: standIn) { r in
+    let alreadyRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: calculatorID).isEmpty
     try r.launching([calculatorID]) {
         r.record("action", ["open": "-g -j -a \(Fixture.calculator)"])
         if !r.dry {
@@ -593,6 +617,7 @@ private let filter = Case("L3", "filter", "\u{2318}F's Running filter titles the
         let title = "Running \u{00B7} \(line?.index ?? 0)"
         var ax = r.dry ? nil : r.shelfAX(e)
         let titled = ax?.control { $0.names(title) }
+        r.check("AX: Running includes Calculator", ax?.has("Calculator"), ax?.texts.joined(separator: ", ") ?? "no shelf")
         r.check("AX: the title reads \"\(title)\"", r.dry ? nil : titled != nil, ax.map { $0.texts.prefix(12).joined(separator: " | ") } ?? "no shelf in the AX tree")
         r.observe("Running applied")
         let named = ["Clear Filter", "Clear filter", "Remove Filter", "Remove filter", "Clear"].lazy.compactMap { ax?.control($0, roles: [kAXButtonRole]) }.first
@@ -624,6 +649,18 @@ private let filter = Case("L3", "filter", "\u{2318}F's Running filter titles the
         try r.esc()
         try r.expectHide("esc", since: m5)
     }
+    guard !alreadyRunning else { return r.note("Calculator was already running; leave it open and skip the quit check") }
+    let quit = r.dry ? nil : try waitUntil(3) { NSRunningApplication.runningApplications(withBundleIdentifier: calculatorID).isEmpty }
+    r.check("outside: Calculator quit with the shelf closed", quit)
+    let reopened = try openShelf(r)
+    let next = try applyRunning(r, reopened)
+    let ax = r.dry ? nil : r.shelfAX(reopened)
+    r.check("AX: the next Running filter excludes Calculator", ax.map {
+        $0.has("Running \u{00B7} \(next?.index ?? 0)") && !$0.has("Calculator")
+    }, ax?.texts.joined(separator: ", ") ?? "no shelf")
+    let end = r.mark()
+    try r.shortcut()
+    try r.expectHide("same_trigger", since: end)
 }
 
 // MARK: The ask card and Feedback

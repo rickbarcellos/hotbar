@@ -5,9 +5,9 @@ Typing a letter on the open shelf (or a digit while Number keys open apps is off
 ## Sub-features
 
 - `L1` searches as letters arrive, with the result count, then Esc ends the search before it closes.
-- `L2` turns number keys on, holds Calculator's digit (the tile darkens, nothing launches), lets go (Calculator opens), and opens it again as the first result of a search.
+- `L2` turns number keys on, holds Calculator's digit (the tile darkens, nothing launches), lets go (Calculator opens), and opens it again as the first result of a search. A held digit survives a refresh only if the same app stays in that cell.
 - `L4` opens search from the header's button: an empty field with the placeholder Search over the unchanged page, then Esc closes the search and then the shelf.
-- `L3` applies Running from ⌘F with the count in the title, clears it with ×, and walks the Esc order with a search inside the filter.
+- `L3` applies Running from ⌘F with the count in the title, clears it with ×, walks the Esc order, and checks Running again after Calculator quits.
 
 ## How to get to it (user POV)
 
@@ -23,6 +23,8 @@ Preconditions:
 - **Number keys.** Run `run L2`. It relaunches on its own copy of the fixture (`libraries/L2/`), written as schema 2 with `settings.numberKeys` true and the toggle and ⌥⌘1–3 a schema 1 file migrates to, and checks the file's `settings.numberKeys` is true. A shortcut open, then the digit for Calculator's cell held down: no `launch` while it's held, and the tile's mean luma over its middle 32 × 32 pt (captures `screens/L2_tile_rest.png` and `L2_tile_held.png`) drops by 10% or more (the pressed icon is 20% black over the icon). A `press` line on key-down, if the build logs one, is a note. Key-up logs `launch` with Calculator and reason `number`, then `hide` `launch`, and Calculator comes to the front. After a click back in TextEdit, a new open, `calc` (one `search` line with Calculator's count) and `1` log a second `launch` with reason `number`; the digit never joins the search text.
 - **Filter.** Run `run L3`. It starts Calculator hidden in the background (`open -g -j -a`), so Running has an app. ⌘F puts Hotbar's menu window on screen with the seven items, and a click on Running logs `filter` `running/<scope>` whose index is the number of fixture apps running in that scope. AX shows the title `Running · <index>`. A click on the × beside the title (an AX button named Clear Filter, Remove Filter or Clear, else the first button right of the title) logs `filter_cleared` `x`, keeps the shelf open and brings the page title back. Running again, then `c`, logs `search` `c`; Esc 1 logs `search_closed` `esc` and keeps the filter, Esc 2 logs `filter_cleared` `esc` and keeps the shelf, Esc 3 logs `hide` `esc`.
 - **Empty search.** Run `run L4`. After a shortcut open, a click on the header's AX button Search leaves the shelf open at the same frame and shows an AX text field with an empty value and the placeholder (AXPlaceholderValue) Search, no `search` line with text, and an AX tile for every page 1 app on disk, as before the click. Esc logs `search_closed` `esc`, keeps the shelf and removes the field; a second Esc logs `hide` `esc`.
+
+In L2, the last open applies Running, searches for `calc`, and holds `1` while clicking the filter token's ×. Calculator remains first. Key-up must launch it exactly once. In L3, the case quits the Calculator it started after the shelf closes. Reopening Running must show the new count without Calculator. If Calculator was already running before L3, the case leaves it alone and notes the skipped quit check.
 
 ## Gotchas
 

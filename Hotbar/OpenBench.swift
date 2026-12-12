@@ -35,6 +35,12 @@ final class OpenBench: NSObject {
     private var index = 0
 
     init?(shelf: ShelfController) {
+#if HOTBAR_ICON_BENCH
+        if let path = ProcessInfo.processInfo.environment["HOTBAR_ICON_BENCH"] {
+            Self.measureIcons(shelf, output: URL(fileURLWithPath: path))
+            return nil
+        }
+#endif
         guard let path = ProcessInfo.processInfo.environment["HOTBAR_BENCH"], !path.isEmpty else { return nil }
         self.shelf = shelf
         url = URL(fileURLWithPath: path)
@@ -153,3 +159,40 @@ final class OpenBench: NSObject {
         RunLoop.main.add(timer, forMode: .common)
     }
 }
+
+#if HOTBAR_ICON_BENCH
+extension OpenBench {
+    private static func measureIcons(_ shelf: ShelfController, output: URL) {
+        let trigger = MachTime.absoluteNs()
+        shelf.trigger(.hotkey)
+        var firstCommit: Double?
+        let observer = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max - 1) {
+            observer, _ in
+            MainActor.assumeIsolated {
+                let stamp = MachTime.absoluteNs()
+                let view = shelf.view
+                guard shelf.state.isShown, shelf.panel.isVisible, let screen = shelf.panel.screen,
+                      screen.frame.intersects(shelf.panel.frame), view.strip.page == 0 else { return }
+                if firstCommit == nil { firstCommit = stamp }
+                let apps = shelf.pages[0].items
+                let tiles = view.strip.tiles[0]
+                guard !apps.isEmpty, tiles.count >= apps.count else { return }
+                for (index, app) in apps.enumerated() {
+                    guard let icon = view.icons[app.path], view.missing[app.path] == nil,
+                          tiles[index].contents as AnyObject? === icon.plain else { return }
+                }
+                CFRunLoopObserverInvalidate(observer)
+                let row: [String: Double] = [
+                    "trigger": trigger, "first": firstCommit ?? stamp, "ready": stamp,
+                    "pages": Double(shelf.pages.count), "paths": Double(shelf.allApps.count),
+                    "visible": Double(apps.count), "scale": screen.backingScaleFactor,
+                    "max_hz": Double(screen.maximumFramesPerSecond),
+                ]
+                try? JSONEncoder().encode(row).write(to: output, options: .atomic)
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+}
+#endif

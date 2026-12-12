@@ -12,8 +12,8 @@ extension ShelfView {
         guard display != nil || self.display != nil || force else { return }
         let old = self.display
         self.display = display
-        setHeldDigit(nil)
         let results = display?.results ?? .page
+        if heldDigit?.onPage == true || results == .page || !numberKeys { setHeldDigit(nil) }
         let accent = pages[strip.page].accent
         header.show(searching: display?.searching ?? false, filter: display?.filter, count: results.numbered.count, accent: accent)
         strip.setTitleHidden(display != nil && (display?.searching == true || display?.filter != nil))
@@ -81,8 +81,17 @@ extension ShelfView {
         } else {
             removeResultsStrip()
         }
+        let previous = resultsView.shown
         resultsView.render(content, layout: layout, icon: { [icons] in icons[$0]?.plain }, scale: iconScale, name: { [unowned self] in name(of: $0) },
                            accent: pages[strip.page].accent, badges: numberKeys)
+        if let held = heldDigit {
+            let index = held.index
+            if index >= previous.count || index >= resultsView.shown.count || previous[index] != resultsView.shown[index] {
+                setHeldDigit(nil)
+            } else if case .sections = content {
+                resultsView.setHighlight(index, ring: false)
+            }
+        }
         var sections: [ShelfResultsView.Section]?
         if case let .sections(shown) = content { sections = shown }
         resultsView.buildAccessibility(sections: sections, name: { [unowned self] in name(of: $0) }, open: { [weak self] index in

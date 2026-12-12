@@ -2,15 +2,20 @@ import AppKit
 import CoreServices
 import HotbarCore
 
-/// What the filter and search know about the shelf's apps, read when the filter menu opens or a search starts, never
-/// on the open path (Paper note 14–16, Data): Running from NSWorkspace, last used from Spotlight, the category from the
-/// app's Info.plist. No permission is needed.
-nonisolated enum ShelfFacts {
-    /// `names` and `missing` are what the shelf already knows; `running` holds the running apps' bundle IDs.
+nonisolated struct ShelfFacts: Sendable {
+    let lastUsed: Date?
+    let category: String?
+
     @concurrent
-    static func read(_ apps: [AppRef], names: [String: String], missing: Set<String>, running: Set<String>) async -> [String: AppFacts] {
-        var facts: [String: AppFacts] = [:]
+    static func runningBundleIDs() async -> Set<String> {
+        Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+    }
+
+    @concurrent
+    static func read(_ apps: [AppRef]) async -> [String: ShelfFacts] {
+        var facts: [String: ShelfFacts] = [:]
         for app in apps {
+            if Task.isCancelled { break }
             let path = app.path
             var lastUsed: Date?
             if let item = MDItemCreate(kCFAllocatorDefault, path as CFString) {
@@ -18,8 +23,7 @@ nonisolated enum ShelfFacts {
             }
             let info = NSDictionary(contentsOf: URL(fileURLWithPath: path).appendingPathComponent("Contents/Info.plist"))
             let category = AppCategory.name(forType: info?["LSApplicationCategoryType"] as? String)
-            facts[path] = AppFacts(name: names[path] ?? AppFacts(path: path).name, running: running.contains(app.bundleID),
-                                   lastUsed: lastUsed, category: category, missing: missing.contains(path))
+            facts[path] = ShelfFacts(lastUsed: lastUsed, category: category)
         }
         return facts
     }
