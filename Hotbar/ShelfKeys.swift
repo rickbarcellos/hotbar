@@ -171,7 +171,7 @@ extension ShelfView {
         guard let held = heldDigit, event.keyCode == held.keyCode else { return false }
         setHeldDigit(nil)
         if held.onPage {
-            if pageShows, held.index < pages[strip.page].items.count { openPageTile(held.index, reason: "number") }
+            if pageShows { openPageTile(held.index, reason: "number") }
         } else if !pageShows, !resultsView.showsRows, held.index < resultsView.shown.count {
             onEvent?(.openResult(resultsView.shown[held.index], reason: "number"))
         }
@@ -180,6 +180,7 @@ extension ShelfView {
 
     /// Like a mouse-up on the tile: a launch, or the missing-app popover.
     private func openPageTile(_ index: Int, reason: String) {
+        guard pages[strip.page].items.indices.contains(index) else { return }
         let app = app(index)
         if FileManager.default.fileExists(atPath: app.path) {
             onEvent?(.launch(app, reason: reason))

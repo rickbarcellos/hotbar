@@ -313,6 +313,7 @@ final class ShelfView: NSView, NSDraggingSource {
     /// drag that never said it ended let go.
     func reset() {
         if let drag, case .outside = drag.source { finishDrag("cancelled") }
+        hidePageFocus()
         setHeldDigit(nil)
         update { $0 = GridPointer() }
         pressPoint = nil
@@ -342,6 +343,10 @@ final class ShelfView: NSView, NSDraggingSource {
             return true
         }
         for (index, page) in library.pages.enumerated() where page.items != old.pages[index].items {
+            if index == strip.page, let focus,
+               !page.items.indices.contains(focus) || page.items[focus] != old.pages[index].items[focus] {
+                hidePageFocus()
+            }
             strip.setItems(page.items, on: index, placeholder: Self.placeholder)
         }
         refreshTiles()
@@ -431,6 +436,7 @@ final class ShelfView: NSView, NSDraggingSource {
 
     /// The menu's check moves, the controller hears of the change, then the pointer catches up with the new page.
     func pageChanged(from left: Int, _ change: PageChange) {
+        hidePageFocus()
         syncMenu()
         onEvent?(.page(strip.page, change))
         guard change != .drag else { return }

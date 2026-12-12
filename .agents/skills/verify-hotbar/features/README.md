@@ -38,7 +38,7 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Stage Manager](./stage-manager.md): the stage stays and focus returns (F1–F3).
 - [Two displays](./displays.md): right screen and per-display anchors (G1–G5).
 - [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).
-- [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, and per-page shortcuts (H2–H6).
+- [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, per-page shortcuts, and keyboard selection across pages (H2–H7).
 - [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, library recovery, and the right-click menus with Add App… (J1–J8).
 - [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, and a page with apps is deleted after a confirmation (K1–K6).
 - [Search, number keys and the filter](./search-and-filter.md): typing searches every page, digits darken and open tiles and open results, ⌘F's Running filter, × and the Esc order, and the empty search field (L1–L4).
