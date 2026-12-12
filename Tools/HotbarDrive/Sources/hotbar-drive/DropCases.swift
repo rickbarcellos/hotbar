@@ -4,7 +4,7 @@ private func preview() -> NSRunningApplication? {
     NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Preview").first
 }
 
-private func trial(_ r: Run, name: String, control: Bool, cancel: Bool = false, flip: Bool = false) throws {
+private func trial(_ r: Run, name: String, control: Bool, cancel: Bool = false, open: Bool = false, flip: Bool = false) throws {
     let pages = Fixture.pages()
     guard let image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGPQ6FpDEmIY1TCqYfhqAACOaV4QRT91nQAAAABJRU5ErkJggg=="),
           let index = pages[0].items.firstIndex(where: { $0.path == "/System/Applications/Preview.app" }),
@@ -13,7 +13,8 @@ private func trial(_ r: Run, name: String, control: Bool, cancel: Bool = false, 
     let library = try r.relaunch("X1-\(name)", env: ["HOTBAR_PNG_PROBE": control ? "control" : "trial"]) { try Fixture.write(pages, to: $0) }
     let before = try Data(contentsOf: library)
     let dir = Store.dir.appending(path: "finder/X1-\(name)")
-    var copy = FinderCopy(dir: dir, app: dir.appending(path: "HotbarSample.png"))
+    let stem = "HotbarSample-X1-\(name)"
+    var copy = FinderCopy(dir: dir, app: dir.appending(path: "\(stem).png"))
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     try image.write(to: copy.app)
     defer { r.removeCopy(copy) }
@@ -29,15 +30,19 @@ private func trial(_ r: Run, name: String, control: Bool, cancel: Bool = false, 
     let dest = r.shelfIconPoint(index, e)
     let reject = r.shelfIconPoint(other, e)
     try r.require(.shelf, at: dest, "Preview tile")
+    try r.require(.shelf, at: CGPoint(x: dest.x + 2, y: dest.y), "Preview release")
     try r.require(.shelf, at: reject, "Calculator tile")
     if flip {
         let dot = Shelf.dot(0, current: 1, of: pages.count, in: e.cg)
         try r.require(.shelf, at: dot, "first page dot")
-        try r.input.drag(to: dot, duration: 0)
-        let turn = try r.next("page", since: m) { $0.reason == "drag" }
+        try r.input.drag(to: dot, duration: 0.1)
+        try r.input.drag(to: CGPoint(x: dot.x + 1, y: dot.y), duration: 0)
+        let turn = try r.next("page", since: m, timeout: 2) { $0.reason == "drag" }
         r.check("Dwell changed to the Preview page", turn?.page == pages[0].id)
     }
-    try r.input.drag(to: dest, duration: 0)
+    try r.input.drag(to: dest, duration: open ? 0.15 : 0)
+    if !open { try r.input.hold(0.35) }
+    try r.input.drag(to: CGPoint(x: dest.x + 2, y: dest.y), duration: 0)
     try r.input.hold(0.35)
     if cancel {
         if r.last?.panelKey == true {
@@ -46,13 +51,13 @@ private func trial(_ r: Run, name: String, control: Bool, cancel: Bool = false, 
             r.check("Key shelf available for Escape", false)
             try r.input.drag(to: reject, duration: 0)
         }
-    } else if !flip {
+    } else if !open {
         try r.input.drag(to: reject, duration: 0.08)
         try r.input.hold(0.25)
     }
     let released = nowNs()
     try r.input.mouseUp()
-    if flip {
+    if open {
         var exactDocument = false
         let seen = try waitUntil(8) {
             guard let pid = preview()?.processIdentifier else { return false }
@@ -61,12 +66,16 @@ private func trial(_ r: Run, name: String, control: Bool, cancel: Bool = false, 
                 let doc: String = AX.get(window, kAXDocumentAttribute) ?? ""
                 let title: String = AX.get(window, kAXTitleAttribute) ?? ""
                 exactDocument = URL(string: doc)?.path == copy.app.path
-                if exactDocument || title.contains("HotbarSample") { return true }
+                if exactDocument || title.contains(stem) { return true }
             }
             return false
         }
         r.check("Preview shows the generated document", seen, "exact URL: \(exactDocument), observed after \(Double(nowNs() - released) / 1e6) ms")
-        if let app = preview() { app.terminate() }
+        try pause(0.5)
+        if let app = preview() {
+            app.terminate()
+            _ = try waitUntil(5) { preview() == nil }
+        }
     } else {
         try pause(0.6)
         r.check("\(name): no Preview or Calculator", preview() == nil && NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.calculator").isEmpty)
@@ -87,7 +96,8 @@ let dropCases: [Case] = hostedCI && (ProcessInfo.processInfo.environment["CASES"
                 try trial(r, name: "trial\(i)", control: false)
             }
             try trial(r, name: "cancel", control: false, cancel: true)
-            try trial(r, name: "open", control: false, flip: true)
+            try trial(r, name: "direct", control: false, open: true)
+            try trial(r, name: "open", control: false, open: true, flip: true)
         }
     }
 ] : []

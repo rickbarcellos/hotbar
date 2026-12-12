@@ -25,7 +25,8 @@ final class DropProbe {
         guard info.draggingSource == nil, info.draggingSequenceNumber == sequence,
               let items = info.draggingPasteboard.pasteboardItems, items.count == 1,
               let raw = items.first?.string(forType: .fileURL), let url = URL(string: raw), url.isFileURL,
-              url.lastPathComponent == "HotbarSample.png", url.path.contains("/hotbar-drive/finder/X1-") else { return nil }
+              url.lastPathComponent == "HotbarSample-\(output.lastPathComponent).png",
+              url.path.contains("/hotbar-drive/finder/\(output.lastPathComponent)/") else { return nil }
         return url
     }
 
@@ -37,6 +38,7 @@ final class DropProbe {
     }
 
     func enter(_ info: any NSDraggingInfo, on view: ShelfView) -> NSDragOperation {
+        samples["entry_clock_ms"] = [Double(MachTime.continuousNs()) / 1e6]
         start = CACurrentMediaTime()
         defer { samples["enter_ms"] = [(CACurrentMediaTime() - start) * 1000] }
         if control { return view.dragEntered(info) }
@@ -73,7 +75,14 @@ final class DropProbe {
 
     func update(_ info: any NSDraggingInfo, on view: ShelfView) -> NSDragOperation {
         let begin = CACurrentMediaTime()
-        defer { samples["update_ms", default: []].append((CACurrentMediaTime() - begin) * 1000) }
+        defer {
+            samples["update_ms", default: []].append((CACurrentMediaTime() - begin) * 1000)
+            let point = view.convert(info.draggingLocation, from: nil)
+            samples["x", default: []].append(Double(point.x))
+            samples["y", default: []].append(Double(point.y))
+            samples["at_ms", default: []].append((begin - start) * 1000)
+            samples["allowed", default: []].append(accepted == nil ? 0 : 1)
+        }
         if control { return view.dragUpdated(info) }
         let point = view.convert(info.draggingLocation, from: nil)
         let zone = view.layout.dragZone(at: point, bounds: view.bounds, page: view.strip.page, pageCount: view.strip.count)
@@ -89,6 +98,7 @@ final class DropProbe {
 
     func perform(_ info: any NSDraggingInfo, on view: ShelfView) -> Bool {
         let begin = CACurrentMediaTime()
+        samples["perform_ms"] = [(begin - start) * 1000]
         guard let accepted, target(info, on: view) == accepted, let url = fixture(info) else { return false }
         let config = NSWorkspace.OpenConfiguration()
         config.allowsRunningApplicationSubstitution = false
