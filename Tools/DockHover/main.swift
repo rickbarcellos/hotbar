@@ -8,7 +8,7 @@ final class MenuGrid: NSView {
     override func mouseExited(with event: NSEvent) { crossed?(false) }
 }
 
-final class HoverDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class HoverDelegate: NSResponder, NSApplicationDelegate, NSPopoverDelegate, NSMenuDelegate {
     let folder: URL
     let events: FileHandle
     lazy var shelf = ShelfController(loaded: LibraryFile.load())
@@ -20,6 +20,8 @@ final class HoverDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var mode = ""
     var launched = false
     var entered = false
+    var handoff: NSTrackingArea?
+    var localKeys: Any?
 
     init(folder: URL) throws {
         self.folder = folder
@@ -28,6 +30,8 @@ final class HoverDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         events = try FileHandle(forWritingTo: url)
         super.init()
     }
+
+    required init?(coder: NSCoder) { nil }
 
     func record(_ name: String) {
         let pointer = NSEvent.mouseLocation
@@ -50,7 +54,7 @@ final class HoverDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             switch event {
             case .press: record("press")
             case .label: record("label")
-            case .launch: launched = true; record("launch")
+            case .launch(let app, _): launched = true; record(app.bundleID == "com.apple.calculator" ? "calculator" : "otherLaunch")
             case .page: record("page")
             case .contextMenu: record("context")
             case .search: record("search")
@@ -67,18 +71,32 @@ final class HoverDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         menu.autoenablesItems = false
+        menu.delegate = self
         menu.addItem(item)
+        localKeys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+            self?.record(event.type == .keyDown ? "keyDown" : "wheel")
+            return event
+        }
         grid.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: grid, userInfo: nil))
         grid.crossed = { [weak self] inside in
             guard let self else { return }
             record(inside ? "enter" : "exit")
             if inside { entered = true }
-            if !inside, entered, mode == "leave" { menu.cancelTracking() }
+            if !inside, entered, mode == "leave" { menu.cancelTrackingWithoutAnimation() }
         }
         popover.behavior = .transient
         popover.animates = false
         popover.delegate = self
         record("ready")
+    }
+
+    func menuWillOpen(_ menu: NSMenu) { record("willOpen") }
+    func menuDidClose(_ menu: NSMenu) { record("didClose") }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        record("terminate")
+        if item.view != nil { menu.cancelTrackingWithoutAnimation() }
+        return .terminateNow
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
@@ -105,9 +123,36 @@ final class HoverDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         let band = DockBand(screen: screen.frame, visible: screen.visibleFrame, dock: .read())
         let f = band.shelfFrame(size: shelf.view.layout.size, placement: shelf.placement, dockAnchor: NSEvent.mouseLocation, freeOrigin: nil)
+        if mode == "entry" || mode == "clear" || mode == "unwind" {
+            let inset: CGFloat = mode == "entry" ? 0 : mode == "clear" ? 54 : 110
+            shelf.view.open(on: 0)
+            shelf.panel.setFrame(f, display: false)
+            var covered = shelf.view.bounds
+            covered.origin.y += inset
+            covered.size.height -= inset
+            let area = NSTrackingArea(rect: covered, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
+            handoff = area
+            shelf.view.addTrackingArea(area)
+            shelf.panel.orderFrontRegardless()
+            shelf.panel.makeKey()
+            record("panel")
+            return false
+        }
         let delay = mode == "late" ? 0.55 : 0
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.present(f) }
         return false
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard let area = handoff, event.trackingArea === area else { return }
+        handoff = nil
+        shelf.view.removeTrackingArea(area)
+        record("handoff")
+        DispatchQueue.main.async {
+            let f = self.shelf.panel.frame
+            self.shelf.panel.orderOut(nil)
+            self.present(f)
+        }
     }
 
     func present(_ f: CGRect) {
@@ -156,6 +201,7 @@ final class HoverDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func finish() {
         shelf.view.removeFromSuperview()
+        shelf.endSession()
         shelf.view.reset()
         shelf.panel.contentView = shelf.view
         shelf.panel.makeFirstResponder(shelf.view)
