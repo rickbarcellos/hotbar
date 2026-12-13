@@ -46,17 +46,6 @@ private struct HoverTrial {
         World.windows(pid: pid).first { $0.bounds.width >= 600 && $0.bounds.height >= 180 && $0.alpha > 0.01 }
     }
 
-    func hostGrid(since up: UInt64) -> CGRect? {
-        guard let data = try? Data(contentsOf: dir.appending(path: "host.jsonl")) else { return nil }
-        for line in data.split(separator: 10).reversed() {
-            guard let event = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-                  let t = event["t"] as? UInt64, t > up, event["visible"] as? Bool == true,
-                  let f = event["grid"] as? [Double], f.count == 4 else { continue }
-            return CGRect(x: f[0], y: f[1], width: f[2], height: f[3])
-        }
-        return nil
-    }
-
     func snapshot(_ phase: String, x: CGFloat, capture: Bool = false) {
         let dock = World.dock()
         let p = Input.pointer()
@@ -69,9 +58,6 @@ private struct HoverTrial {
                                    "desktop": NSScreen.screens.first.map { rect($0.visibleFrame) } ?? []]
         let front = World.frontmost()?.pid
         let focus = World.focusedPID()
-        info["stockActive"] = front == r.targetPID
-        info["calculatorActive"] = World.frontmost()?.bundle == "com.apple.calculator"
-        info["emptyDocument"] = r.text().isEmpty
         for (key, owner) in [("front", front), ("focus", focus)] {
             info[key] = owner == r.textPID ? "editor" : owner == pid ? "host" : owner == World.dockPID ? "dock" : "other"
         }
@@ -140,12 +126,11 @@ private struct HoverTrial {
             if path == "slow" { try pause(0.45) }
         }
         times["move"] = nowNs()
-        if path == "slow" || path == "quick" || path == "glide" {
-            let steps = path == "slow" ? 24 : path == "glide" ? 10 : 4
-            for i in 1...steps {
-                let t = CGFloat(i) / CGFloat(steps)
+        if path == "slow" {
+            for i in 1...12 {
+                let t = CGFloat(i) / 12
                 try r.input.move(to: CGPoint(x: p.x + t * (hover.x - p.x), y: p.y + t * (hover.y - p.y)), duration: 0)
-                if path == "slow" { try pause(0.018) }
+                try pause(0.045)
             }
         } else {
             try r.input.move(to: hover, duration: 0)
@@ -168,65 +153,6 @@ private struct HoverTrial {
                 try r.input.press("c")
                 try pause(0.4)
                 snapshot("typed", x: p.x, capture: true)
-            }
-        }
-        if inside, action == "right" {
-            try r.input.otherClick(at: Input.pointer(), button: .right, glide: false)
-            try pause(0.65)
-            snapshot("context", x: p.x, capture: true)
-            if World.frontmost()?.pid == pid {
-                try r.input.press("esc")
-                try pause(0.65)
-                snapshot("afterContext", x: p.x, capture: true)
-            }
-        }
-        if inside, action == "click", let up = times["up"], let frame = hostGrid(since: up),
-           let index = r.calculatorIndex, index == Fixture.calculatorCell {
-            let calculator = Shelf.cell(index, in: frame)
-            try r.input.move(to: calculator, duration: 0.06)
-            try pause(0.7)
-            if World.topWindow(at: calculator)?.pid == pid, gridWindow?.bounds.contains(calculator) == true {
-                try r.launching(["com.apple.calculator"]) {
-                    try r.input.mouseDown(at: calculator)
-                    try pause(0.16)
-                    snapshot("pressed", x: p.x, capture: true)
-                    try r.input.mouseUp()
-                    _ = try waitUntil(4) { World.frontmost()?.bundle == "com.apple.calculator" }
-                    try pause(0.6)
-                    snapshot("launched", x: p.x, capture: true)
-                }
-            }
-        }
-        if inside, action == "neighbor", let neighbor = World.dockItem(r.s.appURL), let dock = World.dock() {
-            let dest = CGPoint(x: neighbor.frame.midX, y: dock.list.midY)
-            try r.input.move(to: dest, duration: 0.09)
-            try pause(0.45)
-            snapshot("neighbor", x: p.x, capture: true)
-            let top = World.topWindow(at: dest)
-            if World.dockItem(r.s.appURL)?.frame.contains(dest) == true, World.dock()?.revealed == true,
-               World.dock()?.list.contains(dest) == true, top == nil || top?.pid == dockPID || (top?.layer ?? 0) < 20 {
-                let m = r.mark()
-                try r.input.click(at: dest, glide: false)
-                try pause(0.7)
-                snapshot("neighborClick", x: p.x, capture: true)
-                r.record("neighbor-result", ["trial": name, "stockShow": r.log.events().dropFirst(m).contains { $0.event == "show" }])
-                if World.frontmost()?.pid == r.targetPID, r.last?.panelKey == true { try r.input.press("esc") }
-            } else {
-                r.note("\(name) adjacent icon moved or covered, no click")
-            }
-            try r.input.move(to: CGPoint(x: 230, y: 240), duration: 0.04)
-        }
-        if inside, action == "quit" || action == "force", let host = NSRunningApplication(processIdentifier: pid),
-           host.bundleIdentifier == "app.hotbar.test.hover" {
-            let requested = action == "quit" ? host.terminate() : host.forceTerminate()
-            let gone = try waitUntil(3) { !World.alive(pid) }
-            r.record("quit-result", ["trial": name, "requested": requested, "gone": gone])
-            try pause(1.2)
-            snapshot("quit", x: p.x, capture: true)
-            if gone {
-                try r.input.move(to: CGPoint(x: 200, y: 260), duration: 0.04)
-                try pause(0.65)
-                snapshot("moved", x: p.x, capture: true)
             }
         }
         if context {
@@ -260,45 +186,27 @@ let dockHover = Case("Q1", "dock", "Compare panel, custom menu, popover and Dock
         return
     }
     let app = build.appending(path: "build/Build/Products/Debug/Hotbar.app")
-    func startHost() throws -> Int32 {
-        let launch = shell("/usr/bin/open", ["-g", "-n", "--env", "HOVER_FIXTURE=\(dir.path)", "--env", "HOTBAR_LIBRARY=\(r.s.fixtureURL.path)", app.path])
-        func instance() -> NSRunningApplication? {
-            NSRunningApplication.runningApplications(withBundleIdentifier: "app.hotbar.test.hover").first
-        }
-        guard launch.status == 0, try waitUntil(8, { instance() != nil }), let host = instance() else {
-            throw DriveError.setup("test host launch failed")
-        }
-        let pid = host.processIdentifier
-        guard try waitUntil(8, { World.dockItem(app) != nil }) else {
-            if World.alive(pid) { _ = Lifecycle.terminate(pid) }
-            throw DriveError.setup("no Dock tile for the test host")
-        }
-        try pause(1)
-        return pid
+    let launch = shell("/usr/bin/open", ["-g", "-n", "--env", "HOVER_FIXTURE=\(dir.path)", "--env", "HOTBAR_LIBRARY=\(r.s.fixtureURL.path)", app.path])
+    func instance() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "app.hotbar.test.hover").first
     }
-    var pid = try startHost()
+    guard launch.status == 0, try waitUntil(8, { instance() != nil }), let host = instance() else {
+        throw DriveError.setup("test host launch failed")
+    }
+    let pid = host.processIdentifier
     defer { if World.alive(pid) { _ = Lifecycle.terminate(pid) } }
+    guard try waitUntil(8, { World.dockItem(app) != nil }) else { throw DriveError.setup("no Dock tile for the test host") }
+    try pause(1)
     r.record("hover-config", ["timing": DockTiming.read().label, "settings": Settings.read().json])
-    if let w = World.mainWindow(pid: r.textPID) {
-        var pos = CGPoint(x: 40, y: 60)
-        var size = CGSize(width: 500, height: CGDisplayBounds(CGMainDisplayID()).height - 70)
-        if let p = AXValueCreate(.cgPoint, &pos) { AX.set(w, kAXPositionAttribute, p) }
-        if let s = AXValueCreate(.cgSize, &size) { AX.set(w, kAXSizeAttribute, s) }
-    }
     for magnify in [false, true] {
         if magnify { try r.baseline(Env(autohide: true, orientation: .bottom, magnification: true)) }
-        var trials = [
-            ("stock", "slow", "esc"), ("menu", "slow", "esc"), ("menu", "glide", "esc"), ("menu", "quick", "esc"), ("menu", "fast", "esc"),
-            ("entry", "slow", "esc"), ("clear", "slow", "esc"), ("unwind", "slow", "esc"),
-            ("menu", "slow", "keys"), ("leave", "slow", "leave"), ("menu", "slow", "click"),
-            ("menu", "slow", "neighbor"), ("menu", "slow", "right")
+        let trials = [
+            ("stock", "slow", "esc"), ("menu", "slow", "esc"), ("panel", "slow", "esc"),
+            ("popover", "slow", "esc"), ("menu", "fast", "esc"), ("late", "fast", "esc"),
+            ("leave", "slow", "leave"), ("menu", "slow", "keys"), ("dock", "slow", "esc")
         ]
-        if !magnify { trials.append(("panel", "slow", "keys")) }
-        trials.append(("menu", "slow", magnify ? "force" : "quit"))
         let before = Settings.read()
-        let prefs = shell("/usr/bin/defaults", ["export", "com.apple.dock", "-"])
         for (mode, path, action) in trials {
-            if !World.alive(pid) { pid = try startHost() }
             let fixture = mode != "stock"
             let trial = HoverTrial(r: r, dir: dir, app: fixture ? app : r.s.appURL, pid: fixture ? pid : r.targetPID,
                                    mode: mode, path: path, magnify: magnify, action: action)
@@ -310,8 +218,7 @@ let dockHover = Case("Q1", "dock", "Compare panel, custom menu, popover and Dock
                 r.note("\(trial.name) not measured: \(s)")
             }
         }
-        let after = shell("/usr/bin/defaults", ["export", "com.apple.dock", "-"])
-        r.record("prefs", ["magnified": magnify, "read": prefs.status == 0 && after.status == 0, "equal": prefs.out == after.out])
         r.check("Dock settings unchanged during \(magnify ? "magnified" : "normal") trials", Settings.read() == before)
     }
+    r.check("host survived", World.alive(pid))
 }
