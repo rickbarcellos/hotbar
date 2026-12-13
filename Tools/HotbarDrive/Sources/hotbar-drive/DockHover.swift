@@ -202,8 +202,9 @@ private struct HoverTrial {
             try r.input.move(to: dest, duration: 0.09)
             try pause(0.45)
             snapshot("neighbor", x: p.x, capture: true)
+            let top = World.topWindow(at: dest)
             if World.dockItem(r.s.appURL)?.frame.contains(dest) == true, World.dock()?.revealed == true,
-               World.dock()?.list.contains(dest) == true, World.topWindow(at: dest)?.pid == dockPID {
+               World.dock()?.list.contains(dest) == true, top == nil || top?.pid == dockPID || (top?.layer ?? 0) < 20 {
                 let m = r.mark()
                 try r.input.click(at: dest, glide: false)
                 try pause(0.7)
@@ -259,17 +260,24 @@ let dockHover = Case("Q1", "dock", "Compare panel, custom menu, popover and Dock
         return
     }
     let app = build.appending(path: "build/Build/Products/Debug/Hotbar.app")
-    let launch = shell("/usr/bin/open", ["-g", "-n", "--env", "HOVER_FIXTURE=\(dir.path)", "--env", "HOTBAR_LIBRARY=\(r.s.fixtureURL.path)", app.path])
-    func instance() -> NSRunningApplication? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: "app.hotbar.test.hover").first
+    func startHost() throws -> Int32 {
+        let launch = shell("/usr/bin/open", ["-g", "-n", "--env", "HOVER_FIXTURE=\(dir.path)", "--env", "HOTBAR_LIBRARY=\(r.s.fixtureURL.path)", app.path])
+        func instance() -> NSRunningApplication? {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "app.hotbar.test.hover").first
+        }
+        guard launch.status == 0, try waitUntil(8, { instance() != nil }), let host = instance() else {
+            throw DriveError.setup("test host launch failed")
+        }
+        let pid = host.processIdentifier
+        guard try waitUntil(8, { World.dockItem(app) != nil }) else {
+            if World.alive(pid) { _ = Lifecycle.terminate(pid) }
+            throw DriveError.setup("no Dock tile for the test host")
+        }
+        try pause(1)
+        return pid
     }
-    guard launch.status == 0, try waitUntil(8, { instance() != nil }), let host = instance() else {
-        throw DriveError.setup("test host launch failed")
-    }
-    let pid = host.processIdentifier
+    var pid = try startHost()
     defer { if World.alive(pid) { _ = Lifecycle.terminate(pid) } }
-    guard try waitUntil(8, { World.dockItem(app) != nil }) else { throw DriveError.setup("no Dock tile for the test host") }
-    try pause(1)
     r.record("hover-config", ["timing": DockTiming.read().label, "settings": Settings.read().json])
     if let w = World.mainWindow(pid: r.textPID) {
         var pos = CGPoint(x: 40, y: 60)
@@ -282,14 +290,15 @@ let dockHover = Case("Q1", "dock", "Compare panel, custom menu, popover and Dock
         var trials = [
             ("stock", "slow", "esc"), ("menu", "slow", "esc"), ("menu", "glide", "esc"), ("menu", "quick", "esc"), ("menu", "fast", "esc"),
             ("entry", "slow", "esc"), ("clear", "slow", "esc"), ("unwind", "slow", "esc"),
-            ("menu", "slow", "keys"), ("menu", "slow", "right"), ("menu", "slow", "click"),
-            ("menu", "slow", "neighbor"), ("leave", "slow", "leave")
+            ("menu", "slow", "keys"), ("leave", "slow", "leave"), ("menu", "slow", "click"),
+            ("menu", "slow", "neighbor"), ("menu", "slow", "right")
         ]
-        if magnify { trials.append(("menu", "slow", "force")) }
-        else { trials.append(("panel", "slow", "keys")) }
+        if !magnify { trials.append(("panel", "slow", "keys")) }
+        trials.append(("menu", "slow", magnify ? "force" : "quit"))
         let before = Settings.read()
         let prefs = shell("/usr/bin/defaults", ["export", "com.apple.dock", "-"])
         for (mode, path, action) in trials {
+            if !World.alive(pid) { pid = try startHost() }
             let fixture = mode != "stock"
             let trial = HoverTrial(r: r, dir: dir, app: fixture ? app : r.s.appURL, pid: fixture ? pid : r.targetPID,
                                    mode: mode, path: path, magnify: magnify, action: action)

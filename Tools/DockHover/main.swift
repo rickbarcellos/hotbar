@@ -12,7 +12,7 @@ final class HoverDelegate: NSResponder, NSApplicationDelegate, NSPopoverDelegate
     let folder: URL
     let events: FileHandle
     lazy var shelf = ShelfController(loaded: LibraryFile.load())
-    let menu = NSMenu()
+    let shelfMenu = NSMenu()
     let item = NSMenuItem(title: "Shelf", action: nil, keyEquivalent: "")
     let popover = NSPopover()
     let grid = MenuGrid()
@@ -26,9 +26,10 @@ final class HoverDelegate: NSResponder, NSApplicationDelegate, NSPopoverDelegate
     init(folder: URL) throws {
         self.folder = folder
         let url = folder.appending(path: "host.jsonl")
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
         events = try FileHandle(forWritingTo: url)
         super.init()
+        events.seekToEndOfFile()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -66,13 +67,19 @@ final class HoverDelegate: NSResponder, NSApplicationDelegate, NSPopoverDelegate
             switch event {
             case .escape, .launch:
                 if popover.isShown { popover.close() }
-                if item.view != nil { menu.cancelTracking() }
+                if item.view != nil { shelfMenu.cancelTracking() }
+                if let handoff {
+                    shelf.view.removeTrackingArea(handoff)
+                    self.handoff = nil
+                    shelf.panel.orderOut(nil)
+                    record("abortedHandoff")
+                }
             default: break
             }
         }
-        menu.autoenablesItems = false
-        menu.delegate = self
-        menu.addItem(item)
+        shelfMenu.autoenablesItems = false
+        shelfMenu.delegate = self
+        shelfMenu.addItem(item)
         localKeys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
             self?.record(event.type == .keyDown ? "keyDown" : "wheel")
             return event
@@ -82,7 +89,7 @@ final class HoverDelegate: NSResponder, NSApplicationDelegate, NSPopoverDelegate
             guard let self else { return }
             record(inside ? "enter" : "exit")
             if inside { entered = true }
-            if !inside, entered, mode == "leave" { menu.cancelTrackingWithoutAnimation() }
+            if !inside, entered, mode == "leave" { shelfMenu.cancelTrackingWithoutAnimation() }
         }
         popover.behavior = .transient
         popover.animates = false
@@ -95,7 +102,7 @@ final class HoverDelegate: NSResponder, NSApplicationDelegate, NSPopoverDelegate
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         record("terminate")
-        if item.view != nil { menu.cancelTrackingWithoutAnimation() }
+        if item.view != nil { shelfMenu.cancelTrackingWithoutAnimation() }
         return .terminateNow
     }
 
@@ -185,7 +192,7 @@ final class HoverDelegate: NSResponder, NSApplicationDelegate, NSPopoverDelegate
         }
         item.view = grid
         record("popup")
-        let selected = menu.popUp(positioning: item, at: NSPoint(x: f.minX, y: f.maxY), in: nil)
+        let selected = shelfMenu.popUp(positioning: item, at: NSPoint(x: f.minX, y: f.maxY), in: nil)
         record(selected ? "selected" : "cancelled")
         item.view = nil
         finish()
