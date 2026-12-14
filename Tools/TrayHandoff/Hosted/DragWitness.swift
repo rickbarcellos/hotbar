@@ -12,15 +12,17 @@ final class DragWitness: NSView {
     view.registerForDraggedTypes(types)
     panel.contentView = view
     panel.hidesOnDeactivate = false
-    panel.level = .floating
     panel.animationBehavior = .none
     panel.isReleasedWhenClosed = false
     return panel
   }()
 
-  static func show(on screen: NSScreen?) {
-    guard let area = screen?.visibleFrame else { return }
-    panel.setFrameOrigin(NSPoint(x: area.maxX - 112, y: area.maxY - 64))
+  static func show(above shelf: NSPanel) {
+    guard let area = shelf.screen?.visibleFrame else { return }
+    let origin = NSPoint(x: shelf.frame.maxX - 112, y: shelf.frame.maxY + 20)
+    guard area.contains(NSRect(origin: origin, size: panel.frame.size)) else { return }
+    panel.level = shelf.level
+    panel.setFrameOrigin(origin)
     panel.orderFrontRegardless()
   }
 

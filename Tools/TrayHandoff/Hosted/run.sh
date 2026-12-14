@@ -37,6 +37,11 @@ trial() {
     return "$code"
 }
 status=0
+if [[ "${1:-}" == conflict ]]; then
+    echo 'Independent different-content conflict and diagnostic calibration only'
+    trial --conflict yes || status=$?
+    exit "$status"
+fi
 echo 'Same-session repeat'
 trial || status=1
 echo 'Independent different-content conflict'

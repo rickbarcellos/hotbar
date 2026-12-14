@@ -35,7 +35,7 @@ observe(app / "AppDelegate.swift", "        hotKeys.reconcile(shelf.library)", "
         Probe.ready.send()""", after=True)
 
 controller = app / "ShelfController.swift"
-observe(controller, "        fileTray?.showRow()", "        DragWitness.show(on: panel.screen)", after=True)
+observe(controller, "        fileTray?.showRow()", "        DragWitness.show(above: panel)", after=True)
 observe(controller, "        panel.orderOut(nil)\n        endSession()", "        DragWitness.panel.orderOut(nil)")
 observe(controller, "        fileTray?.showRow()", "        if fileTray?.filename != nil { Probe.restored.send() }", after=True)
 drag = app / "ShelfDragging.swift"

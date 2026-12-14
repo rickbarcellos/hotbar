@@ -147,10 +147,20 @@ final class FinderCheck {
     guard let panel = panels.first(where: { $0.width == 96 && $0.height == 44 }) else {
       throw DriveError.refused("diagnostic destination unavailable")
     }
-    try input.drag(to: CGPoint(x: panel.midX, y: panel.midY))
+    let center = CGPoint(x: panel.midX, y: panel.midY)
+    guard let top = World.topWindow(at: center), top.pid == child.processIdentifier,
+      top.bounds == panel
+    else { throw DriveError.refused("diagnostic destination obscured") }
+    try input.drag(to: center)
+    try wait("pointer missed diagnostic destination") { panel.contains(Input.pointer()) }
+    print("OBSERVED pointer over exposed diagnostic destination")
   }
 
-  private func park(in window: AXUIElement, fast: Bool) throws {
+  private enum Pickup {
+    case stationary, fast, calibration
+  }
+
+  private func pickup(in window: AXUIElement, _ mode: Pickup) throws {
     try wait("generated source window not focused") {
       focused(window, title: root.lastPathComponent)
     }
@@ -176,30 +186,36 @@ final class FinderCheck {
     let dragChanged = drag.changeCount != generation
     print(dragChanged ? "OBSERVED new drag generation" : "OBSERVED unchanged drag generation")
     try input.press("opt+shift+space")
-    try wait("shortcut during drag did not open shelf") {
-      shelf != nil && panels.contains { $0.width == 96 && $0.height == 44 }
-    }
+    try wait("shortcut during drag did not open shelf") { shelf != nil }
     guard let shelf else { throw DriveError.refused("lost shelf") }
-    if conflict {
+    if mode == .calibration {
+      try wait("held row not restored for calibration") {
+        observed(.restored, since: mark) && card(544) != nil
+      }
       try witness()
       try wait("drag witness did not see the generated file") {
         observed(.witness, since: mark) && observed(.concrete, since: mark)
       }
+      try input.press("esc")
+      try input.mouseUp()
+      holding = false
+      try expect(!observed(.waiting, since: mark), "diagnostic drag reached tray")
+      print("PASS independent drag witness calibration")
+      return
     }
     try input.drag(to: CGPoint(x: shelf.midX, y: shelf.midY))
     let offered = try waitUntil(6) {
       observed(.companion, since: mark) && observed(.offered, since: mark) && card(544) != nil
     }
     if !offered {
-      if !conflict {
-        try witness()
-        _ = try waitUntil(2) { observed(.witness, since: mark) }
-      }
+      try witness()
+      _ = try waitUntil(2) { observed(.witness, since: mark) }
       let miss = Probe.missedPickup(Array(events.dropFirst(mark)), dragChanged: dragChanged)
       print("OBSERVED \(miss.rawValue)")
       throw DriveError.refused("no matching Finder offer on Companion page")
     }
     guard let row = card(544) else { throw DriveError.refused("lost well") }
+    let fast = mode == .fast
     try input.drag(to: CGPoint(x: row.midX, y: row.midY), duration: fast ? 0.03 : 0.14)
     if !fast {
       try wait("stationary target not accepted") { observed(.target, since: mark) }
@@ -357,7 +373,7 @@ final class FinderCheck {
       return
     }
     try checkFiles(original: original)
-    try park(in: window, fast: false)
+    try pickup(in: window, .stationary)
     try checkFiles(original: original)
     let frame = try navigate(window)
     try cancel(frame, in: window, original: original)
@@ -366,7 +382,7 @@ final class FinderCheck {
     folder = "Archive"
     try checkFiles(original: original)
     try input.press("cmd+up")
-    try park(in: window, fast: true)
+    try pickup(in: window, .fast)
     try checkFiles(original: original)
     let second = try navigate(window)
     let other = try copy(second, in: window, original: original, expected: .secondFolder)
@@ -416,7 +432,7 @@ final class FinderCheck {
   private func verifyConflict(_ window: AXUIElement, original: NSNumber) throws {
     let existing = try identity(output, existing: true)
     try checkFiles(original: original, copy: existing)
-    try park(in: window, fast: false)
+    try pickup(in: window, .stationary)
     let frame = try navigate(window)
     try checkFiles(original: original, copy: existing)
     _ = try item(["Cover", "Cover.png"], in: window)
@@ -457,5 +473,10 @@ final class FinderCheck {
     _ = try compact(since: mark)
     try checkFiles(original: original, copy: existing)
     print("PASS Hide and restore")
+    try expect(focused(window, title: destination.lastPathComponent), "folder inactive or blocked")
+    print("OBSERVED starting separate diagnostic gesture")
+    try input.press("cmd+up")
+    try pickup(in: window, .calibration)
+    try checkFiles(original: original, copy: existing)
   }
 }
