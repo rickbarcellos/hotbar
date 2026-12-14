@@ -29,15 +29,28 @@ check 'Proof' xcodebuild -quiet -project "$prepared/Hotbar.xcodeproj" -scheme Ho
     -configuration Debug -derivedDataPath "$work/build" -disableAutomaticPackageResolution \
     PRODUCT_BUNDLE_IDENTIFIER=app.hotbar.TrayProof build
 check 'Driver' swift build -c release --package-path "$prepared/HotbarDrive"
+driver="$prepared/HotbarDrive/.build/release/hotbar-drive"
+trial() {
+    local code=0
+    "$driver" tray-finder --immediate --app "$1/Build/Products/Debug/Hotbar.app" >"$log" 2>&1 || code=$?
+    grep -E '^(PASS [a-zA-Z ,]+|rejection point [0-9]+|\{"signals":\["[a-zA-Z",]*\]\}|hotbar-drive: (setup|refused): [a-zA-Z ,;]+)$' "$log" || true
+    return "$code"
+}
 status=0
-"$prepared/HotbarDrive/.build/release/hotbar-drive" tray-finder --immediate \
-    --app "$work/build/Build/Products/Debug/Hotbar.app" >"$log" 2>&1 || status=$?
-grep -E '^(PASS [a-zA-Z ,]+|rejection point [0-9]+|\{"signals":\["[a-zA-Z",]*\]\}|hotbar-drive: (setup|refused): [a-zA-Z ,;]+)$' "$log" || true
+trial "$work/build" || status=$?
+if [[ "$status" != 0 ]] && grep -q '"invalidated"' "$log"; then
+    echo "Product validation refused the input. Running a separate fixture control."
+    check 'Control setup' python3 -I Tools/TrayHandoff/prepare.py "$work"
+    control=$(<"$log")
+    check 'Control build' xcodebuild -quiet -project "$control/Hotbar.xcodeproj" -scheme Hotbar \
+        -configuration Debug -derivedDataPath "$work/control" -disableAutomaticPackageResolution \
+        PRODUCT_BUNDLE_IDENTIFIER=app.hotbar.TrayProof build
+    HOTBAR_CONTROL=fixture trial "$work/control" || echo 'Fixture control failed'
+fi
 cd "$work/product"
 check 'Product build' xcodebuild -quiet -project Hotbar.xcodeproj -scheme Hotbar \
     -configuration Debug -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build
 check 'Product tests' swift test --package-path HotbarCore --filter 'Tray|Companion|ShelfState' || status=1
-driver="$prepared/HotbarDrive/.build/release/hotbar-drive"
 app="$work/product-build/Build/Products/Debug/Hotbar.app"
 trap '"$driver" cleanup >/dev/null 2>&1' EXIT
 check 'Isolated launch' "$driver" launch --app "$app" --out "$work/evidence"

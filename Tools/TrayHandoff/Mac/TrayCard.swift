@@ -326,7 +326,8 @@ nonisolated final class PromiseWriter: NSObject, NSFilePromiseProviderDelegate {
   ) {
     let early = job.state == .dragging
     if Thread.isMainThread { Probe.mainThread.send() }
-    if url.path != fixture.output.path {
+    let exactTarget = url.resolvingSymlinksInPath().path == fixture.output.path
+    if !exactTarget {
       if url.hasDirectoryPath { Probe.targetDirectory.send() }
       if url.lastPathComponent == Fixture.name { Probe.targetName.send() }
       if url.deletingLastPathComponent().path == fixture.output.deletingLastPathComponent().path {
@@ -338,8 +339,10 @@ nonisolated final class PromiseWriter: NSObject, NSFilePromiseProviderDelegate {
     let ok =
       !Thread.isMainThread
       && job.fulfill {
-        guard !fail else { throw Fixture.Failure.refused }
-        try fixture.write(to: url)
+        guard !fail, exactTarget, url.isFileURL, !url.hasDirectoryPath,
+          url.lastPathComponent == Fixture.name
+        else { throw Fixture.Failure.refused }
+        try fixture.write(to: fixture.output)
       }
     handler(ok ? nil : Fixture.Failure.refused)
     (ok ? Probe.replied : Probe.refused).send()

@@ -7,9 +7,11 @@ final class FinderCheck {
   private let finder: pid_t
   private let child = Process()
   private let id = UUID()
+  private let fixtureOnly = ProcessInfo.processInfo.environment["HOTBAR_CONTROL"] == "fixture"
   private let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
   private var root: URL {
-    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Tray-\(id.uuidString)")
+    (fixtureOnly ? temporary : FileManager.default.homeDirectoryForCurrentUser)
+      .appendingPathComponent("Tray-\(id.uuidString)")
   }
   private var destination: URL { root.appendingPathComponent("Deliverables") }
   private var source: URL { root.appendingPathComponent("Cover.png") }
@@ -217,7 +219,7 @@ final class FinderCheck {
     return mark
   }
 
-  private func exercise(_ executable: URL) throws {
+  private func configureProduct() throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
     try Sample.png.write(to: source, options: .withoutOverwriting)
@@ -240,12 +242,22 @@ final class FinderCheck {
     ]
     try JSONSerialization.data(withJSONObject: file).write(
       to: library, options: .withoutOverwriting)
-    try Data().write(to: log, options: .withoutOverwriting)
-    let stream = try FileHandle(forWritingTo: log)
-    child.executableURL = executable
     child.arguments = ["-AppleLanguages", "(pt-BR)"]
     child.environment = ProcessInfo.processInfo.environment.merging(["HOTBAR_LIBRARY": library.path]
     ) { _, new in new }
+  }
+
+  private func exercise(_ executable: URL) throws {
+    try Data().write(to: log, options: .withoutOverwriting)
+    let stream = try FileHandle(forWritingTo: log)
+    child.executableURL = executable
+    if fixtureOnly {
+      child.arguments = [
+        "standard", "normal", "shortcut", id.uuidString, "-AppleLanguages", "(pt-BR)",
+      ]
+    } else {
+      try configureProduct()
+    }
     child.standardOutput = stream
     child.standardError = FileHandle.nullDevice
     try child.run()
@@ -255,7 +267,7 @@ final class FinderCheck {
       try? stream.close()
     }
     try wait("Portuguese launch failed") { events.contains(.portuguese) && events.contains(.ready) }
-    try expect(NSWorkspace.shared.open(root), "generated folder could not open")
+    if !fixtureOnly { try expect(NSWorkspace.shared.open(root), "generated folder could not open") }
     try wait("proof did not open its own Finder window in Portuguese") {
       World.mainWindow(pid: finder).map { focused($0, title: root.lastPathComponent) } == true
     }
