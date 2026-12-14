@@ -208,6 +208,7 @@ private final class TrayRow: NSView, NSDraggingSource {
   }
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    Probe.rowStarted.send()
     guard proof.eligible(sender) else { return [] }
     return draggingUpdated(sender)
   }
@@ -226,6 +227,7 @@ private final class TrayRow: NSView, NSDraggingSource {
   }
 
   override func draggingExited(_ sender: NSDraggingInfo?) {
+    Probe.rowLeft.send()
     active = false
     needsDisplay = true
   }
@@ -324,7 +326,14 @@ nonisolated final class PromiseWriter: NSObject, NSFilePromiseProviderDelegate {
   ) {
     let early = job.state == .dragging
     if Thread.isMainThread { Probe.mainThread.send() }
-    if url.path != fixture.output.path { Probe.offTarget.send() }
+    if url.path != fixture.output.path {
+      if url.hasDirectoryPath { Probe.targetDirectory.send() }
+      if url.lastPathComponent == Fixture.name { Probe.targetName.send() }
+      if url.deletingLastPathComponent().path == fixture.output.deletingLastPathComponent().path {
+        Probe.targetSameFolder.send()
+      }
+      Probe.offTarget.send()
+    }
     (early ? Probe.requestBeforeEnd : Probe.requestAfterEnd).send()
     let ok =
       !Thread.isMainThread

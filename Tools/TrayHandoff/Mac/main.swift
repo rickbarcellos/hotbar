@@ -81,15 +81,39 @@ import HotbarCore
   }
 
   func eligible(_ info: NSDraggingInfo) -> Bool {
-    guard !tray.occupied, shelf.state.isShown, !shelf.view.showsResults, info.draggingSource == nil,
-      let items = info.draggingPasteboard.pasteboardItems, items.count == 1, let item = items.first,
-      let raw = item.string(forType: .fileURL), let url = URL(string: raw)
-    else { return false }
-    let promises = NSFilePromiseReceiver.readableDraggedTypes
-    return fixture.accepts(
-      url, count: items.count, copy: info.draggingSourceOperationMask.contains(.copy),
-      promised: item.types.contains { promises.contains($0.rawValue) },
-      tile: item.types.contains(.hotbarTile))
+    func reject(_ reason: Probe) -> Bool {
+      reason.send()
+      return false
+    }
+    guard !tray.occupied else { return reject(.occupied) }
+    guard shelf.state.isShown else { return reject(.notShown) }
+    guard !shelf.view.showsResults else { return reject(.results) }
+    guard info.draggingSource == nil else { return reject(.internalSource) }
+    guard let items = info.draggingPasteboard.pasteboardItems, items.count == 1,
+      let item = items.first
+    else { return reject(.wrongCount) }
+    guard !item.types.contains(.hotbarTile) else { return reject(.tile) }
+    if item.types.contains(where: {
+      NSFilePromiseReceiver.readableDraggedTypes.contains($0.rawValue)
+    }) {
+      Probe.promiseRepresentation.send()
+    }
+    guard let raw = item.string(forType: .fileURL), let url = URL(string: raw) else {
+      return reject(.noFileURL)
+    }
+    guard url.isFileURL, ["", "localhost"].contains(url.host ?? ""), url.query == nil,
+      url.fragment == nil, !url.hasDirectoryPath
+    else { return reject(.notLocal) }
+    if url.path == fixture.source.path {
+      Probe.exactURL.send()
+    } else {
+      guard url.lastPathComponent == Fixture.name,
+        url.resolvingSymlinksInPath().path == fixture.source.path
+      else { return reject(.differentFile) }
+      Probe.alternateURL.send()
+    }
+    guard info.draggingSourceOperationMask.contains(.copy) else { return reject(.noCopy) }
+    return true
   }
 
   func offer(_ info: NSDraggingInfo) -> Bool {

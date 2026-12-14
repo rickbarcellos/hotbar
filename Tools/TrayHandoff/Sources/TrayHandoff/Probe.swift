@@ -5,6 +5,10 @@ nonisolated enum Probe: String {
   case held, notParked, glass, solid, hiddenHeld, restored, cardKey
   case dragOut, dragEnd, accepted, cancelled, failed, unconfirmed, verified
   case mainThread, offTarget, requestBeforeEnd, requestAfterEnd, replied, refused
+  case occupied, notShown, results, internalSource, wrongCount, noFileURL, notLocal, noCopy, tile
+  case promiseRepresentation, alternateURL, exactURL, differentFile, rowStarted, rowLeft,
+    invalidated
+  case targetDirectory, targetName, targetOther, targetSameFolder, waiting, dragReturned
 
   func send() {
     FileHandle.standardOutput.write(Data("tray \(rawValue)\n".utf8))
