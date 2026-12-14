@@ -4,6 +4,38 @@ import Testing
 @testable import TrayHandoff
 
 struct ProbeTests {
+  @Test func pickupStagesRemainDistinct() {
+    #expect(Probe.missedPickup([], dragChanged: false) == .noDragObserved)
+    #expect(Probe.missedPickup([], dragChanged: true) == .noDestinationReport)
+    #expect(Probe.missedPickup([.witness, .concrete], dragChanged: true) == .dragMissedGrid)
+    #expect(
+      Probe.missedPickup([.witness, .notFile], dragChanged: false) == .unsupportedRepresentation)
+    #expect(
+      Probe.missedPickup([.gridEntered, .unsupported, .multiple], dragChanged: true)
+        == .unsupportedRepresentation)
+    #expect(
+      Probe.missedPickup([.gridEntered, .candidate, .gateOccupied], dragChanged: true)
+        == .validOfferBlocked)
+    #expect(Probe.missedPickup([.candidate, .offered], dragChanged: true) == .companionMissing)
+    #expect(Probe.missedPickup([.offered, .companion], dragChanged: true) == .wellMissing)
+  }
+
+  @Test func repeatNeedsSeparateDestinationAndFinalReset() {
+    let first: [Probe] = [
+      .dragOut, .dragEnd, .accepted, .firstFolder, .requestAfterEnd, .replied, .verified,
+      .resetAfterCopy,
+    ]
+    let second: [Probe] = [
+      .dragOut, .secondFolder, .requestBeforeEnd, .dragEnd, .accepted, .replied, .verified,
+      .resetAfterCopy,
+    ]
+    #expect(Probe.verifiedDelivery(first, to: .firstFolder))
+    #expect(Probe.verifiedDelivery(second, to: .secondFolder))
+    #expect(!Probe.verifiedDelivery(first, to: .secondFolder))
+    #expect(!Probe.verifiedDelivery(first + second, to: .secondFolder))
+    #expect(!Probe.verifiedDelivery(Array(second.dropLast()), to: .secondFolder))
+  }
+
   @Test func bothCallbackOrders() {
     let early: [Probe] = [.dragOut, .requestBeforeEnd, .dragEnd, .accepted, .replied, .verified]
     let late: [Probe] = [.dragOut, .dragEnd, .accepted, .requestAfterEnd, .replied, .verified]
@@ -24,6 +56,25 @@ struct ProbeTests {
       !Probe.verifiedCopy([.dragOut, .dragEnd, .accepted, .replied, .requestAfterEnd, .verified]))
     #expect(
       !Probe.verifiedCopy([.dragOut, .dragEnd, .accepted, .requestAfterEnd, .verified, .replied]))
+  }
+
+  @Test func refusalNeedsTheSameFolderAndAReusableItem() {
+    let alternate: [Probe] = [
+      .dragOut, .firstFolder, .targetSameFolder, .offTarget, .requestBeforeEnd, .dragEnd,
+      .accepted, .refused, .failed, .stillAvailable,
+    ]
+    let direct: [Probe] = [
+      .dragOut, .dragEnd, .accepted, .firstFolder, .requestAfterEnd, .refused, .failed,
+      .stillAvailable,
+    ]
+    #expect(Probe.verifiedRefusal(alternate))
+    #expect(Probe.verifiedRefusal(direct))
+    for event in direct {
+      #expect(!Probe.verifiedRefusal(direct.filter { $0 != event }))
+    }
+    for event in [Probe.secondFolder, .mainThread, .verified, .replied, .unconfirmed, .refused] {
+      #expect(!Probe.verifiedRefusal(alternate + [event]))
+    }
   }
 
   @Test func completeSignalsOnly() {

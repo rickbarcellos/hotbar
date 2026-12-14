@@ -9,6 +9,50 @@ nonisolated enum Probe: String {
   case promiseRepresentation, alternateURL, exactURL, differentFile, rowStarted, rowLeft,
     invalidated
   case targetDirectory, targetName, targetOther, targetSameFolder, waiting, dragReturned
+  case gridEntered, gridBusy, appRoute, unsupported, candidate, gateOpen, gateOccupied, gateClosed
+  case witness, concrete, wrongFile, noMask, notFile, localDrag, multiple, promiseOnly, privateTile
+  case firstFolder, secondFolder, resetAfterCopy, stillAvailable
+
+  enum Miss: String {
+    case noDragObserved, dragMissedGrid, unsupportedRepresentation, gridBusy, wrongRoute
+    case validOfferBlocked, wellMissing, companionMissing, noDestinationReport
+  }
+
+  static func missedPickup(_ events: [Self], dragChanged: Bool) -> Miss {
+    if events.contains(.offered) {
+      return events.contains(.companion) ? .wellMissing : .companionMissing
+    }
+    if events.contains(.candidate) { return .validOfferBlocked }
+    if events.contains(.gridBusy) { return .gridBusy }
+    if events.contains(.appRoute) { return .wrongRoute }
+    if events.contains(.concrete) { return .dragMissedGrid }
+    if events.contains(.unsupported) || events.contains(.witness) {
+      return .unsupportedRepresentation
+    }
+    if events.contains(.gridEntered) || dragChanged { return .noDestinationReport }
+    return .noDragObserved
+  }
+
+  static func verifiedDelivery(_ events: [Self], to folder: Self) -> Bool {
+    let destinations = events.filter { $0 == .firstFolder || $0 == .secondFolder }
+    guard destinations == [folder], events.last == .resetAfterCopy else { return false }
+    return verifiedCopy(events.dropLast().filter { $0 != folder })
+  }
+
+  static func verifiedRefusal(_ events: [Self]) -> Bool {
+    let requests: Set<Self> = [.requestBeforeEnd, .requestAfterEnd]
+    let allowed: Set<Self> = [
+      .dragOut, .dragEnd, .accepted, .firstFolder, .refused, .failed, .stillAvailable,
+    ]
+    let target: Set<Self> = [.offTarget, .targetSameFolder]
+    let path = events.filter { target.contains($0) }
+    let sequence = events.filter { !target.contains($0) && !requests.contains($0) }
+    return (path.isEmpty || path == [.targetSameFolder, .offTarget])
+      && events.first == .dragOut && events.filter { requests.contains($0) }.count == 1
+      && sequence.count == allowed.count && Set(sequence) == allowed
+      && sequence.filter { $0 != .firstFolder && $0 != .refused }
+        == [.dragOut, .dragEnd, .accepted, .failed, .stillAvailable]
+  }
 
   func send() {
     FileHandle.standardOutput.write(Data("tray \(rawValue)\n".utf8))

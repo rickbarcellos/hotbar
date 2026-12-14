@@ -7,13 +7,13 @@ final class FinderCheck {
   private let finder: pid_t
   private let child = Process()
   private let id = UUID()
-  private let fixtureOnly = ProcessInfo.processInfo.environment["HOTBAR_CONTROL"] == "fixture"
+  private let conflict: Bool
+  private var folder = "Deliverables"
   private let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
   private var root: URL {
-    (fixtureOnly ? temporary : FileManager.default.homeDirectoryForCurrentUser)
-      .appendingPathComponent("Tray-\(id.uuidString)")
+    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Tray-\(id.uuidString)")
   }
-  private var destination: URL { root.appendingPathComponent("Deliverables") }
+  private var destination: URL { root.appendingPathComponent(folder) }
   private var source: URL { root.appendingPathComponent("Cover.png") }
   private var output: URL { destination.appendingPathComponent("Cover.png") }
   private var log: URL { temporary.appendingPathComponent("Events-\(id.uuidString)") }
@@ -29,9 +29,10 @@ final class FinderCheck {
     panels.first { $0.width == width && $0.height == 52 }
   }
 
-  private init(input: Input, finder: pid_t) {
+  private init(input: Input, finder: pid_t, conflict: Bool) {
     self.input = input
     self.finder = finder
+    self.conflict = conflict
   }
 
   static func run(_ options: Options) throws {
@@ -47,7 +48,8 @@ final class FinderCheck {
       )
       .first?.processIdentifier
     else { throw DriveError.refused("requires an idle, authorized hosted VM and isolated proof") }
-    let check = FinderCheck(input: try prepareInput(options), finder: finder)
+    let check = FinderCheck(
+      input: try prepareInput(options), finder: finder, conflict: options.has("conflict"))
     do {
       try check.exercise(executable)
     } catch {
@@ -113,16 +115,19 @@ final class FinderCheck {
     return point
   }
 
-  private func identity(_ url: URL) throws -> NSNumber {
+  private func identity(_ url: URL, existing: Bool = false) throws -> NSNumber {
     let info = try FileManager.default.attributesOfItem(atPath: url.path)
-    guard info[.type] as? FileAttributeType == .typeRegular, info[.size] as? Int == 176,
+    guard info[.type] as? FileAttributeType == .typeRegular,
+      info[.size] as? Int == (existing ? 97 : 176),
       let inode = info[.systemFileNumber] as? NSNumber
     else { throw DriveError.refused("generated file changed") }
     let hash = SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }
       .joined()
-    try expect(
-      hash == "3f9b2260da7403584ddefadd57f68e3d33f3ed7f99b245a84617f03440c492e6",
-      "synthetic PNG bytes changed")
+    let expected =
+      existing
+      ? "b3941ff5986a68d8bc8081f3ca1288d5b1358efaa080ba84070beb292d1e9a82"
+      : "3f9b2260da7403584ddefadd57f68e3d33f3ed7f99b245a84617f03440c492e6"
+    try expect(hash == expected, "synthetic PNG bytes changed")
     return inode
   }
 
@@ -132,29 +137,67 @@ final class FinderCheck {
     try expect(try identity(source) == original, "original replaced")
     if let copy {
       try expect(names == ["Cover.png"] && copy != original, "not exactly one distinct copy")
-      try expect(try identity(output) == copy, "copy replaced")
+      try expect(try identity(output, existing: conflict) == copy, "copy replaced")
     } else {
       try expect(names.isEmpty, "unexpected output before confirmation")
     }
+  }
+
+  private func witness() throws {
+    guard let panel = panels.first(where: { $0.width == 96 && $0.height == 44 }) else {
+      throw DriveError.refused("diagnostic destination unavailable")
+    }
+    try input.drag(to: CGPoint(x: panel.midX, y: panel.midY))
   }
 
   private func park(in window: AXUIElement, fast: Bool) throws {
     try wait("generated source window not focused") {
       focused(window, title: root.lastPathComponent)
     }
+    _ = try item([destination.lastPathComponent], in: window)
     let start = try item(["Cover", "Cover.png"], in: window)
     let mark = events.count
     try input.move(to: start)
+    let confirmed = try item(["Cover", "Cover.png"], in: window)
+    try expect(start == confirmed, "source moved before mouse down")
+    let drag = NSPasteboard(name: .drag)
+    let generation = drag.changeCount
     try input.mouseDown(at: start)
+    var holding = true
+    defer {
+      if holding {
+        try? input.press("esc")
+        input.releaseAll()
+      }
+    }
     try input.hold(0.2)
     try input.drag(to: CGPoint(x: start.x + 30, y: start.y))
     try input.hold(0.2)
+    let dragChanged = drag.changeCount != generation
+    print(dragChanged ? "OBSERVED new drag generation" : "OBSERVED unchanged drag generation")
     try input.press("opt+shift+space")
-    try wait("shortcut during drag did not open shelf") { shelf != nil }
+    try wait("shortcut during drag did not open shelf") {
+      shelf != nil && panels.contains { $0.width == 96 && $0.height == 44 }
+    }
     guard let shelf else { throw DriveError.refused("lost shelf") }
+    if conflict {
+      try witness()
+      try wait("drag witness did not see the generated file") {
+        observed(.witness, since: mark) && observed(.concrete, since: mark)
+      }
+    }
     try input.drag(to: CGPoint(x: shelf.midX, y: shelf.midY))
-    try wait("no matching Finder offer on Companion page") {
+    let offered = try waitUntil(6) {
       observed(.companion, since: mark) && observed(.offered, since: mark) && card(544) != nil
+    }
+    if !offered {
+      if !conflict {
+        try witness()
+        _ = try waitUntil(2) { observed(.witness, since: mark) }
+      }
+      let miss = Probe.missedPickup(Array(events.dropFirst(mark)), dragChanged: dragChanged)
+      print("OBSERVED \(miss.rawValue)")
+      throw DriveError.refused("no matching Finder offer on Companion page")
     }
     guard let row = card(544) else { throw DriveError.refused("lost well") }
     try input.drag(to: CGPoint(x: row.midX, y: row.midY), duration: fast ? 0.03 : 0.14)
@@ -162,6 +205,7 @@ final class FinderCheck {
       try wait("stationary target not accepted") { observed(.target, since: mark) }
     }
     try input.mouseUp()
+    holding = false
     try wait(fast ? "fast release missed" : "initial drop missed") {
       observed(.held, since: mark) && card(544) != nil
     }
@@ -178,7 +222,7 @@ final class FinderCheck {
   }
 
   private func navigate(_ window: AXUIElement) throws -> CGRect {
-    let folder = try item(["Deliverables"], in: window)
+    let folder = try item([destination.lastPathComponent], in: window)
     let mark = events.count
     try input.click(at: folder)
     let frame = try compact(since: mark)
@@ -225,6 +269,7 @@ final class FinderCheck {
   }
 
   private func export(_ frame: CGRect, into window: AXUIElement, cancel: Bool) throws -> Int {
+    try expect(focused(window, title: destination.lastPathComponent), "folder inactive or blocked")
     let point = try dropPoint(window)
     let start = CGPoint(x: frame.minX + (cancel ? 53 : 111), y: frame.midY)
     try wait("pickup obscured") { World.topWindow(at: start)?.pid == child.processIdentifier }
@@ -243,6 +288,17 @@ final class FinderCheck {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
     try Sample.png.write(to: source, options: .withoutOverwriting)
+    if conflict {
+      let encoded =
+        "iVBORw0KGgoAAAANSUhEUgAAACQAAAAcCAIAAACGS4oPAAAAKElEQVR42u3NMQ0AAAgDsLnAH+awiYtdTfo3c1sTmUwmk8lkMplM1vIktG49IIRqvgAAAABJRU5ErkJggg=="
+      guard let distinct = Data(base64Encoded: encoded) else {
+        throw DriveError.setup("bad fixture")
+      }
+      try distinct.write(to: output, options: .withoutOverwriting)
+    } else {
+      try FileManager.default.createDirectory(
+        at: root.appendingPathComponent("Archive"), withIntermediateDirectories: false)
+    }
     let library = temporary.appendingPathComponent("Library-\(id.uuidString).json")
     let file: [String: Any] = [
       "schema": 2, "toggleShortcut": ["keyCode": 49, "modifiers": 6],
@@ -271,23 +327,20 @@ final class FinderCheck {
     try Data().write(to: log, options: .withoutOverwriting)
     let stream = try FileHandle(forWritingTo: log)
     child.executableURL = executable
-    if fixtureOnly {
-      child.arguments = [
-        "standard", "normal", "shortcut", id.uuidString, "-AppleLanguages", "(pt-BR)",
-      ]
-    } else {
-      try configureProduct()
-    }
+    try configureProduct()
     child.standardOutput = stream
     child.standardError = FileHandle.nullDevice
     try child.run()
     defer {
       input.releaseAll()
-      if child.isRunning { child.terminate() }
+      if child.isRunning {
+        child.terminate()
+        _ = try? waitUntil(3) { !child.isRunning }
+      }
       try? stream.close()
     }
     try wait("Portuguese launch failed") { events.contains(.portuguese) && events.contains(.ready) }
-    if !fixtureOnly { try expect(NSWorkspace.shared.open(root), "generated folder could not open") }
+    try expect(NSWorkspace.shared.open(root), "generated folder could not open")
     try wait("proof did not open its own Finder window in Portuguese") {
       World.mainWindow(pid: finder).map { focused($0, title: root.lastPathComponent) } == true
     }
@@ -299,25 +352,54 @@ final class FinderCheck {
     AX.set(window, kAXSizeAttribute, AXValueCreate(.cgSize, &size)!)
     try pause(0.6)
     let original = try identity(source)
+    if conflict {
+      try verifyConflict(window, original: original)
+      return
+    }
     try checkFiles(original: original)
     try park(in: window, fast: false)
     try checkFiles(original: original)
     let frame = try navigate(window)
+    try cancel(frame, in: window, original: original)
+    let first = try copy(frame, in: window, original: original, expected: .firstFolder)
+    let delivered = output
+    folder = "Archive"
+    try checkFiles(original: original)
+    try input.press("cmd+up")
+    try park(in: window, fast: true)
+    try checkFiles(original: original)
+    let second = try navigate(window)
+    let other = try copy(second, in: window, original: original, expected: .secondFolder)
+    try expect(first != other, "outputs not distinct")
+    try expect(try identity(delivered) == first, "first copy changed")
+    folder = "Deliverables"
+    try checkFiles(original: original, copy: first)
+    print("PASS two verified copies of the same file in one session")
+  }
+
+  private func cancel(
+    _ frame: CGRect, in window: AXUIElement, original: NSNumber, existing: NSNumber? = nil
+  ) throws {
     let cancelled = try export(frame, into: window, cancel: true)
     try wait("cancel did not retain file") { observed(.cancelled, since: cancelled) }
     try expect(
       Array(events.dropFirst(cancelled)) == [.dragOut, .dragEnd, .cancelled],
       "unexpected request on cancel")
-    try checkFiles(original: original)
+    try checkFiles(original: original, copy: existing)
     try expect(card(240) == frame, "source moved on cancellation")
-    print("PASS cancel with no output")
+    print("PASS cancel without a write")
+  }
+
+  private func copy(_ frame: CGRect, in window: AXUIElement, original: NSNumber, expected: Probe)
+    throws -> NSNumber
+  {
     let attempt = try export(frame, into: window, cancel: false)
     let terminal: Set<Probe> = [
-      .verified, .unconfirmed, .cancelled, .failed,
+      .resetAfterCopy, .unconfirmed, .cancelled, .failed,
     ]
     let completed = try waitUntil(12) { !terminal.isDisjoint(with: events.dropFirst(attempt)) }
     try expect(
-      completed && Probe.verifiedCopy(Array(events.dropFirst(attempt))),
+      completed && Probe.verifiedDelivery(Array(events.dropFirst(attempt)), to: expected),
       "copy not confirmed; inspect request target, thread and callback order")
     try wait("verified card or Finder focus mismatch") {
       card(240) == nil && focused(window, title: destination.lastPathComponent)
@@ -328,11 +410,37 @@ final class FinderCheck {
     _ = try item(["Cover", "Cover.png"], in: window)
     try checkFiles(original: original, copy: copy)
     print("PASS Finder displays the verified copy")
-    try input.press("cmd+up")
-    try park(in: window, fast: true)
-    let second = try navigate(window)
-    try checkFiles(original: original, copy: copy)
-    let hide = CGPoint(x: second.minX + 208, y: second.midY)
+    return copy
+  }
+
+  private func verifyConflict(_ window: AXUIElement, original: NSNumber) throws {
+    let existing = try identity(output, existing: true)
+    try checkFiles(original: original, copy: existing)
+    try park(in: window, fast: false)
+    let frame = try navigate(window)
+    try checkFiles(original: original, copy: existing)
+    _ = try item(["Cover", "Cover.png"], in: window)
+    let collision = try export(frame, into: window, cancel: false)
+    let refused = try waitUntil(10) {
+      (observed(.stillAvailable, since: collision) && observed(.refused, since: collision))
+        || observed(.cancelled, since: collision)
+    }
+    try checkFiles(original: original, copy: existing)
+    print("PASS original and different preexisting file intact on disk")
+    let last = Array(events.dropFirst(collision))
+    let active = focused(window, title: destination.lastPathComponent)
+    print(
+      active
+        ? "OBSERVED active Finder folder without sheet" : "OBSERVED Finder focus or sheet changed")
+    try expect(
+      refused && Probe.verifiedRefusal(last) && card(240) == frame && active,
+      "name conflict unresolved; never confirm Replace")
+    _ = try item(["Cover", "Cover.png"], in: window)
+    try checkFiles(original: original, copy: existing)
+    print("PASS refusal preserved the different Finder item without additional output")
+    try cancel(frame, in: window, original: original, existing: existing)
+    print("PASS held item still draggable after refusal")
+    let hide = CGPoint(x: frame.minX + 208, y: frame.midY)
     try expect(World.topWindow(at: hide)?.pid == child.processIdentifier, "Hide obscured")
     let closeMark = events.count
     try input.click(at: hide)
@@ -346,19 +454,8 @@ final class FinderCheck {
     }
     let mark = events.count
     try input.click(at: dropPoint(window))
-    let restored = try compact(since: mark)
+    _ = try compact(since: mark)
+    try checkFiles(original: original, copy: existing)
     print("PASS Hide and restore")
-    let collision = try export(restored, into: window, cancel: false)
-    let refused = try waitUntil(10) {
-      observed(.failed, since: collision) || observed(.cancelled, since: collision)
-    }
-    try checkFiles(original: original, copy: copy)
-    let last = events.dropFirst(collision)
-    try expect(
-      refused && last.contains(.refused) && last.contains(.failed)
-        && !last.contains(.verified) && !last.contains(.mainThread)
-        && card(240) != nil && focused(window, title: destination.lastPathComponent),
-      "name conflict unresolved; never confirm Replace")
-    print("PASS rejected second write; retained file, no overwrite or extra copy")
   }
 }

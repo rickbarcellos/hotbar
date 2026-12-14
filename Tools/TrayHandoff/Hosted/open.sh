@@ -17,23 +17,35 @@ for round in 1 2 3 4 5; do
     for side in base product; do
         app="$work/$side-release/Build/Products/Release/Hotbar.app"
         csv="$work/$side-$round.csv"
-        open -g -n -W --env HOTBAR_BENCH="$csv" --env HOTBAR_LIBRARY="$work/bench.json" "$app"
+        python3 -I - "$app" "$csv" "$work/bench.json" <<'PY'
+import subprocess, sys
+app, csv, fixture = sys.argv[1:]
+subprocess.run(["open", "-g", "-n", "-W", "--env", "HOTBAR_BENCH=" + csv,
+                "--env", "HOTBAR_LIBRARY=" + fixture, app], timeout=60, check=True)
+PY
         test -s "$csv"
     done
 done
 python3 -I - "$work" <<'PY'
-import csv, math, os, pathlib, statistics, sys
+import csv, math, os, pathlib, runpy, statistics, sys
 root = pathlib.Path(sys.argv[1])
+analysis = runpy.run_path(str(root / "base/Tools/Bench/analyze.py"))
+pct = analysis["pct"]
 print("VM cores", os.cpu_count(), "load", round(os.getloadavg()[0], 2))
 for side in ("base", "product"):
     for n in range(1, 6):
         with (root / f"{side}-{n}.csv").open() as f:
             rows = [r for r in csv.DictReader(f) if r["kind"] == "sample"]
-        if len(rows) != 100 or len({r["index"] for r in rows}) != 100:
+        if [int(r["index"]) for r in rows] != list(range(1, 101)):
             sys.exit(1)
+        visible = sum(bool(r["view_tick_us"]) and r["display"] == r["link_display"] for r in rows)
+        hz = statistics.median(float(r["refresh_hz"]) for r in rows)
+        worst = max(int(r["frames"]) for r in rows)
         for name in ("show_us", "commit_us"):
             xs = sorted(float(r[name]) for r in rows)
             if not all(math.isfinite(x) and x > 0 for x in xs):
                 sys.exit(1)
-            print(side, n, name, "p50", round(statistics.median(xs), 1), "p95", round(xs[94], 1))
+            print(side, n, name, "p50", round(pct(xs, .5), 1), "p95", round(pct(xs, .95), 1))
+        share, latest = analysis["uniform_arrival"](xs, 1e6 / hz)
+        print(side, n, "visible", visible, "hz", hz, "first", round(share * 100, 1), "worst", worst, latest)
 PY

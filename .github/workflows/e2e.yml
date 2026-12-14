@@ -35,7 +35,7 @@ jobs:
     if: inputs.cases == 'tray' && github.ref == 'refs/heads/tray-finder-check' && !inputs.screenshots && !inputs.bench
     name: Exercise a generated Finder transfer
     runs-on: xcode-27
-    timeout-minutes: 18
+    timeout-minutes: 22
     permissions: {}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer

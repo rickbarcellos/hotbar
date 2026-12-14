@@ -24,6 +24,7 @@ cli = prepared / "HotbarDrive/Sources/hotbar-drive"
 for directory in (cli, app):
     shutil.copyfile(tool / "Sources/TrayHandoff/Probe.swift", directory / "Probe.swift")
 shutil.copyfile(tool / "Hosted/FinderCheck.swift", cli / "FinderCheck.swift")
+shutil.copyfile(tool / "Hosted/DragWitness.swift", app / "DragWitness.swift")
 observe(cli / "main.swift", '    case "doctor":', '    case "tray-finder":\n        try FinderCheck.run(options)')
 sample = (tool / "Sources/TrayHandoff/Fixture.swift").read_text()
 sample = sample[sample.index("  static let png ="):sample.index("  let root:")]
@@ -34,8 +35,25 @@ observe(app / "AppDelegate.swift", "        hotKeys.reconcile(shelf.library)", "
         Probe.ready.send()""", after=True)
 
 controller = app / "ShelfController.swift"
+observe(controller, "        fileTray?.showRow()", "        DragWitness.show(on: panel.screen)", after=True)
+observe(controller, "        panel.orderOut(nil)\n        endSession()", "        DragWitness.panel.orderOut(nil)")
 observe(controller, "        fileTray?.showRow()", "        if fileTray?.filename != nil { Probe.restored.send() }", after=True)
+drag = app / "ShelfDragging.swift"
+observe(drag, "    func dragEntered(_ info: NSDraggingInfo) -> NSDragOperation {", """
+        Probe.gridEntered.send()
+        if drag != nil { Probe.gridBusy.send() }""", after=True)
+observe(drag, "                    onEvent?(.fileOffer(url, sequence: info.draggingSequenceNumber))",
+        """                } else {
+                    Probe.unsupported.send()
+                    DragWitness.inspect(info)""", after=True)
+observe(drag, "            drag = ShelfDragState(source: .outside(apps), sequence: info.draggingSequenceNumber)",
+        "            Probe.appRoute.send()")
 file = app / "FileTray.swift"
+observe(file, "        guard filename == nil, shelf.state.isShown else { return }", """
+        Probe.candidate.send()
+        if filename != nil { Probe.gateOccupied.send() }
+        if !shelf.state.isShown { Probe.gateClosed.send() }""")
+observe(file, "        item = .offer(sequence, url)", "        Probe.gateOpen.send()")
 observe(file, "        item = .offer(sequence, url)", """
         if shelf.lastPageIndex == 1 { Probe.companion.send() }
         Probe.offered.send()""", after=True)
@@ -45,6 +63,9 @@ observe(file, "            item = file.map { .held($0, retry: false) } ?? .unava
 observe(file, "        panel.orderOut(nil)", "        if filename != nil { Probe.hiddenHeld.send() }")
 observe(file, "        item = .exporting(promise)", "        Probe.dragOut.send()", after=True)
 observe(file, "        transfer.finish(copy: copy)", "        Probe.dragEnd.send()")
+observe(file, "        case .dragging, .accepted, .writing, .written: return\n        }", """
+        if transfer.state == .copied && filename == nil { Probe.resetAfterCopy.send() }
+        if transfer.state == .failed && canDrag { Probe.stillAvailable.send() }""", after=True)
 observe(file, "        if copy {", "            Probe.accepted.send()", after=True)
 observe(file, "        switch transfer.state {", """
         switch transfer.state {
@@ -57,13 +78,15 @@ observe(file, "        switch transfer.state {", """
 observe(file, "        var receipt: TrayFile.Receipt?", """
         let early = transfer.state == .dragging
         if Thread.isMainThread { Probe.mainThread.send() }
-        let expected = file.url.deletingLastPathComponent().appendingPathComponent("Deliverables")
-            .appendingPathComponent(file.url.lastPathComponent)
-        if url.resolvingSymlinksInPath().path != expected.resolvingSymlinksInPath().path {
+        let base = file.url.deletingLastPathComponent()
+        let folder = url.deletingLastPathComponent().resolvingSymlinksInPath().path
+        let first = folder == base.appendingPathComponent("Deliverables").resolvingSymlinksInPath().path
+        let second = folder == base.appendingPathComponent("Archive").resolvingSymlinksInPath().path
+        if first { Probe.firstFolder.send() }
+        if second { Probe.secondFolder.send() }
+        if (!first && !second) || url.lastPathComponent != file.url.lastPathComponent {
             if url.lastPathComponent == file.url.lastPathComponent { Probe.targetName.send() }
-            if url.deletingLastPathComponent().path == expected.deletingLastPathComponent().path {
-                Probe.targetSameFolder.send()
-            }
+            if first || second { Probe.targetSameFolder.send() }
             Probe.offTarget.send()
         }
         (early ? Probe.requestBeforeEnd : Probe.requestAfterEnd).send()""")
