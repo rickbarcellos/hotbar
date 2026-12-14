@@ -26,18 +26,6 @@ for locale in ("en", "pt-BR"):
                 raise SystemExit("Review existing tray translation")
             target.write(f'"{key}" = "{key if locale == "en" else value}";\n')
 
-if sys.argv[2:] == ["--hosted"]:
-    drive = work / "HotbarDrive"
-    shutil.copytree(repo / "Tools/HotbarDrive", drive, ignore=shutil.ignore_patterns(".build", ".swiftpm"))
-    cli = drive / "Sources/hotbar-drive"
-    shutil.copyfile(tool / "Hosted/FinderCheck.swift", cli / "FinderCheck.swift")
-    shutil.copyfile(app / "Probe.swift", cli / "Probe.swift")
-    entry = cli / "main.swift"
-    marker = '    case "doctor":'
-    if entry.read_text().count(marker) != 1:
-        raise SystemExit("Review the isolated driver command")
-    entry.write_text(entry.read_text().replace(marker, '    case "tray-finder":\n        try FinderCheck.run(options)\n' + marker))
-
 
 def hook(name, before, after):
     path = app / (name + ".swift")

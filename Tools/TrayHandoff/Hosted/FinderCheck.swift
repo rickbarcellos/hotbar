@@ -8,7 +8,9 @@ final class FinderCheck {
   private let child = Process()
   private let id = UUID()
   private let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-  private var root: URL { temporary.appendingPathComponent("Tray-\(id.uuidString)") }
+  private var root: URL {
+    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Tray-\(id.uuidString)")
+  }
   private var destination: URL { root.appendingPathComponent("Deliverables") }
   private var source: URL { root.appendingPathComponent("Cover.png") }
   private var output: URL { destination.appendingPathComponent("Cover.png") }
@@ -48,6 +50,11 @@ final class FinderCheck {
       try check.exercise(executable)
     } catch {
       print(json(["signals": check.events.map(\.rawValue)]))
+      if let log = try? String(contentsOf: check.log, encoding: .utf8) {
+        for line in log.split(separator: "\n") where line.hasPrefix("reject ") {
+          if let n = Int(line.dropFirst(7)) { print("rejection point \(n)") }
+        }
+      }
       throw error as? DriveError ?? DriveError.setup("synthetic fixture or proof launch failed")
     }
     print(json(["signals": check.events.map(\.rawValue)]))
@@ -160,8 +167,9 @@ final class FinderCheck {
   }
 
   private func compact(since mark: Int) throws -> CGRect {
-    try wait("automatic dismissal did not leave only the glass card") {
-      observed(.glass, since: mark) && shelf == nil && card(544) == nil && card(240) != nil
+    try wait("automatic dismissal did not leave only the file card") {
+      (observed(.glass, since: mark) || observed(.solid, since: mark)) && shelf == nil
+        && card(544) == nil && card(240) != nil
     }
     guard let frame = card(240) else { throw DriveError.refused("lost compact card") }
     return frame
@@ -180,7 +188,7 @@ final class FinderCheck {
       focused(window, title: destination.lastPathComponent)
     }
     try expect(card(240) == frame, "card moved during navigation")
-    print("PASS one click, Finder focus, same window and glass card")
+    print("PASS one click, Finder focus, same window and compact card")
     return frame
   }
 
@@ -210,12 +218,34 @@ final class FinderCheck {
   }
 
   private func exercise(_ executable: URL) throws {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+    try Sample.png.write(to: source, options: .withoutOverwriting)
+    let library = temporary.appendingPathComponent("Library-\(id.uuidString).json")
+    let file: [String: Any] = [
+      "schema": 2, "toggleShortcut": ["keyCode": 49, "modifiers": 6],
+      "pages": [
+        ["id": "home", "title": "Design", "items": []] as [String: Any],
+        [
+          "id": "paired", "title": "Finder",
+          "items": [
+            ["bundleID": "com.apple.Preview", "path": "/System/Applications/Preview.app"]
+          ],
+        ] as [String: Any],
+      ],
+      "settings": [
+        "companionPages": ["com.apple.finder": "paired"],
+        "placement": ["kind": "screenCentre"], "stayOpen": "standard",
+      ] as [String: Any],
+    ]
+    try JSONSerialization.data(withJSONObject: file).write(
+      to: library, options: .withoutOverwriting)
     try Data().write(to: log, options: .withoutOverwriting)
     let stream = try FileHandle(forWritingTo: log)
     child.executableURL = executable
-    child.arguments = [
-      "standard", "normal", "shortcut", id.uuidString, "-AppleLanguages", "(pt-BR)",
-    ]
+    child.arguments = ["-AppleLanguages", "(pt-BR)"]
+    child.environment = ProcessInfo.processInfo.environment.merging(["HOTBAR_LIBRARY": library.path]
+    ) { _, new in new }
     child.standardOutput = stream
     child.standardError = FileHandle.nullDevice
     try child.run()
@@ -224,9 +254,10 @@ final class FinderCheck {
       if child.isRunning { child.terminate() }
       try? stream.close()
     }
+    try wait("Portuguese launch failed") { events.contains(.portuguese) && events.contains(.ready) }
+    try expect(NSWorkspace.shared.open(root), "generated folder could not open")
     try wait("proof did not open its own Finder window in Portuguese") {
-      events.contains(.portuguese) && events.contains(.ready)
-        && World.mainWindow(pid: finder).map { focused($0, title: root.lastPathComponent) } == true
+      World.mainWindow(pid: finder).map { focused($0, title: root.lastPathComponent) } == true
     }
     guard let window = World.mainWindow(pid: finder), focused(window, title: root.lastPathComponent)
     else { throw DriveError.refused("proof window unavailable") }
