@@ -10,6 +10,7 @@ The shelf's gear, or ⌘, while Hotbar is the menu-bar app, opens the Settings w
 - `K4` clears Second's shortcut with Delete in its recorder: the pill reads Record and ⌥⌘2 opens nothing (Paper 20d, left).
 - `K5` gives Second ⌥⌘1 with Replace: the recorder shows Used by Fixture and Replace, and Replace moves the shortcut, leaving Fixture on Record (20d, right).
 - `K6` deletes a page with apps: − asks Delete “Third”? with Its apps stay on your Mac.; Cancel keeps the page and Delete removes it (20b, right).
+- `K7` pairs TextEdit with Second in Pages. Show shelf opens Second while TextEdit is in front, even after a relaunch. A page shortcut still opens its own page.
 
 ## How to get to it (user POV)
 
