@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       cases:
-        description: hotbar-drive case ids, space-separated, or "all" (see "hd cases"). Leave empty to run doctor only.
+        description: Case IDs separated by spaces, "all", or "smoke" for the installer and core cases without evidence uploads. Leave empty for doctor.
         type: string
         required: false
         default: ""
@@ -31,7 +31,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  smoke:
+    if: inputs.cases == 'smoke'
+    name: Check the installer and drive a fresh copy
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the public revision
+        run: |
+          git init -q
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Check the candidate without uploading build products or session data
+        run: bash Tools/Distribution/check-candidate.sh
   e2e:
+    if: inputs.cases != 'smoke'
     name: Drive Hotbar (hosted macOS VM)
     runs-on: xcode-27
     timeout-minutes: 45
