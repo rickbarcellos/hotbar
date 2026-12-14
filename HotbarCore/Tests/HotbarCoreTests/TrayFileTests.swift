@@ -192,12 +192,47 @@ final class TrayFileTests {
         let folder = URL(fileURLWithPath: "/private/tmp", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
         try #require(mkdir(folder.path, 0o700) == 0)
         defer { try? manager.removeItem(at: folder) }
+        try #require(chown(folder.path, uid_t.max, getegid()) == 0)
         let url = folder.appendingPathComponent("Sample.png")
         try bytes.write(to: url, options: .withoutOverwriting)
         let alias = URL(fileURLWithPath: "/tmp/\(folder.lastPathComponent)/Sample.png")
         let item = try TrayFile(url: alias)
         let result = try item.copy(to: self.folder.appendingPathComponent("Sample.png"))
         #expect(result.verified())
+        #expect(try Data(contentsOf: url) == bytes)
+    }
+
+    @Test func inheritedGroupMustBePreservedOrRefused() throws {
+        let temporary = URL(fileURLWithPath: "/private/tmp", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try #require(mkdir(temporary.path, 0o700) == 0)
+        defer { try? manager.removeItem(at: temporary) }
+        let url = temporary.appendingPathComponent("Sample.png")
+        try bytes.write(to: url, options: .withoutOverwriting)
+        let item = try TrayFile(url: URL(fileURLWithPath: "/tmp/\(temporary.lastPathComponent)/Sample.png"))
+        let target = folder.appendingPathComponent("Sample.png")
+        let probe = folder.appendingPathComponent("GroupCheck")
+        try Data().write(to: probe, options: .withoutOverwriting)
+        var original = stat()
+        var staged = stat()
+        try #require(lstat(url.path, &original) == 0)
+        try #require(lstat(probe.path, &staged) == 0)
+        let canPreserve = staged.st_gid == original.st_gid || chown(probe.path, uid_t.max, original.st_gid) == 0
+        try manager.removeItem(at: probe)
+        if canPreserve {
+            let result = try item.copy(to: target)
+            #expect(result.verified())
+            var copy = stat()
+            try #require(lstat(target.path, &copy) == 0)
+            #expect(copy.st_gid == original.st_gid)
+        } else {
+            #expect(throws: TrayFile.Failure.refused) { try item.copy(to: target) }
+            #expect(try manager.contentsOfDirectory(atPath: folder.path).isEmpty)
+        }
+        var after = stat()
+        try #require(lstat(url.path, &after) == 0)
+        #expect(after.st_ino == original.st_ino)
+        #expect(after.st_gid == original.st_gid)
+        #expect(try Data(contentsOf: url) == bytes)
     }
 
     @Test func preservesQuarantineAddedBetweenParkingAndCopy() throws {
