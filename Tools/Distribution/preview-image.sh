@@ -11,15 +11,11 @@ copy="$work/installed/Hotbar.app"
 image="$work/Hotbar.dmg"
 mount=/Volumes/Hotbar
 [[ ! -e "$mount" ]]
-style=$(defaults read -g AppleInterfaceStyle 2>/dev/null || true)
+hd=.agents/skills/verify-hotbar/scripts/hd
+style=$(defaults read -g AppleInterfaceStyle 2>/dev/null || echo Light)
 restore() {
-    if [[ -n "$style" ]]; then
-        defaults write -g AppleInterfaceStyle -string "$style"
-    else
-        defaults delete -g AppleInterfaceStyle 2>/dev/null || true
-    fi
-    killall Finder 2>/dev/null || true
     if [[ -d "$mount" ]]; then hdiutil detach -quiet "$mount"; fi
+    "$hd" installer-appearance "$style" >/dev/null 2>&1 || true
 }
 trap restore EXIT
 
@@ -43,21 +39,19 @@ check 'Finder icon' swift "$tools/check-icon.swift" "$copy"
 check 'Copied app opens first-run and quits' swift "$tools/smoke.swift" "$copy"
 check 'Driver' swift build -c release --package-path Tools/HotbarDrive
 for mode in light dark; do
-    if [[ "$mode" == dark ]]; then
-        defaults write -g AppleInterfaceStyle -string Dark
-    else
-        defaults delete -g AppleInterfaceStyle 2>/dev/null || true
+    if [[ "$mode" == dark ]]; then label=Dark; else label=Light; fi
+    if [[ "$(defaults read -g AppleInterfaceStyle 2>/dev/null || echo Light)" != "$label" ]]; then
+        check "$label appearance" "$hd" installer-appearance "$label"
     fi
-    killall Finder 2>/dev/null || true
-    sleep 4
     check 'Mount for Finder' hdiutil attach -quiet -readonly -nobrowse "$image"
     [[ -d "$mount/Hotbar.app" && -L "$mount/Applications" ]]
     check 'Open volume' open "$mount"
     sleep 3
-    check "Finder window only ($mode)" .agents/skills/verify-hotbar/scripts/hd installer-window "$work/$mode.png"
+    check "Finder window only ($mode)" "$hd" installer-window "$work/$mode.png"
     check "Encrypt $mode" openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$work/$mode.png" \
         -out "$out/$mode.cms" -recip "$tools/PreviewRecipient.pem" \
         -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
     shasum -a 256 "$work/$mode.png" | cut -d' ' -f1
     check 'Eject' hdiutil detach -quiet "$mount"
 done
+if cmp -s "$work/light.png" "$work/dark.png"; then exit 1; fi

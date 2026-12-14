@@ -109,6 +109,32 @@ enum Shots {
 
     static var allowed: Bool { CGPreflightScreenCaptureAccess() }
 
+    static func installerAppearance(_ label: String) throws {
+        guard hostedCI, AXIsProcessTrusted(), ["Dark", "Light"].contains(label) else { throw DriveError.refused("appearance check requires a hosted Mac") }
+        let url = "x-apple.systempreferences:com.apple.Appearance-Settings.extension"
+        guard shell("/usr/bin/open", [url]).status == 0 else { throw DriveError.setup("no Appearance settings") }
+        var control: AXUIElement?
+        let ready = try waitUntil(15) {
+            guard let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first else { return false }
+            let app = AXUIElementCreateApplication(settings.processIdentifier)
+            let windows: [AXUIElement] = AX.get(app, kAXWindowsAttribute) ?? []
+            for window in windows {
+                control = AX.find(window, depth: 20) { element in
+                    let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute].compactMap { AX.get(element, $0) as String? }
+                    return names.contains { $0 == label || $0.lowercased() == "\(label) appearance".lowercased() || $0 == "\(label) Mode" }
+                        && AX.actions(element).contains(kAXPressAction)
+                }
+                if control != nil { return true }
+            }
+            return false
+        }
+        guard ready, let control, AX.press(control) else { throw DriveError.setup("appearance button unavailable") }
+        try pause(2)
+        let current = shell("/usr/bin/defaults", ["read", "-g", "AppleInterfaceStyle"]).out
+        guard current.contains("Dark") == (label == "Dark") else { throw DriveError.setup("appearance did not change") }
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.terminate()
+    }
+
     static func installerWindow(to path: String) throws {
         guard hostedCI, allowed, AXIsProcessTrusted() else { throw DriveError.refused("installer capture needs a hosted Mac with capture and Accessibility") }
         let title = "Hotbar"
