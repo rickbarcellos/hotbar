@@ -11,7 +11,9 @@ trap 'hdiutil detach -quiet "$mount"' EXIT
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 [[ -d "$mount/Hotbar.app" && ! -L "$mount/Hotbar.app" ]]
 [[ "$(ls -1 "$mount")" == $'Applications\nHotbar.app' ]]
-cmp Tools/Distribution/FinderLayout "$mount/.DS_Store"
+python3 -I Tools/Distribution/finder-layout.py "$mount" | cmp - "$mount/.DS_Store"
+cmp "$original/Contents/Resources/AppIcon.icns" "$mount/.VolumeIcon.icns"
+[[ -s "$mount/.background.tiff" ]]
 diff -qr "$original" "$mount/Hotbar.app"
 ditto "$mount/Hotbar.app" "$copy"
 hdiutil detach -quiet "$mount"

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 enum DriveError: Error, CustomStringConvertible {
     case usage(String), setup(String), human(String), refused(String)
@@ -107,6 +108,34 @@ enum Shots {
     private(set) static var taken = 0
 
     static var allowed: Bool { CGPreflightScreenCaptureAccess() }
+
+    static func installerWindow(to path: String) throws {
+        guard hostedCI, allowed, AXIsProcessTrusted() else { throw DriveError.refused("installer capture needs a hosted Mac with capture and Accessibility") }
+        let title = "Hotbar"
+        var target: Win?
+        let found = try waitUntil(12) {
+            guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { return false }
+            let windows: [AXUIElement] = AX.get(AXUIElementCreateApplication(pid), kAXWindowsAttribute) ?? []
+            guard let window = windows.first(where: { (AX.get($0, kAXTitleAttribute) as String?) == title }),
+                  let frame = AX.frame(window) else { return false }
+            target = World.windows(pid: pid).first {
+                $0.id > 0 && $0.layer == 0 && abs($0.bounds.midX - frame.midX) < 2 && abs($0.bounds.midY - frame.midY) < 2
+                    && abs($0.bounds.width - frame.width) < 2 && abs($0.bounds.height - frame.height) < 2
+            }
+            return target != nil
+        }
+        guard found, let target else { throw DriveError.setup("no mounted Hotbar window in Finder") }
+        try pause(2)
+        guard World.windows(pid: target.pid).contains(where: { $0.id == target.id && $0.bounds == target.bounds }),
+              shell("/usr/sbin/screencapture", ["-x", "-o", "-l\(target.id)", "-t", "png", path]).status == 0,
+              let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              [1, 2].contains(where: { scale in
+                  abs(Int(target.bounds.width) * scale - image.width) < 3 && abs(Int(target.bounds.height) * scale - image.height) < 3
+              })
+        else { throw DriveError.setup("could not isolate the Finder window") }
+        print("Finder window \(image.width) x \(image.height)")
+    }
 
     /// One PNG per display: base_d1.png, base_d2.png. Without wait, capture runs alongside the caller.
     @discardableResult
