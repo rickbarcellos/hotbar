@@ -34,9 +34,12 @@
 "Cancel" = "Cancel";
 "Category" = "Category";
 "Center" = "Center";
+"Check folder" = "Check folder";
 "Check the email." = "Check the email.";
+"Checking…" = "Checking…";
 "Choose Page" = "Choose Page";
 "Clear Filter" = "Clear Filter";
+"Clear" = "Clear";
 "Click Hotbar in the Dock, or press" = "Click Hotbar in the Dock, or press";
 "Click Hotbar in the Dock." = "Click Hotbar in the Dock.";
 "Click Hotbar" = "Click Hotbar";
@@ -47,6 +50,8 @@
 "Companion pages" = "Companion pages";
 "Continue" = "Continue";
 "Copy" = "Copy";
+"Copying…" = "Copying…";
+"Couldn't copy" = "Couldn't copy";
 "Couldn't read your library. Restored the backup." = "Couldn't read your library. Restored the backup.";
 "Couldn't read your library. Started a new one." = "Couldn't read your library. Started a new one.";
 "Couldn’t send." = "Couldn’t send.";
@@ -60,7 +65,10 @@
 "Dock icon, %@" = "Dock icon, %@";
 "Dock" = "Dock";
 "Done" = "Done";
+"Drag to copy" = "Drag to copy";
+"Drag to move" = "Drag to move";
 "Drop from Finder" = "Drop from Finder";
+"Drop in Tray" = "Drop in Tray";
 "Edit" = "Edit";
 "Education" = "Education";
 "Email %@ instead" = "Email %@ instead";
@@ -76,6 +84,7 @@
 "Everything used in 30 days" = "Everything used in 30 days";
 "Feedback" = "Feedback";
 "Fern" = "Fern";
+"File Tray" = "File Tray";
 "File" = "File";
 "Filter" = "Filter";
 "Finance" = "Finance";
@@ -93,6 +102,7 @@
 "Help" = "Help";
 "Hide Hotbar" = "Hide Hotbar";
 "Hide Others" = "Hide Others";
+"Hide" = "Hide";
 "Home" = "Home";
 "Hotbar Website" = "Hotbar Website";
 "How much wallpaper shows through." = "How much wallpaper shows through.";
@@ -219,6 +229,7 @@
 "Travel" = "Travel";
 "Try Again" = "Try Again";
 "Type shortcut" = "Type shortcut";
+"Unavailable" = "Unavailable";
 "Undo" = "Undo";
 "Untitled" = "Untitled";
 "Use %@" = "Use %@";

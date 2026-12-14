@@ -79,7 +79,12 @@ extension ShelfView {
         }
         if drag == nil {
             let apps = Self.apps(on: info.draggingPasteboard)
-            guard let first = apps.first else { return [] }
+            guard let first = apps.first else {
+                if let url = FileTray.candidate(info) {
+                    onEvent?(.fileOffer(url, sequence: info.draggingSequenceNumber))
+                }
+                return []
+            }
             update { $0.leave() }
             setMarkerAccent(pages[strip.page].accent)
             drag = ShelfDragState(source: .outside(apps), sequence: info.draggingSequenceNumber)
