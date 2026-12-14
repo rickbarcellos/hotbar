@@ -10,7 +10,7 @@ final class FileTray {
         case held(TrayFile, retry: Bool)
         case exporting(TrayPromise)
         case unavailable(URL)
-        case uncertain(URL)
+        case uncertain(TrayFile)
     }
 
     unowned let shelf: ShelfController
@@ -26,8 +26,8 @@ final class FileTray {
     var filename: String? {
         switch item {
         case .empty, .offer: nil
-        case let .checking(_, url), let .unavailable(url), let .uncertain(url): url.lastPathComponent
-        case let .held(file, _): file.url.lastPathComponent
+        case let .checking(_, url), let .unavailable(url): url.lastPathComponent
+        case let .held(file, _), let .uncertain(file): file.url.lastPathComponent
         case let .exporting(promise): promise.file.url.lastPathComponent
         }
     }
@@ -119,6 +119,7 @@ final class FileTray {
     }
 
     func reposition() {
+        if case .empty = item { return }
         if !compact && panel.isVisible { showRow() }
     }
 
@@ -126,7 +127,7 @@ final class FileTray {
         if case .empty = item { return }
         if case .offer = item { item = .empty }
         guard filename != nil, dismissal.keepsFileCard(in: shelf.library.settings.stayOpen),
-              let area = shelf.panel.screen?.visibleFrame else {
+              let area = (panel.screen ?? shelf.panel.screen)?.visibleFrame else {
             close(clear: false)
             return
         }
@@ -172,7 +173,7 @@ final class FileTray {
         switch transfer.state {
         case .cancelled: item = .held(promise.file, retry: false)
         case .failed: item = .held(promise.file, retry: true)
-        case .unconfirmed: item = .uncertain(promise.file.url)
+        case .unconfirmed: item = .uncertain(promise.file)
         case .copied:
             item = .empty
             close(clear: false)

@@ -208,8 +208,13 @@ public final class TrayFile: Sendable {
         let encoded = url.path(percentEncoded: true)
         guard url.isFileURL, url.baseURL == nil, (url.host ?? "").isEmpty, url.user == nil,
               url.password == nil, url.port == nil, url.query == nil, url.fragment == nil, !url.hasDirectoryPath,
-              !encoded.lowercased().contains("%2f"), let path = encoded.removingPercentEncoding, path == url.path,
-              path.hasPrefix("/"), !path.utf8.contains(0) else { throw Failure.refused }
+              !encoded.lowercased().contains("%2f"), let decoded = encoded.removingPercentEncoding, decoded == url.path,
+              decoded.hasPrefix("/"), !decoded.utf8.contains(0) else { throw Failure.refused }
+        #if canImport(Darwin)
+        let path = systemPath(decoded)
+        #else
+        let path = decoded
+        #endif
         let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
         guard parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0 != "~" }),
               parts.last.map(String.init) == url.lastPathComponent, !url.lastPathComponent.hasPrefix(".") else {
@@ -218,7 +223,7 @@ public final class TrayFile: Sendable {
         #if canImport(Darwin)
         let manager = FileManager.default
         guard path.hasPrefix(manager.homeDirectoryForCurrentUser.path + "/")
-                || path.hasPrefix(manager.temporaryDirectory.resolvingSymlinksInPath().path + "/")
+                || path.hasPrefix(systemPath(manager.temporaryDirectory.resolvingSymlinksInPath().path) + "/")
                 || path.hasPrefix("/private/tmp/") else { throw Failure.refused }
         #endif
         let flags = O_DIRECTORY | O_RDONLY | O_CLOEXEC | O_NOFOLLOW
@@ -237,6 +242,12 @@ public final class TrayFile: Sendable {
         }
         return folder
     }
+
+    #if canImport(Darwin)
+    private static func systemPath(_ path: String) -> String {
+        path.hasPrefix("/var/folders/") || path.hasPrefix("/tmp/") ? "/private" + path : path
+    }
+    #endif
 
     private static func checkLocal(_ url: URL) throws {
         guard !["app", "appex", "bundle", "framework", "pkg", "plugin", "rtfd", "icloud",

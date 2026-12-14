@@ -187,6 +187,18 @@ final class TrayFileTests {
     }
 
     #if canImport(Darwin)
+    @Test func finderTemporaryAliasUsesTheSameLocalFile() throws {
+        let folder = URL(fileURLWithPath: "/private/tmp", isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try #require(mkdir(folder.path, 0o700) == 0)
+        defer { try? manager.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Sample.png")
+        try bytes.write(to: url, options: .withoutOverwriting)
+        let alias = URL(fileURLWithPath: "/tmp/\(folder.lastPathComponent)/Sample.png")
+        let item = try TrayFile(url: alias)
+        let result = try item.copy(to: self.folder.appendingPathComponent("Sample.png"))
+        #expect(result.verified())
+    }
+
     @Test func preservesQuarantineAddedBetweenParkingAndCopy() throws {
         let file = try TrayFile(url: source)
         let attribute = "com.apple.quarantine"
