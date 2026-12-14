@@ -31,7 +31,7 @@ check() {
     fi
 }
 check 'Release' xcodebuild -quiet -project Hotbar.xcodeproj -scheme Hotbar -configuration Release \
-    -derivedDataPath "$work/build" CURRENT_PROJECT_VERSION=2 build
+    -derivedDataPath "$work/build" build
 check 'Bundle' bash -ex "$tools/verify-app.sh" "$app"
 check 'Disk image' bash -ex "$tools/make-image.sh" "$app" "$image"
 check 'Mount, copy, eject and verify' bash -ex "$tools/verify-image.sh" "$image" "$app" "$copy"

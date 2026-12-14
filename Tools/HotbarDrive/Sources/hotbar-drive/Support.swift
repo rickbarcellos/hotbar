@@ -152,6 +152,11 @@ enum Shots {
         }
         guard found, let target else { throw DriveError.setup("no mounted Hotbar window in Finder") }
         try pause(2)
+        try captureWindow(target, to: path)
+    }
+
+    static func captureWindow(_ target: Win, to path: String) throws {
+        guard hostedCI, allowed, AXIsProcessTrusted(), target.id > 0 else { throw DriveError.refused("window capture requires hosted preflight") }
         guard World.windows(pid: target.pid).contains(where: { $0.id == target.id && $0.bounds == target.bounds }),
               shell("/usr/sbin/screencapture", ["-x", "-o", "-l\(target.id)", "-t", "png", path]).status == 0,
               let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
@@ -159,8 +164,8 @@ enum Shots {
               [1, 2].contains(where: { scale in
                   abs(Int(target.bounds.width) * scale - image.width) < 3 && abs(Int(target.bounds.height) * scale - image.height) < 3
               })
-        else { throw DriveError.setup("could not isolate the Finder window") }
-        print("Finder window \(image.width) x \(image.height)")
+        else { throw DriveError.setup("could not isolate the target window") }
+        print("Window \(image.width) x \(image.height)")
     }
 
     /// One PNG per display: base_d1.png, base_d2.png. Without wait, capture runs alongside the caller.

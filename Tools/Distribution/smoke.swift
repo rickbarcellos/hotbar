@@ -5,6 +5,8 @@ let identifier = "app.hotbar.Hotbar"
 guard NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty else { exit(1) }
 let config = NSWorkspace.OpenConfiguration()
 config.createsNewApplicationInstance = true
+let portuguese = CommandLine.arguments.dropFirst(2).first == "pt-BR"
+if portuguese { config.arguments = ["-AppleLanguages", "(\"pt-BR\", \"en-US\")"] }
 let pid: pid_t? = await withCheckedContinuation { continuation in
     NSWorkspace.shared.openApplication(at: bundle, configuration: config) { running, _ in
         continuation.resume(returning: running?.processIdentifier)
@@ -21,8 +23,21 @@ for _ in 0..<100 {
               let bounds = window[kCGWindowBounds as String] as? [String: Any] else { return false }
         return (bounds["Width"] as? Double ?? 0) > 300 && (bounds["Height"] as? Double ?? 0) > 200
     }) {
-        visible = true
-        break
+        if portuguese {
+            let target = AXUIElementCreateApplication(pid)
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(target, kAXWindowsAttribute as CFString, &value) == .success,
+               let windows = value as? [AXUIElement] {
+                visible = windows.contains { window in
+                    var title: CFTypeRef?
+                    return AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success
+                        && title as? String == "Boas-vindas ao Hotbar"
+                }
+            }
+        } else {
+            visible = true
+        }
+        if visible { break }
     }
     try await Task.sleep(for: .milliseconds(100))
 }

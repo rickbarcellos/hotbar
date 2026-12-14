@@ -159,14 +159,15 @@ enum Lifecycle {
     /// started. Then it waits until the app is ready: the launch's `hotkeys` line (M5 builds, whose warm-up never takes
     /// key) or the off-screen warm-up's became_key (builds before M5), then the Dock item. Posts nothing itself and never
     /// waits on the guard, so it also runs after a trip. Returns the state-log line count before the open.
-    static func relaunch(_ s: inout Session, library: URL, env: [String: String] = [:], freshDefaults: Bool = false,
+    static func relaunch(_ s: inout Session, library: URL, env: [String: String] = [:], freshDefaults: Bool = false, languages: [String] = [],
                          whileOpening: () throws -> Void = {}) throws -> (pid: Int32, mark: Int, quit: String) {
         let old = s.pid("target")
         let quit = World.alive(old) ? terminate(old) : "already gone"
         if freshDefaults { AppDefaults.clear(s.bundleID) }
         let log = StateLog(path: s.stateLog)
         let mark = log.events().count
-        let opening = request(s.appURL, args: [], env: env.merging(["HOTBAR_STATE_LOG": s.stateLog, "HOTBAR_LIBRARY": library.path]) { $1 }, newInstance: true)
+        let args = languages.isEmpty ? [] : ["-AppleLanguages", "(" + languages.map { "\"\($0)\"" }.joined(separator: ", ") + ")"]
+        let opening = request(s.appURL, args: args, env: env.merging(["HOTBAR_STATE_LOG": s.stateLog, "HOTBAR_LIBRARY": library.path]) { $1 }, newInstance: true)
         try whileOpening()
         let pid = try opened(s.appURL, opening)
         s.started.removeAll { $0.role == "target" }

@@ -11,7 +11,23 @@ value() { plutil -extract "$1" raw -o - "$plist"; }
 [[ "$(value CFBundleExecutable)" == Hotbar ]]
 [[ "$(value CFBundlePackageType)" == APPL ]]
 [[ "$(value CFBundleShortVersionString)" == 0.1.0 ]]
-[[ "$(value CFBundleVersion)" == 2 ]]
+[[ "$(value CFBundleVersion)" == 3 ]]
+[[ "$(value CFBundleDevelopmentRegion)" == en ]]
+python3 -I - "$resources" <<'PY'
+import pathlib, plistlib, subprocess, sys
+
+def table(code):
+    path = pathlib.Path(sys.argv[1], code + ".lproj", "Localizable.strings")
+    data = subprocess.check_output(["plutil", "-convert", "binary1", "-o", "-", path])
+    return plistlib.loads(data)
+
+en, pt = table("en"), table("pt-BR")
+if len(en) != 240 or en.keys() != pt.keys() or not all(v.strip() for v in [*en.values(), *pt.values()]):
+    sys.exit(1)
+for key, translation in [("Get started", "Começar"), ("Add page", "Adicionar página"), ("Page for %@", "Página de %@")]:
+    if en.get(key) != key or pt.get(key) != translation:
+        sys.exit(1)
+PY
 [[ "$(value LSMinimumSystemVersion)" == 26.0 ]]
 [[ "$(lipo -archs "$binary")" == arm64 ]]
 xcrun vtool -show-build "$binary" | grep -Eq 'minos 26\.0$'

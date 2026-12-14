@@ -755,7 +755,7 @@ final class Run {
     /// case's environment again. The app keeps its backup and any file it sets aside in the same folder, which the
     /// evidence keeps.
     @discardableResult
-    func relaunch(_ name: String, env extra: [String: String] = [:], freshDefaults: Bool = false, _ write: (URL) throws -> Void) throws -> URL {
+    func relaunch(_ name: String, env extra: [String: String] = [:], freshDefaults: Bool = false, languages: [String] = [], _ write: (URL) throws -> Void) throws -> URL {
         let file = URL(fileURLWithPath: s.out).appending(path: "libraries/\(name)/library.json")
         guard !dry else {
             record("would-relaunch", ["library": file.path, "env": extra, "fresh_defaults": freshDefaults])
@@ -764,7 +764,7 @@ final class Run {
         try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try write(file)
-        try relaunch(on: file, env: extra, freshDefaults: freshDefaults)
+        try relaunch(on: file, env: extra, freshDefaults: freshDefaults, languages: languages)
         try baseline(env)
         return file
     }
@@ -802,15 +802,15 @@ final class Run {
     }
 
     /// Quits and opens the app again on the library it has now, keeping its preferences: a user quitting and coming back.
-    func relaunchKeeping(_ library: URL) throws {
+    func relaunchKeeping(_ library: URL, languages: [String] = []) throws {
         guard !dry else { return record("would-relaunch", ["library": library.path, "keeps": true]) }
-        try relaunch(on: library)
+        try relaunch(on: library, languages: languages)
         try baseline(env)
     }
 
-    private func relaunch(on library: URL, env extra: [String: String] = [:], freshDefaults: Bool = false, whileOpening: () throws -> Void = {}) throws {
+    private func relaunch(on library: URL, env extra: [String: String] = [:], freshDefaults: Bool = false, languages: [String] = [], whileOpening: () throws -> Void = {}) throws {
         let old = targetPID
-        let r = try Lifecycle.relaunch(&s, library: library, env: extra, freshDefaults: freshDefaults, whileOpening: whileOpening)
+        let r = try Lifecycle.relaunch(&s, library: library, env: extra, freshDefaults: freshDefaults, languages: languages, whileOpening: whileOpening)
         launchMark = r.mark
         record("relaunch", ["old_pid": old, "quit": r.quit, "pid": r.pid, "library": library.path, "state_log_line": r.mark, "env": extra, "fresh_defaults": freshDefaults])
     }
