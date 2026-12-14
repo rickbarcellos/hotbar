@@ -39,7 +39,8 @@ private extension Run {
     }
 
     func preview(_ name: String, _ w: HotbarWindow) throws {
-        guard ProcessInfo.processInfo.environment["HOTBAR_WINDOW_PROOF"] == "1" else { return }
+        let mode = ProcessInfo.processInfo.environment["HOTBAR_WINDOW_PROOF"]
+        guard mode == "1" || mode == name else { return }
         let titles = ["shortcut": welcome, "placement": welcome, "feedback": "Opinião", "pages": "Páginas"]
         guard hosted(self) == nil, titles[name] == w.title, let target = cgWindow(w), target.pid == targetPID,
               NSRunningApplication(processIdentifier: targetPID)?.bundleIdentifier == s.bundleID,
@@ -191,22 +192,36 @@ private let pairingPT = Case("R3", "localization", "Persist a Portuguese Compani
         w = try r.localized("Páginas", ["Vincular…", "Páginas por app"], "select")
         try r.pick("Vincular…", in: w)
         @MainActor func sheet() -> HotbarWindow? { r.hotbarWindows.first { $0.has("Vincular") && $0.has("Cancelar") } }
-        _ = try waitUntil(3) { sheet() != nil }
+        @MainActor func searchField(_ w: HotbarWindow?) -> Control? {
+            w?.control { $0.role == kAXTextFieldRole && ($0.placeholder == "Buscar apps" || $0.names("Buscar apps")) }
+        }
+        _ = try waitUntil(5) { searchField(sheet()) != nil }
         let chooser = sheet()
-        let field = chooser?.control { $0.role == kAXTextFieldRole && ($0.placeholder == "Buscar apps" || $0.names("Buscar apps")) }
+        let field = searchField(chooser)
+        r.check("locale search field", field != nil)
         guard try r.click(field, "Buscar apps", in: chooser, on: .window) else { return }
-        try r.type("textedit")
-        _ = try waitUntil(5) { sheet()?.has("TextEdit") == true }
+        try r.type("text")
+        let names = ["Editor de Texto", "TextEdit"]
+        _ = try waitUntil(8) { sheet().map { names.contains(where: $0.has) } == true }
         let matches = sheet()
-        guard try r.click(matches?.control("TextEdit"), "TextEdit", in: matches, on: .window) else { return }
-        _ = try waitUntil(2) { sheet()?.control("Vincular")?.enabled == true }
+        guard let name = names.first(where: { matches?.has($0) == true }) else {
+            r.check("locale system editor result", false)
+            return
+        }
+        r.check("locale system editor \(name)", true)
+        guard try r.click(matches?.control(name), name, in: matches, on: .window) else { return }
+        r.check("locale enabled pair", try waitUntil(3) { sheet()?.control("Vincular")?.enabled == true })
         let ready = sheet()
         let m = r.mark()
         guard try r.click(ready?.control("Vincular"), "Vincular", in: ready, on: .window) else { return }
-        _ = try r.next("saved", since: m)
+        r.check("locale saved pair", try r.next("saved", since: m) != nil)
         _ = try waitUntil(2) { sheet() == nil }
-        w = try r.localized("Páginas", ["Estudo", "TextEdit"], "paired")
+        w = try r.localized("Páginas", ["Estudo", name], "paired")
         try pause(0.4)
+        let destination = AX.find(w.ax, depth: 20) { item in
+            [kAXTitleAttribute, kAXDescriptionAttribute].contains { (AX.get(item, $0) as String?) == "Página de \(name)" }
+        }
+        r.check("locale accessible destination", destination != nil)
         try r.preview("pages", w)
         let settings = r.localizedLibrary["settings"] as? [String: Any]
         r.check("locale stable pair", settings?["companionPages"] as? [String: String] == ["com.apple.TextEdit": pages[1].id])
@@ -240,4 +255,28 @@ private let pairingPT = Case("R3", "localization", "Persist a Portuguese Compani
     }
 }
 
-let localizationCases = [setupPT, settingsPT, pairingPT]
+private let existingLibrary = Case("R4", "localization", "Read an existing English library in Portuguese, then reopen it with an unsupported language", blocked: hosted) { r in
+    let pages = Fixture.pages()
+    try r.restoringFixture {
+        let file = try r.relaunch("R4", languages: ["pt-BR"]) {
+            try Fixture.write(pages, to: $0, settings: ["companionPages": ["com.apple.TextEdit": pages[1].id]])
+        }
+        let saved = try Data(contentsOf: file)
+        for (index, label) in ["Ajustes", "Settings"].enumerated() {
+            if index == 1 { try r.relaunchKeeping(file, languages: ["ja-JP"]) }
+            try r.expectFront("com.apple.TextEdit", "locale existing library frontmost")
+            let mark = r.mark()
+            try r.shortcut()
+            let e = try r.expectShow("hotkey", since: mark)
+            try pause(0.4)
+            r.check("locale existing companion \(index)", e?.page == pages[1].id)
+            r.check("locale existing language \(index)", r.shelfAX(e)?.control(label, roles: [kAXButtonRole]) != nil)
+            let hide = r.mark()
+            try r.shortcut()
+            try r.expectHide("same_trigger", since: hide)
+            r.check("locale existing titles and bindings \(index)", try Data(contentsOf: file) == saved)
+        }
+    }
+}
+
+let localizationCases = [setupPT, settingsPT, pairingPT, existingLibrary]

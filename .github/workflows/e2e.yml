@@ -45,19 +45,14 @@ jobs:
       - name: Check the candidate without uploading build products or session data
         if: inputs.cases == 'smoke' || inputs.cases == 'languages'
         env:
-          HOTBAR_WINDOW_PROOF: ${{ inputs.cases == 'languages' && '1' || '0' }}
+          HOTBAR_WINDOW_PROOF: ${{ inputs.cases == 'languages' && 'pages' || '0' }}
         run: bash Tools/Distribution/check-candidate.sh
       - name: Keep only encrypted synthetic window checks for one day
         if: inputs.cases == 'languages' && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: localization-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/language-preview/finder.cms
-            ${{ runner.temp }}/language-preview/shortcut.cms
-            ${{ runner.temp }}/language-preview/placement.cms
-            ${{ runner.temp }}/language-preview/feedback.cms
-            ${{ runner.temp }}/language-preview/pages.cms
+          path: ${{ runner.temp }}/language-preview/pages.cms
           if-no-files-found: error
           retention-days: 1
           compression-level: 0

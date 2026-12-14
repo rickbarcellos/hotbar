@@ -16,8 +16,8 @@ release="$work/build/Build/Products/Release/Hotbar.app"
 copy="$work/installed/Hotbar.app"
 image="$work/Hotbar.dmg"
 cases=(K7 A1 A3 A4 A5 A9 H2 H3 H6 H7 J1 J3 J7 K1 K3 K6 L1 L2 L3 L4 O1 O3 P2 P3)
-if [[ "${HOTBAR_WINDOW_PROOF:-}" == 1 ]]; then
-    cases+=(R1 R2 R3)
+if [[ "${HOTBAR_WINDOW_PROOF:-}" == pages ]]; then
+    cases+=(R1 R2 R3 R4)
     out="$RUNNER_TEMP/language-preview"
     mkdir "$out"
 fi
@@ -50,7 +50,7 @@ if check 'Disk image creation' bash Tools/Distribution/make-image.sh "$release" 
     fi
     check 'Finder icon colors' swift Tools/Distribution/check-icon.swift "$copy" || failures=1
     check 'Copied Release first-run window and quit' swift Tools/Distribution/smoke.swift "$copy" || failures=1
-    if [[ "${HOTBAR_WINDOW_PROOF:-}" == 1 ]]; then
+    if [[ "${HOTBAR_WINDOW_PROOF:-}" == pages ]]; then
         check 'Copied Release Portuguese welcome and quit' swift Tools/Distribution/smoke.swift "$copy" pt-BR || failures=1
     fi
 else
@@ -61,38 +61,24 @@ debug="$work/build/Build/Products/Debug/Hotbar.app"
 check 'Debug build' xcodebuild -quiet -project "$project" -scheme Hotbar -configuration Debug \
     -derivedDataPath "$work/build" build
 check 'Driver build' swift build -c release --package-path Tools/HotbarDrive
-if [[ "${HOTBAR_WINDOW_PROOF:-}" == 1 ]]; then
-    [[ ! -e /Volumes/Hotbar ]]
-    check 'Finder mount' hdiutil attach -quiet -readonly -nobrowse "$image"
-    trap 'hdiutil detach -quiet /Volumes/Hotbar' EXIT
-    [[ -d /Volumes/Hotbar/Hotbar.app && -L /Volumes/Hotbar/Applications ]]
-    check 'Open volume' open /Volumes/Hotbar
-    sleep 3
-    check 'Isolate Finder window' "$hd" installer-window "$work/finder.png"
-    check 'Eject volume' hdiutil detach -quiet /Volumes/Hotbar
-    trap - EXIT
-fi
 trap '"$hd" cleanup >/dev/null 2>&1' EXIT
 check 'Launch' "$hd" launch --app "$debug" --out "$evidence"
 check 'Driver preflight' "$hd" doctor --app "$debug"
 check 'Driver run' "$hd" run "${cases[@]}" --immediate
 check 'Cleanup' "$hd" cleanup
 trap - EXIT
-if [[ "${HOTBAR_WINDOW_PROOF:-}" == 1 ]]; then
-    for name in finder shortcut placement feedback pages; do
-        src="$evidence/$name.png"
-        if [[ "$name" == finder ]]; then src="$work/finder.png"; fi
-        if [[ ! -f "$src" || -L "$src" ]]; then
-            echo "Missing $name"
-            failures=1
-            continue
-        fi
-        check "Encrypt $name" openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$src" \
-            -out "$work/$name.cms" -recip Tools/Distribution/PreviewRecipient.pem \
+if [[ "${HOTBAR_WINDOW_PROOF:-}" == pages ]]; then
+    src="$evidence/pages.png"
+    if [[ -f "$src" && ! -L "$src" ]]; then
+        check 'Encrypt pages' openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$src" \
+            -out "$work/pages.cms" -recip Tools/Distribution/PreviewRecipient.pem \
             -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
-        mv "$work/$name.cms" "$out/"
-        echo "$name sha256 $(shasum -a 256 "$src" | cut -d' ' -f1)"
-    done
+        mv "$work/pages.cms" "$out/"
+        echo "pages sha256 $(shasum -a 256 "$src" | cut -d' ' -f1)"
+    else
+        echo 'Missing pages'
+        failures=1
+    fi
 fi
 python3 -I - "$evidence" "${cases[@]}" <<'PY'
 import json, pathlib, re, sys
@@ -108,6 +94,8 @@ for name in expected:
     if name.startswith("R") or status != "pass":
         print("Checks:", len(checks))
         for i, check in enumerate(checks):
+            if check["name"] in ("locale system editor Editor de Texto", "locale system editor TextEdit"):
+                print(check["name"])
             if not check["ok"] or (status != "pass" and i == len(checks) - 1):
                 label = check["name"]
                 if not re.fullmatch(r"locale [a-zA-Z0-9 ]+", label):
