@@ -17,7 +17,7 @@ final class LaunchBounces: NSObject, CAAnimationDelegate {
         /// The animation now on the layer, by its tag: Core Animation copies what it's given, so identity can't tell.
         var token: Int
         var hops = LaunchBounce.maxHops
-        var observations: [NSKeyValueObservation] = []
+        var observer: CFRunLoopObserver?
         var ending: String?
     }
 
@@ -54,22 +54,24 @@ final class LaunchBounces: NSObject, CAAnimationDelegate {
 
     /// Follows the launched process; it lands once that process has finished launching or has gone.
     func follow(_ app: AppRef, process: NSRunningApplication) {
-        guard var bounce = bounces[app.path] else { return }
-        let changed: @Sendable (NSRunningApplication) -> Void = { [weak self] process in
-            guard process.isFinishedLaunching || process.isTerminated else { return }
-            let reason = process.isTerminated ? "terminated" : "launched"
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.land(app.path, reason: reason) } }
+        guard var bounce = bounces[app.path], bounce.ending == nil, bounce.observer == nil else { return }
+        let observer = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) {
+            [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard process.isFinishedLaunching || process.isTerminated else { return }
+                self?.land(app.path, reason: process.isTerminated ? "terminated" : "launched")
+            }
         }
-        bounce.observations = [
-            process.observe(\.isFinishedLaunching, options: [.initial, .new]) { process, _ in changed(process) },
-            process.observe(\.isTerminated, options: [.new]) { process, _ in changed(process) },
-        ]
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        bounce.observer = observer
         bounces[app.path] = bounce
     }
 
     /// Finishes the hop in flight and lands; a bounce past its last hop is already landing.
     func land(_ path: String, reason: String) {
         guard var bounce = bounces[path], bounce.ending == nil else { return }
+        if let observer = bounce.observer { CFRunLoopObserverInvalidate(observer) }
+        bounce.observer = nil
         bounce.ending = reason
         let elapsed = bounce.layer.convertTime(CACurrentMediaTime(), from: nil) - bounce.start
         if let hop = LaunchBounce.finishingHop(after: elapsed), hop + 1 < bounce.hops {
@@ -106,7 +108,7 @@ final class LaunchBounces: NSObject, CAAnimationDelegate {
     }
 
     private func end(_ bounce: Bounce, reason: String) {
-        bounce.observations.forEach { $0.invalidate() }
+        if let observer = bounce.observer { CFRunLoopObserverInvalidate(observer) }
         stateLog?.record(.bounceEnd, reason: reason, app: bounce.app.bundleID, index: bounce.hops)
     }
 

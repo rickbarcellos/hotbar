@@ -18,6 +18,7 @@ extension ShelfView {
         header.show(searching: display?.searching ?? false, filter: display?.filter, count: results.numbered.count, accent: accent)
         strip.setTitleHidden(display != nil && (display?.searching == true || display?.filter != nil))
         let body = results != .page
+        if body && !showsResults { update { $0 = GridPointer() } }
         strip.setPageHidden(body)
         resultsView.isHidden = !body
         if display?.searching != true, let editor = header.field.currentEditor(), window?.firstResponder === editor {

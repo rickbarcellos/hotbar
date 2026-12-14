@@ -570,7 +570,7 @@ final class ShelfView: NSView, NSDraggingSource {
     }
 
     private func icon(at event: NSEvent) -> Int? {
-        strip.tileIndex(at: convert(event.locationInWindow, from: nil))
+        showsResults ? nil : strip.tileIndex(at: convert(event.locationInWindow, from: nil))
     }
 
     /// Indexes are on the committed page. A press left over from the page before a switch can be past its end.

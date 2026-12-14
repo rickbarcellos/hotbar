@@ -179,6 +179,9 @@ private let shelfBounce = Case("Q1", "launch-bounce", "Pointer leaves: a click o
                     try r.none("label", since: m, for: 1.0) { $0.app == calculatorID }, saw(r, m))
             r.check("app log: the shelf stayed open", r.dry ? nil : !r.events(since: m).contains { $0.event == "hide" }, saw(r, m))
             r.observe("after the bounce")
+            let open = r.shelfWindow(e) != nil
+            r.check("outside: Hotbar survived the launch with the shelf visible", open)
+            guard r.dry || open else { return }
             let m2 = r.mark()
             try r.clickShelfIcon(icon, e)
             let again = try r.next("launch", since: m2)
@@ -232,16 +235,17 @@ private let resultsBounce = Case("Q2", "launch-bounce", "Pointer leaves: Return 
             let ax = r.dry ? nil : r.shelfAX(e)
             let tile = ax?.control("Dictionary")
             r.check("AX: a Dictionary result", r.dry ? nil : tile != nil, ax.map { $0.controls.map(\.summary).prefix(20).joined(separator: "; ") } ?? "no shelf")
-            let p = tile?.mid ?? .zero
-            if let tile { r.note("Dictionary's result box \(rect(tile.frame))") }
+            guard r.dry || tile != nil else { return }
+            let p = e.map { r.shelfPoint($0, x: 80, down: 137) } ?? .zero
             try r.input.move(to: away)
             let rest = restPixels(r, at: p, "results")
             r.observe("search results")
             let m2 = r.mark()
-            guard try r.click(tile, "Dictionary's result", in: ax, on: .shelf) else { return }
+            try r.click(p, on: .shelf)
             let opened = try r.next("launch", since: m2)
             r.check("app log: a click opens Dictionary from the results, reason click", r.dry ? nil : opened.map { $0.app == dictionaryID && $0.reason == "click" }, opened?.summary ?? saw(r, m2))
             try expectBounce(r, "Dictionary", bundle: dictionaryID, at: p, rest: rest, since: m2, label: "results")
+            r.check("app log: no page label over the result", !r.events(since: m2).contains { $0.event == "label" }, saw(r, m2))
             r.observe("results after the bounce")
         }
         try r.input.move(to: away)
