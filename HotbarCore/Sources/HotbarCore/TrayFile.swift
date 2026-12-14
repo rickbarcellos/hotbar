@@ -99,6 +99,9 @@ public final class TrayFile: Sendable {
     }
 
     private func copyMetadata(to output: FileHandle) throws {
+        if try Self.status(output).st_gid != info.st_gid {
+            guard fchown(output.fileDescriptor, uid_t.max, info.st_gid) == 0 else { throw Failure.refused }
+        }
         #if canImport(Darwin)
         let security = copyfile_flags_t(COPYFILE_ACL | COPYFILE_STAT)
         guard fcopyfile(file.fileDescriptor, output.fileDescriptor, nil, security) == 0 else {
@@ -255,7 +258,7 @@ public final class TrayFile: Sendable {
             throw Failure.refused
         }
         #if canImport(Darwin)
-        let location = URL(fileURLWithPath: url.path, isDirectory: url.hasDirectoryPath)
+        let location = URL(fileURLWithPath: systemPath(url.path), isDirectory: url.hasDirectoryPath)
         guard let values = try? location.resourceValues(forKeys: [
             .volumeIsLocalKey, .isUbiquitousItemKey, .isAliasFileKey, .isPackageKey
         ]), values.volumeIsLocal == true, values.isUbiquitousItem != true,

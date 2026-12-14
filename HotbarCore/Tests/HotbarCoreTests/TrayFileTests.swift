@@ -50,6 +50,7 @@ final class TrayFileTests {
         #expect(after[.modificationDate] as? Date == before[.modificationDate] as? Date)
         #expect(result[.modificationDate] as? Date == before[.modificationDate] as? Date)
         #expect(result[.posixPermissions] as? NSNumber == before[.posixPermissions] as? NSNumber)
+        #expect(result[.groupOwnerAccountID] as? NSNumber == before[.groupOwnerAccountID] as? NSNumber)
         #expect(try manager.contentsOfDirectory(atPath: folder.path).count == 1)
     }
 
