@@ -118,9 +118,12 @@ final class ShelfController {
         trigger(inDockBand ? .dock : .reopenOther)
     }
 
-    /// The toggles open on the last committed page; a page shortcut names its page.
     func trigger(_ trigger: Trigger, page: Int? = nil) {
-        let page = page ?? lastPage
+        let page = page ?? library.companionPageIndex(for: trigger, shelfIsShown: state.isShown) {
+            guard let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+            return app.bundleIdentifier
+        } ?? lastPage
         let outcome = state.trigger(trigger, page: pages[page].id, at: ProcessInfo.processInfo.systemUptime)
         stateLog?.record(.trigger, trigger: trigger, reason: outcome == .swallow ? "swallowed" : nil, page: pages[page].id)
         switch outcome {

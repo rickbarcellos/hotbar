@@ -80,7 +80,7 @@ public struct Library: Hashable, Sendable {
         try Library.validate(pages: pages, toggleShortcut: toggleShortcut, settings: settings)
         self.pages = pages
         self.toggleShortcut = toggleShortcut
-        self.settings = settings
+        self.settings = settings.restrictingCompanions(to: pages)
     }
 
     /// One empty page, no shortcut and default settings, which every invariant allows.
@@ -92,6 +92,17 @@ public struct Library: Hashable, Sendable {
 
     public func page(_ id: PageID) -> Page? {
         pages.first { $0.id == id }
+    }
+
+    public var companionShortcut: Shortcut? {
+        pages.count > 1 && settings.globalShortcuts ? toggleShortcut : nil
+    }
+
+    @inlinable
+    public func companionPageIndex(for trigger: Trigger, shelfIsShown: Bool, frontmostBundleID: () -> String?) -> Int? {
+        guard !settings.companionPages.isEmpty, trigger == .hotkey, !shelfIsShown, companionShortcut != nil,
+              let id = frontmostBundleID(), let page = settings.companionPages[id] else { return nil }
+        return pages.firstIndex { $0.id == page }
     }
 
     /// ⌥⌘1 to ⌥⌘9, the `kVK_ANSI_1` to `kVK_ANSI_9` key codes in key order.
@@ -125,6 +136,7 @@ public struct Library: Hashable, Sendable {
             try insert(page, into: &pages, at: index ?? pages.count)
         case let .removePage(id):
             pages.remove(at: try position(of: id, in: pages))
+            settings = settings.restrictingCompanions(to: pages)
         case let .renamePage(id, title):
             pages[try position(of: id, in: pages)].title = title
         case let .movePage(id, index):
@@ -160,7 +172,7 @@ public struct Library: Hashable, Sendable {
         case let .setToggleShortcut(shortcut):
             toggleShortcut = shortcut
         case let .setSettings(new):
-            settings = new
+            settings = new.restrictingCompanions(to: pages)
         }
         try Library.validate(pages: pages, toggleShortcut: toggleShortcut, settings: settings)
         self.pages = pages

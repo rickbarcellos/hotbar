@@ -34,6 +34,8 @@ final class SettingsModel {
     private(set) var login = SMAppService.Status.notRegistered
     private(set) var dockEdge = DockEdge.bottom
     let recorder: ShortcutRecorder
+    var writable: Bool { shelf.view.writable }
+    @ObservationIgnored var showShortcuts: (() -> Void)?
     @ObservationIgnored let openFeedback: () -> Void
     @ObservationIgnored private let shelf: ShelfController
 
@@ -59,6 +61,12 @@ final class SettingsModel {
 
     func change(_ settings: HotbarCore.Settings, log: String) {
         change([.setSettings(settings)], log: log)
+    }
+
+    func pair(_ bundleID: String, with page: PageID?) {
+        var settings = library.settings
+        settings.companionPages[bundleID] = page
+        change(settings, log: page == nil ? "companion_removed" : "companion_set")
     }
 
     /// A switch for one setting, logged as "<log>=true|false".
@@ -116,6 +124,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         window.appearance = NSAppearance(named: .darkAqua)
         window.collectionBehavior = .moveToActiveSpace
         window.isReleasedWhenClosed = false
+        model.showShortcuts = { [weak self] in self?.select(.shortcuts) }
         window.contentView = NSHostingView(rootView: SettingsView(model: model))
         let toolbar = NSToolbar(identifier: "Settings")
         toolbar.delegate = self

@@ -282,12 +282,28 @@ struct PagesTab: View {
     @State private var editing: PageID?
     @State private var deleting: Page?
     @State private var draft = ""
+    @State private var pairing = false
     @FocusState private var titleFocused: Bool
 
     var body: some View {
+        VStack(spacing: 20) {
+            pageList
+            if model.library.pages.count > 1 {
+                CompanionPages(model: model) {
+                    commitTitle()
+                    pairing = true
+                }
+            }
+        }
+        .sheet(isPresented: $pairing) {
+            CompanionChooser(model: model, page: selection)
+        }
+    }
+
+    private var pageList: some View {
         let pages = model.library.pages
         let rows = Array(zip(pages, model.library.pageShortcuts))
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             List(selection: $selection) {
                 ForEach(rows, id: \.0.id) { page, shortcut in
                     row(page, shortcut: shortcut)
