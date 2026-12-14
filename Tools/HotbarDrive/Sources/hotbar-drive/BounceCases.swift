@@ -30,98 +30,79 @@ private func library(_ r: Run, _ name: String, stayOpen: String, env: [String: S
     try r.relaunch(name, env: env) { try Fixture.write(Fixture.pages(), to: $0, settings: ["stayOpen": stayOpen]) }
 }
 
-/// Region captures around an icon while it bounces, each started without waiting, with the launched app's
-/// `isFinishedLaunching` polled every 10 ms in between. Ends at `bounce_end` or after `limit` seconds.
-private struct Burst {
-    var shots: [(file: URL, at: UInt64)] = []
-    var finishedAt: UInt64?
-    var end: StateEvent?
+private struct Position {
+    let rise: Int
+    let shelfRise: Int
 
-    static func area(around p: CGPoint) -> CGRect {
-        CGRect(x: p.x - 40, y: p.y - 72, width: 80, height: 128).integral
-    }
-}
-
-private func burst(_ r: Run, around p: CGPoint, bundle: String, since m: Int, label: String, limit: Double = 3.0) throws -> Burst {
-    var b = Burst()
-    guard !r.dry else { return b }
-    let area = Burst.area(around: p)
-    var processes: [Process] = []
-    let started = nowNs()
-    var lastShot: UInt64 = 0
-    while Double(nowNs() - started) / 1e9 < limit {
-        let now = nowNs()
-        if b.finishedAt == nil, NSRunningApplication.runningApplications(withBundleIdentifier: bundle).contains(where: { $0.isFinishedLaunching }) {
-            b.finishedAt = now
+    init(_ shot: Pixels, rest: Pixels, at p: CGPoint, search: Bool) {
+        func shift(x: ClosedRange<Int>, y: ClosedRange<Int>, range: ClosedRange<Int>) -> Int {
+            var best = (shift: 0, cost: Double.infinity)
+            for s in range {
+                var cost = 0.0
+                for dy in stride(from: y.lowerBound, through: y.upperBound, by: 2) {
+                    for dx in stride(from: x.lowerBound, through: x.upperBound, by: 4) {
+                        let point = CGPoint(x: p.x + CGFloat(dx), y: p.y + CGFloat(dy))
+                        cost += abs(rest.luma(at: point) - shot.luma(at: CGPoint(x: point.x, y: point.y - CGFloat(s))))
+                    }
+                }
+                if cost < best.cost { best = (s, cost) }
+            }
+            return best.shift
         }
-        if b.end == nil, let end = r.events(since: m).first(where: { $0.event == "bounce_end" }) { b.end = end }
-        if b.end != nil, b.finishedAt != nil { break }
-        if Shots.allowed, Double(now - lastShot) / 1e9 >= 0.09 {
-            let file = URL(fileURLWithPath: r.s.out).appending(path: "screens/\(r.caseID)_\(label)_\(String(format: "%02d", b.shots.count)).png")
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let shot = Process()
-            shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            shot.arguments = ["-x", "-t", "png", "-R\(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))", file.path]
-            if (try? shot.run()) != nil {
-                processes.append(shot)
-                b.shots.append((file, now))
-                lastShot = now
+        let offset = search ? shift(x: -32...8, y: -68 ... -52, range: -8...8)
+                            : shift(x: 76...116, y: -26...26, range: -8...8)
+        shelfRise = offset
+        rise = shift(x: -20...20, y: -26...26, range: (offset - 24)...(offset + 24)) - offset
+    }
+
+    func visibleGap(_ shot: Pixels, at p: CGPoint) -> Int? {
+        func ink(_ dy: Int) -> Bool {
+            (-32...32).contains { dx in
+                shot.luma(at: CGPoint(x: p.x + CGFloat(dx), y: p.y + CGFloat(dy - shelfRise))) > 75
             }
         }
-        try pause(0.01)
+        guard let title = (-68 ... -53).last(where: ink),
+              let icon = (-52 ... -24).first(where: ink) else { return nil }
+        return icon - title - 1
     }
-    for shot in processes { shot.waitUntilExit() }
-    r.record("bounce-burst", ["shots": b.shots.map { ["file": $0.file.path, "t_ns": $0.at] }, "finished_launching_ns": b.finishedAt ?? NSNull(),
-                              "bounce_end": b.end?.summary ?? NSNull()])
-    return b
-}
-
-/// How far up the icon at p sits in `file` against `rest`, in points (negative is down): the shift of the icon's
-/// 40 × 52 pt box that matches the rest image best, in whole points from −24 to 24.
-private func rise(_ rest: Pixels?, _ file: URL, at p: CGPoint) -> Double? {
-    guard let rest, let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-          let image = CGImageSourceCreateImageAtIndex(source, 0, nil), let shot = Pixels(image, area: rest.area) else { return nil }
-    var best: (shift: Double, cost: Double)?
-    for s in -24...24 {
-        var cost = 0.0, n = 0
-        for dy in stride(from: -26.0, through: 26.0, by: 2) {
-            for dx in stride(from: -20.0, through: 20.0, by: 4) {
-                let a = rest.luma(at: CGPoint(x: p.x + dx, y: p.y + dy)), b = shot.luma(at: CGPoint(x: p.x + dx, y: p.y + dy - Double(s)))
-                guard a >= 0, b >= 0 else { continue }
-                cost += abs(a - b)
-                n += 1
-            }
-        }
-        guard n > 0 else { continue }
-        let mean = cost / Double(n)
-        if best == nil || mean < best!.cost { best = (Double(s), mean) }
-    }
-    return best?.shift
 }
 
 private func restPixels(_ r: Run, at p: CGPoint, _ label: String) -> Pixels? {
     guard !r.dry else { return nil }
     let file = URL(fileURLWithPath: r.s.out).appending(path: "screens/\(r.caseID)_\(label)_rest.png")
-    let pixels = Shots.capture(Burst.area(around: p), to: file)
+    let pixels = Shots.capture(CGRect(x: p.x - 40, y: p.y - 80, width: 176, height: 144), to: file)
     if pixels != nil { r.record("screenshot", ["label": "\(label) at rest", "files": [file.path]]) }
     return pixels
 }
 
 /// The bounce after a click: started, ended because the app finished launching, at a hop boundary, no sooner than the
 /// launch finished and within one hop of it, and visibly up by about 18 pt, then back at rest.
-private func expectBounce(_ r: Run, _ name: String, bundle: String, at p: CGPoint, rest: Pixels?, since m: Int, label: String) throws {
+private func expectBounce(_ r: Run, _ name: String, bundle: String, at p: CGPoint, rest: Pixels?, since m: Int, label: String,
+                          click: () throws -> Void) throws {
+    let capture = try rest.flatMap { try BounceFrames.start(in: $0.area) }
+    defer { capture?.stop() }
+    try click()
     let start = try r.next("bounce", since: m) { $0.reason == "start" && $0.app == bundle }
     r.check("app log: bounce start for \(name), 3 hops at most", r.dry ? nil : start?.index == 3, start?.summary ?? "no bounce start within 1.5 s; \(saw(r, m))")
-    let b = try burst(r, around: p, bundle: bundle, since: m, label: label)
     guard !r.dry else { return }
-    let end = b.end
+    var finishedAt: UInt64?
+    var end: StateEvent?
+    let deadline = nowNs() + 3_000_000_000
+    while nowNs() < deadline {
+        if finishedAt == nil, NSRunningApplication.runningApplications(withBundleIdentifier: bundle).contains(where: { $0.isFinishedLaunching }) {
+            finishedAt = nowNs()
+        }
+        if end == nil { end = r.events(since: m).first { $0.event == "bounce_end" && $0.app == bundle } }
+        if end != nil, finishedAt != nil { break }
+        try pause(0.01)
+    }
     r.check("app log: bounce_end for \(name), reason launched", end.map { $0.reason == "launched" && $0.app == bundle } ?? false,
             end?.summary ?? "no bounce_end within 3 s; \(saw(r, m))")
     if let start, let end, let hops = end.index {
         let took = Double(end.tNs - start.tNs) / 1e9
         r.check("app log: it landed at the end of hop \(hops) (\(hops) × 0.7 s, ±0.08 s)", (1...3).contains(hops) && abs(took - Double(hops) * 0.7) <= 0.08,
                 String(format: "%.3f s from start to bounce_end, %d hops", took, hops))
-        if let finished = b.finishedAt {
+        if let finished = finishedAt {
             let after = (Double(end.tNs) - Double(finished)) / 1e9
             r.check("outside: it landed after \(name) finished launching, within one hop", after >= -0.03 && after <= 0.78,
                     String(format: "bounce_end %.3f s after isFinishedLaunching was seen (polled every 10 ms; start to finish %.3f s)",
@@ -129,19 +110,43 @@ private func expectBounce(_ r: Run, _ name: String, bundle: String, at p: CGPoin
         } else {
             r.check("outside: \(name) finished launching", false, "isFinishedLaunching never seen within 3 s")
         }
-        if let launched = r.events(since: m).first(where: { $0.event == "bounce" && $0.reason == "launched" && $0.app == bundle }), let finished = b.finishedAt {
+        if let launched = r.events(since: m).first(where: { $0.event == "bounce" && $0.reason == "launched" && $0.app == bundle }), let finished = finishedAt {
             r.note(String(format: "app saw \(name) finish launching %.3f s after the driver did", (Double(launched.tNs) - Double(finished)) / 1e9))
         }
     }
-    let rises = b.shots.compactMap { shot in rise(rest, shot.file, at: p).map { (shot.at, $0) } }
-    let during = rises.filter { at, _ in (start.map { at > $0.tNs } ?? true) && (end.map { at < $0.tNs } ?? true) }.map(\.1)
-    if !Shots.allowed {
-        r.note("no screen capture on this runner, so the rise isn't measured in pixels")
-    } else {
-        r.check("pixels: \(name)'s icon rose 10 to 19 pt at its highest capture, never down", (during.max() ?? 0) >= 10 && (during.max() ?? 0) <= 19 && (during.min() ?? 0) >= -1,
-                "rise per capture \(during.map { Int($0) }) pt (\(rises.count) captures, about one per 90 ms)")
-        let after = restPixels(r, at: p, "\(label)_landed").flatMap { _ in rise(rest, URL(fileURLWithPath: r.s.out).appending(path: "screens/\(r.caseID)_\(label)_landed_rest.png"), at: p) }
-        r.check("pixels: \(name)'s icon is back at rest after bounce_end", after.map { abs($0) <= 1 } ?? false, "rise \(after.map { "\($0)" } ?? "unmeasured") pt")
+    guard let capture, let rest, let start, let end else {
+        return r.check("pixels: a timestamped bounce was captured", false, "missing capture, start or landing")
+    }
+    let search = label == "results"
+    try pause(0.15)
+    let landed = restPixels(r, at: p, "\(label)_landed")
+    let frames = capture.samples()
+    var samples: [(at: UInt64, position: Position, image: CGImage)] = []
+    for frame in frames where frame.at > start.tNs && frame.at < end.tNs {
+        guard let image = frame.image, let shot = Pixels(image, area: rest.area) else { continue }
+        samples.append((frame.at, Position(shot, rest: rest, at: p, search: search), image))
+    }
+    r.record("bounce-burst", ["frames": samples.map { ["t_ns": $0.at, "rise": $0.position.rise, "shelf_rise": $0.position.shelfRise] as [String: Any] },
+                              "first_frame_ns": frames.first?.at ?? NSNull(), "last_frame_ns": frames.last?.at ?? NSNull(),
+                              "finished_launching_ns": finishedAt ?? NSNull(), "bounce_end": end.tNs])
+    let rises = samples.map(\.position.rise)
+    let high = rises.max() ?? 0
+    r.check("pixels: \(name)'s icon rose 10 to 19 pt at its highest capture, never down", (10...19).contains(high) && (rises.min() ?? 0) >= -1,
+            "rise per displayed frame \(rises) pt")
+    let after = landed.map { Position($0, rest: rest, at: p, search: search) }
+    r.check("pixels: \(name)'s icon is back at rest after bounce_end", after.map { abs($0.rise) <= 1 } ?? false,
+            after.map { "rise \($0.rise) pt relative to shelf, shelf rise \($0.shelfRise) pt" } ?? "unmeasured")
+    guard let peak = samples.first(where: { $0.position.rise == high }) else { return }
+    let file = URL(fileURLWithPath: r.s.out).appending(path: "screens/\(r.caseID)_\(label)_peak.png")
+    guard let dest = CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil) else {
+        return r.check("pixels: saved the peak frame", false, file.lastPathComponent)
+    }
+    CGImageDestinationAddImage(dest, peak.image, nil)
+    r.check("pixels: saved the peak frame", CGImageDestinationFinalize(dest), "\(file.lastPathComponent) at \(peak.at) ns")
+    if search, let shot = Pixels(peak.image, area: rest.area) {
+        let gap = peak.position.visibleGap(shot, at: p)
+        r.check("pixels: 18 pt peak clears the title by at least 2 pt", high == 18 && (gap ?? 0) >= 2,
+                "rise \(high) pt relative to the title, \(20 - high) pt between layer boxes, \(gap.map(String.init) ?? "unknown") pt between visible marks")
     }
 }
 
@@ -169,12 +174,13 @@ private let shelfBounce = Case("Q1", "launch-bounce", "Pointer leaves: a click o
             r.check("app log: Calculator's name label shows after the rest", label != nil, label?.summary ?? saw(r, mh))
             r.observe("label before the click")
             let m = r.mark()
-            try r.clickShelfIcon(icon, e)
-            let launch = try r.next("launch", since: m)
-            r.check("app log: launch Calculator, reason click", r.dry ? nil : launch.map { $0.app == calculatorID && $0.reason == "click" }, launch?.summary ?? saw(r, m))
-            let hidden = try r.next("label_hidden", since: m)
-            r.check("app log: label_hidden for Calculator", r.dry ? nil : hidden?.app == calculatorID, hidden?.summary ?? saw(r, m))
-            try expectBounce(r, "Calculator", bundle: calculatorID, at: p, rest: rest, since: m, label: "shelf")
+            try expectBounce(r, "Calculator", bundle: calculatorID, at: p, rest: rest, since: m, label: "shelf") {
+                try r.clickShelfIcon(icon, e)
+                let launch = try r.next("launch", since: m)
+                r.check("app log: launch Calculator, reason click", r.dry ? nil : launch.map { $0.app == calculatorID && $0.reason == "click" }, launch?.summary ?? saw(r, m))
+                let hidden = try r.next("label_hidden", since: m)
+                r.check("app log: label_hidden for Calculator", r.dry ? nil : hidden?.app == calculatorID, hidden?.summary ?? saw(r, m))
+            }
             r.check("app log: no name label again while the pointer rests on the icon, through the bounce and 1 s after",
                     try r.none("label", since: m, for: 1.0) { $0.app == calculatorID }, saw(r, m))
             r.check("app log: the shelf stayed open", r.dry ? nil : !r.events(since: m).contains { $0.event == "hide" }, saw(r, m))
@@ -241,10 +247,11 @@ private let resultsBounce = Case("Q2", "launch-bounce", "Pointer leaves: Return 
             let rest = restPixels(r, at: p, "results")
             r.observe("search results")
             let m2 = r.mark()
-            try r.click(p, on: .shelf)
-            let opened = try r.next("launch", since: m2)
-            r.check("app log: a click opens Dictionary from the results, reason click", r.dry ? nil : opened.map { $0.app == dictionaryID && $0.reason == "click" }, opened?.summary ?? saw(r, m2))
-            try expectBounce(r, "Dictionary", bundle: dictionaryID, at: p, rest: rest, since: m2, label: "results")
+            try expectBounce(r, "Dictionary", bundle: dictionaryID, at: p, rest: rest, since: m2, label: "results") {
+                try r.click(p, on: .shelf)
+                let opened = try r.next("launch", since: m2)
+                r.check("app log: a click opens Dictionary from the results, reason click", r.dry ? nil : opened.map { $0.app == dictionaryID && $0.reason == "click" }, opened?.summary ?? saw(r, m2))
+            }
             r.check("app log: no page label over the result", !r.events(since: m2).contains { $0.event == "label" }, saw(r, m2))
             r.observe("results after the bounce")
         }

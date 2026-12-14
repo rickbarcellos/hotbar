@@ -145,10 +145,16 @@ jobs:
             pkill -f "$app/Contents/MacOS/Hotbar" || true
             python3 Tools/Bench/analyze.py "$csv" > "${csv%.csv}.txt" 2>&1 || true
           }
-          # Interleaved on the same VM, so the main build is the yardstick for this branch's numbers.
-          for round in 1 2; do
-            run_bench "$base_app" "$bench/main_$round.csv"
-            run_bench "$head_app" "$bench/head_$round.csv"
+          rounds=2
+          if [[ " $CASES " == *" Q2 "* ]]; then rounds=6; fi
+          for round in $(seq 1 "$rounds"); do
+            if (( rounds == 2 || round % 2 )); then
+              run_bench "$base_app" "$bench/main_$round.csv"
+              run_bench "$head_app" "$bench/head_$round.csv"
+            else
+              run_bench "$head_app" "$bench/head_$round.csv"
+              run_bench "$base_app" "$bench/main_$round.csv"
+            fi
           done
           # The flip bench: this ref flips through the six pages on its own, writes flips.csv and quits.
           open -g -n --env HOTBAR_FLIP_BENCH="$bench/flips.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
@@ -188,7 +194,7 @@ jobs:
           {
             echo "## Bench (Release on the hosted VM: a proxy, not hardware numbers)"
             echo '```'
-            for f in "$bench"/main_1.txt "$bench"/head_1.txt "$bench"/main_2.txt "$bench"/head_2.txt; do
+            for f in "$bench"/{main,head}_*.txt; do
               echo "$(basename "$f" .txt): $(head -2 "$f" | tail -1)"
             done
             echo

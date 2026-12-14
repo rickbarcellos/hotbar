@@ -444,16 +444,29 @@ final class Run {
     func textEditBounds() -> CGRect? { World.windows(pid: textPID).first { $0.layer == 0 }?.bounds }
 
     func clickTextEdit(avoiding shelf: CGRect?) throws {
-        guard let w = textEditBounds() else { throw DriveError.setup("TextEdit has no window on screen") }
-        let preferred = [CGPoint(x: w.minX + 140, y: w.minY + 140), CGPoint(x: w.maxX - 140, y: w.minY + 140), CGPoint(x: w.midX, y: w.midY)]
-        let text = stride(from: w.minY + 100, through: w.maxY - 30, by: 20).flatMap { y in
-            stride(from: w.minX + 30, through: w.maxX - 30, by: 20).map { CGPoint(x: $0, y: y) }
+        guard let area = World.textArea(pid: textPID), let frame = AX.frame(area),
+              let window = World.windows(pid: textPID).filter({ $0.layer == 0 }).max(by: {
+                  $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height
+              }) else { throw DriveError.setup("TextEdit has no document on screen") }
+        let w = frame.intersection(window.bounds)
+        guard !w.isEmpty else { throw DriveError.setup("TextEdit's text area is off screen") }
+        let preferred = [CGPoint(x: w.midX, y: w.midY), CGPoint(x: w.maxX - 40, y: w.midY)]
+        let text = stride(from: w.minY + 8, through: w.maxY - 8, by: 20).flatMap { y in
+            stride(from: w.minX + 8, through: w.maxX - 8, by: 20).map { CGPoint(x: $0, y: y) }
         }
-        let free = (preferred + text).filter { c in shelf.map { !$0.insetBy(dx: -12, dy: -12).contains(c) } ?? true }
-        guard let p = free.first(where: { World.topWindow(at: $0)?.pid == textPID }) ?? free.first else {
-            throw DriveError.setup("the shelf covers every TextEdit click point")
+        for p in preferred + text {
+            guard w.contains(p), shelf?.insetBy(dx: -12, dy: -12).contains(p) != true,
+                  World.topWindow(at: p)?.id == window.id else { continue }
+            try input.move(to: p)
+            try require(.textEdit, at: p, "a document click")
+            guard AX.frame(area)?.contains(p) == true, World.topWindow(at: p)?.id == window.id else {
+                throw DriveError.refused("TextEdit's document moved or was covered before mouse-down")
+            }
+            try input.click(at: p, glide: false)
+            record("textedit-click", ["document": window.id, "text_area": rect(w), "at": point(p)])
+            return
         }
-        try click(p, on: .textEdit)
+        throw DriveError.setup("no uncovered point in TextEdit's document")
     }
 
     /// A point on bare desktop: no window over it, away from the Dock band and the menu bar.
