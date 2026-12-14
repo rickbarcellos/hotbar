@@ -46,7 +46,7 @@ final class ShortcutRecorder {
             return event
         }
         monitors = [keys, clicks].compactMap { $0 }
-        AccessibilityNotification.Announcement("Recording").post()
+        AccessibilityNotification.Announcement(hotbarText("Recording")).post()
     }
 
     /// Ends recording without a change: Esc, a click elsewhere, the window closing or losing focus.

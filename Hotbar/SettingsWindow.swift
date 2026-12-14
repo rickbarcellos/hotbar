@@ -13,9 +13,9 @@ final class SettingsModel {
 
         var title: String {
             switch self {
-            case .general: "General"
-            case .pages: "Pages"
-            case .shortcuts: "Shortcuts"
+            case .general: hotbarText("General")
+            case .pages: hotbarText("Pages")
+            case .shortcuts: hotbarText("Shortcuts")
             }
         }
 

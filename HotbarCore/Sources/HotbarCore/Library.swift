@@ -67,7 +67,7 @@ public struct Page: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// The page Settings › Pages adds: "Untitled", empty and with no shortcut.
-    public static func added() -> Page { Page(title: "Untitled") }
+    public static func added() -> Page { Page(title: hotbarText("Untitled")) }
 }
 
 /// The user's pages. Every value satisfies the invariants in `validate`; `apply` is the only way to change one.

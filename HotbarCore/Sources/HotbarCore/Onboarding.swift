@@ -64,7 +64,7 @@ public enum Onboarding {
     public static let recommendedNumberKeys = false
     public static let recommendedStayOpen = StayOpen.standard
     /// The first page's title when it's skipped or before it's named: Settings' name for a new page.
-    public static let untitled = "Untitled"
+    public static let untitled = hotbarText("Untitled")
     /// How long Try it waits after the shortcut's modifiers go down before saying the press didn't come through.
     public static let trialTimeout: TimeInterval = 3
 
@@ -292,7 +292,7 @@ extension Shortcut {
         if modifiers.contains(.option) { caps.append("⌥") }
         if modifiers.contains(.shift) { caps.append("⇧") }
         if modifiers.contains(.command) { caps.append("⌘") }
-        caps.append(keyName ?? "?")
+        caps.append(localizedKeyName ?? "?")
         return caps
     }
 }

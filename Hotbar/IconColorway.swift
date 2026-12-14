@@ -12,14 +12,14 @@ enum IconColorway {
 
     static func name(_ colorway: Colorway) -> String {
         switch colorway {
-        case .original: "Original"
-        case .ivory: "Ivory"
-        case .ink: "Ink"
-        case .graphite: "Graphite"
-        case .frost: "Frost"
-        case .tide: "Tide"
-        case .fern: "Fern"
-        case .ember: "Ember"
+        case .original: hotbarText("Original")
+        case .ivory: hotbarText("Ivory")
+        case .ink: hotbarText("Ink")
+        case .graphite: hotbarText("Graphite")
+        case .frost: hotbarText("Frost")
+        case .tide: hotbarText("Tide")
+        case .fern: hotbarText("Fern")
+        case .ember: hotbarText("Ember")
         }
     }
 

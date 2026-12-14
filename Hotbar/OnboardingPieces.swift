@@ -56,7 +56,7 @@ struct KeyCaps: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(shortcut.display)
+        .accessibilityLabel(shortcut.localizedDisplay)
     }
 }
 
@@ -109,7 +109,7 @@ struct StepDots: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(dot.index + 1) of \(dot.count)")
+        .accessibilityLabel(hotbarText("Step %@ of %@", String(dot.index + 1), String(dot.count)))
     }
 }
 
@@ -404,9 +404,9 @@ struct OffOnCard: View {
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                segment(false, "Off")
+                segment(false, hotbarText("Off"))
                 Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 14)
-                segment(true, "On")
+                segment(true, hotbarText("On"))
             }
             .padding(2)
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.08)))
@@ -439,7 +439,7 @@ struct OffOnCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(title), \(label)" + (tagged ? ", recommended" : ""))
+        .accessibilityLabel("\(title), \(label)" + (tagged ? hotbarText(", recommended") : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("onboarding.\(id).\(on ? "on" : "off")")
     }
@@ -497,7 +497,7 @@ struct ClosesOnCard: View {
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: !grows, vertical: false)
-        .accessibilityLabel("Closes on, \(stayOpen.label)" + (tagged ? ", recommended" : ""))
+        .accessibilityLabel(hotbarText("Closes on, %@", stayOpen.label) + (tagged ? hotbarText(", recommended") : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("onboarding.stayOpen.\(stayOpen.rawValue)")
     }
@@ -507,9 +507,9 @@ extension StayOpen {
     /// The segment's words in Settings and on Placement (Paper 20n, 6c).
     var label: String {
         switch self {
-        case .standard: "Click away"
-        case .whilePointerInside: "Pointer leaves"
-        case .untilClicked: "Click Hotbar"
+        case .standard: hotbarText("Click away")
+        case .whilePointerInside: hotbarText("Pointer leaves")
+        case .untilClicked: hotbarText("Click Hotbar")
         }
     }
 }

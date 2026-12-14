@@ -16,7 +16,7 @@ struct CompanionPages: View {
                 Button {
                     if shortcut == nil { model.showShortcuts?() } else { choose() }
                 } label: {
-                    Text(shortcut == nil ? "Shortcuts…" : "Pair App…")
+                    Text(shortcut == nil ? hotbarText("Shortcuts…") : hotbarText("Pair App…"))
                         .frame(width: 92, height: 24)
                         .background(RoundedRectangle(cornerRadius: 7).fill(SettingsStyle.control))
                         .contentShape(Rectangle())
@@ -61,7 +61,7 @@ private struct CompanionRow: View {
             Text(name).lineLimit(1)
             Spacer(minLength: 4)
             if let shortcut = model.library.companionShortcut {
-                Text("\(shortcut.display) opens").foregroundStyle(.secondary)
+                Text(hotbarText("%@ opens", shortcut.localizedDisplay)).foregroundStyle(.secondary)
             } else {
                 Text("Paused").foregroundStyle(.secondary)
             }
@@ -86,7 +86,7 @@ private struct CompanionRow: View {
             .padding(.horizontal, 8)
             .frame(width: 142, height: 24)
             .background(RoundedRectangle(cornerRadius: 7).fill(SettingsStyle.control))
-            .accessibilityLabel("Page for \(name)")
+            .accessibilityLabel(hotbarText("Page for %@", name))
             .accessibilityValue(page.title)
         }
         .padding(.horizontal, 14)
@@ -137,7 +137,7 @@ struct CompanionChooser: View {
                 }
             }
             HStack {
-                if let shortcut { Text("\(shortcut.display) opens") }
+                if let shortcut { Text(hotbarText("%@ opens", shortcut.localizedDisplay)) }
                 Spacer()
                 Picker("Page", selection: $page) {
                     if page == nil { Text("Choose Page").tag(nil as PageID?) }

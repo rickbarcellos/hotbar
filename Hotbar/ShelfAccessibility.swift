@@ -57,7 +57,7 @@ extension ShelfView {
             let tile = ShelfPressElement()
             tile.setAccessibilityRole(.button)
             let name = name(of: app)
-            tile.setAccessibilityLabel(missing[app.path] == nil ? name : "\(name), missing")
+            tile.setAccessibilityLabel(missing[app.path] == nil ? name : hotbarText("%@, missing", name))
             tile.setAccessibilityFrameInParentSpace(layout.icon(index))
             tile.setAccessibilityParent(self)
             tile.press = { [weak self] in
@@ -117,7 +117,7 @@ extension ShelfResultsView {
         } else if !rows.isEmpty {
             let line = NSAccessibilityElement()
             line.setAccessibilityRole(.staticText)
-            line.setAccessibilityValue("No matches in Hotbar")
+            line.setAccessibilityValue(hotbarText("No matches in Hotbar"))
             line.setAccessibilityParent(self)
             items.append(line)
             for (index, app) in rows.enumerated() {

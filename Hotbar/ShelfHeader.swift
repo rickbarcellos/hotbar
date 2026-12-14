@@ -19,9 +19,9 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
     static let titleFont = NSFont.systemFont(ofSize: 17, weight: .semibold)
 
     var onAction: ((Action) -> Void)?
-    let searchButton = ShelfHeader.headerButton(ShelfGlyph.search, label: "Search")
-    let filterButton = ShelfHeader.headerButton(ShelfGlyph.filter, label: "Filter")
-    let settingsButton = ShelfHeader.headerButton(ShelfGlyph.gear, label: "Settings")
+    let searchButton = ShelfHeader.headerButton(ShelfGlyph.search, label: hotbarText("Search"))
+    let filterButton = ShelfHeader.headerButton(ShelfGlyph.filter, label: hotbarText("Filter"))
+    let settingsButton = ShelfHeader.headerButton(ShelfGlyph.gear, label: hotbarText("Settings"))
     let field = NSTextField()
     private let magnifier = NSImageView(image: ShelfGlyph.field)
     private let esc = NSView()
@@ -61,10 +61,10 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
         field.cell?.wraps = false
         field.usesSingleLineMode = true
         field.delegate = self
-        field.placeholderAttributedString = NSAttributedString(string: "Search", attributes: [
+        field.placeholderAttributedString = NSAttributedString(string: hotbarText("Search"), attributes: [
             .font: NSFont.systemFont(ofSize: 17, weight: .medium), .foregroundColor: NSColor(white: 1, alpha: 0.4), .kern: -0.17,
         ])
-        field.setAccessibilityLabel("Search")
+        field.setAccessibilityLabel(hotbarText("Search"))
         addSubview(field)
 
         let escLabel = NSTextField(labelWithString: "esc")
@@ -194,7 +194,7 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
         button.wantsLayer = true
         button.layer?.cornerRadius = side / 2
         button.layer?.backgroundColor = NSColor(white: 1, alpha: 0.18).cgColor
-        button.setAccessibilityLabel("Clear Filter")
+        button.setAccessibilityLabel(hotbarText("Clear Filter"))
         return button
     }
 }

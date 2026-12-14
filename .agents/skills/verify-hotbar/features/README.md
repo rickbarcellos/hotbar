@@ -30,6 +30,7 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 
 ## Features
 
+- [App language](./localization.md): English and Brazilian Portuguese, per-app choice, shortcuts, and saved page names.
 - [Shortcut](./shortcut.md): ⌃⌥⌘H opens without stealing focus, keys go to the shelf, Esc and the same shortcut close, and keys typed during a launch stay with the front app (A1–A4, A11).
 - [Dock click](./dock-click.md): open above the clicked icon, close and hand focus back to the app in front before, reopen swallow, magnification, auto-hide, left and right Dock, another button in the Dock band (A5–A7, A10, B1–B7).
 - [Outside click and launch](./outside-click-and-launch.md): a click elsewhere closes and leaves focus there, and an icon darkens on mouse-down and launches on mouse-up (A8, A9).

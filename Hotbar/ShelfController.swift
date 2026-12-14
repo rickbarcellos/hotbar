@@ -576,7 +576,7 @@ final class ShelfController {
 
     /// An open panel above the shelf, apps only, starting in /Applications. Hotbar activates for it, so it takes keys.
     private func locate(_ app: AppRef, page: PageID) {
-        chooseApp(title: "Locate \(view.name(of: app))", prompt: nil) { [weak self] url in
+        chooseApp(title: hotbarText("Locate %@", view.name(of: app)), prompt: nil) { [weak self] url in
             let copy = AppRef(bundleID: Bundle(url: url)?.bundleIdentifier ?? app.bundleID, path: url.standardizedFileURL.path)
             self?.apply([.relinkApp(app, to: copy)], reason: "locate", page: page)
         }
@@ -584,7 +584,7 @@ final class ShelfController {
 
     /// Add App… (Paper 20r): the app goes at the end of the page.
     private func addApp(to page: PageID) {
-        chooseApp(title: "Add App", prompt: "Add") { [weak self] url in
+        chooseApp(title: hotbarText("Add App"), prompt: hotbarText("Add")) { [weak self] url in
             guard let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
             self?.apply([.addApp(AppRef(bundleID: bundleID, path: url.standardizedFileURL.path), page: page)], reason: nil)
         }
@@ -625,29 +625,29 @@ final class ShelfController {
             let app = page.items[index]
             if FileManager.default.fileExists(atPath: app.path) {
                 kind = "app"
-                menu.addItem(actions.item("Open") { [weak self] in self?.launch(app, reason: "menu") })
-                menu.addItem(actions.item("Show in Finder") {
+                menu.addItem(actions.item(hotbarText("Open")) { [weak self] in self?.launch(app, reason: "menu") })
+                menu.addItem(actions.item(hotbarText("Show in Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
                 })
                 menu.addItem(.separator())
             } else {
                 kind = "missing"
-                menu.addItem(actions.item("\(view.name(of: app)) is missing", enabled: false) {})
+                menu.addItem(actions.item(hotbarText("%@ is missing", view.name(of: app)), enabled: false) {})
                 menu.addItem(.separator())
                 if case let .use(copy) = Presence.relink(app) {
                     let path = (copy.path as NSString).abbreviatingWithTildeInPath
-                    menu.addItem(actions.item("Use \u{201C}\(path)\u{201D}", enabled: writer != nil) { [weak self] in
+                    menu.addItem(actions.item(hotbarText("Use “%@”", path), enabled: writer != nil) { [weak self] in
                         self?.apply([.relinkApp(app, to: copy)], reason: "use", page: page.id)
                     })
                 }
-                menu.addItem(actions.item("Locate\u{2026}", enabled: writer != nil) { [weak self] in self?.locate(app, page: page.id) })
+                menu.addItem(actions.item(hotbarText("Locate…"), enabled: writer != nil) { [weak self] in self?.locate(app, page: page.id) })
             }
-            menu.addItem(actions.item("Remove from \u{201C}\(page.title)\u{201D}", enabled: writer != nil) { [weak self] in
+            menu.addItem(actions.item(hotbarText("Remove from “%@”", page.title), enabled: writer != nil) { [weak self] in
                 self?.apply([.removeApp(app, page: page.id)], reason: "remove", page: page.id)
             })
         } else {
             kind = "empty"
-            menu.addItem(actions.item("Add App\u{2026}", enabled: writer != nil && page.items.count < Page.capacity) { [weak self] in
+            menu.addItem(actions.item(hotbarText("Add App…"), enabled: writer != nil && page.items.count < Page.capacity) { [weak self] in
                 self?.addApp(to: page.id)
             })
         }
@@ -894,9 +894,9 @@ extension LibraryLoadPlan.Notice {
     /// The notice strip's line, with Show File when the unreadable file was kept.
     func strip(showsFile: Bool) -> ShelfView.Notice {
         switch self {
-        case .restored: ShelfView.Notice(text: "Couldn't read your library. Restored the backup.", showsFile: showsFile)
-        case .startedOver: ShelfView.Notice(text: "Couldn't read your library. Started a new one.", showsFile: showsFile)
-        case .readOnly: ShelfView.Notice(text: "This library is from a newer Hotbar. Changes won't be saved.", showsFile: false)
+        case .restored: ShelfView.Notice(text: hotbarText("Couldn't read your library. Restored the backup."), showsFile: showsFile)
+        case .startedOver: ShelfView.Notice(text: hotbarText("Couldn't read your library. Started a new one."), showsFile: showsFile)
+        case .readOnly: ShelfView.Notice(text: hotbarText("This library is from a newer Hotbar. Changes won't be saved."), showsFile: false)
         }
     }
 }

@@ -135,14 +135,14 @@ struct GeneralTab: View {
     var body: some View {
         VStack(spacing: 20) {
             SettingsGroup {
-                SettingsRow(title: "Open at login") { LoginSwitch(status: model.login, set: model.setLogin) }
+                SettingsRow(title: hotbarText("Open at login")) { LoginSwitch(status: model.login, set: model.setLogin) }
             }
             SettingsGroup {
-                SettingsRow(title: "Closes on") {
-                    Segmented(title: "Closes on", options: StayOpen.allCases.map { ($0, $0.label) }, selection: stayOpen)
+                SettingsRow(title: hotbarText("Closes on")) {
+                    Segmented(title: hotbarText("Closes on"), options: StayOpen.allCases.map { ($0, $0.label) }, selection: stayOpen)
                 }
                 RowDivider()
-                SettingsRow(title: "Opacity") {
+                SettingsRow(title: hotbarText("Opacity")) {
                     HStack(spacing: 10) {
                         Image(systemName: "square.dashed").foregroundStyle(SettingsStyle.grey500).accessibilityHidden(true)
                         Slider(value: $opacity, in: HotbarCore.Settings.opacityRange) { Text("Opacity") } onEditingChanged: { editing in
@@ -155,20 +155,20 @@ struct GeneralTab: View {
                     }
                 }
                 RowDivider()
-                SettingsRow(title: "Placement") {
-                    Segmented(title: "Placement",
-                              options: [(.dock, "Dock icon"), (.screenCentre, "Screen center"), (.free, "Free")],
+                SettingsRow(title: hotbarText("Placement")) {
+                    Segmented(title: hotbarText("Placement"),
+                              options: [(.dock, hotbarText("Dock icon")), (.screenCentre, hotbarText("Screen center")), (.free, hotbarText("Free"))],
                               selection: placement)
                 }
                 if case .dock = settings.placement {
                     RowDivider()
-                    SettingsRow(title: "Alignment") {
-                        Segmented(title: "Alignment", options: alignments, selection: alignment)
+                    SettingsRow(title: hotbarText("Alignment")) {
+                        Segmented(title: hotbarText("Alignment"), options: alignments, selection: alignment)
                     }
                 }
             }
             SettingsGroup {
-                SettingsRow(title: "Icon", height: 56) {
+                SettingsRow(title: hotbarText("Icon"), height: 56) {
                     HStack(spacing: 8) {
                         ForEach(Colorway.allCases, id: \.self) { colorway in
                             Button {
@@ -189,7 +189,7 @@ struct GeneralTab: View {
                 }
             }
             SettingsGroup {
-                SettingsRow(title: "Feedback") {
+                SettingsRow(title: hotbarText("Feedback")) {
                     Button("Send…") { model.openFeedback() }
                         .accessibilityLabel("Send feedback")
                 }
@@ -247,8 +247,8 @@ struct GeneralTab: View {
     /// Left, Centre, Right on a bottom Dock; Top, Centre, Bottom on a side Dock (DESIGN.md, Placement).
     private var alignments: [(value: DockAlignment, label: String)] {
         model.dockEdge == .bottom
-            ? [(.start, "Left"), (.centre, "Center"), (.end, "Right")]
-            : [(.start, "Top"), (.centre, "Center"), (.end, "Bottom")]
+            ? [(.start, hotbarText("Left")), (.centre, hotbarText("Center")), (.end, hotbarText("Right"))]
+            : [(.start, hotbarText("Top")), (.centre, hotbarText("Center")), (.end, hotbarText("Bottom"))]
     }
 
     private var alignment: Binding<DockAlignment> {
@@ -343,7 +343,7 @@ struct PagesTab: View {
         .onChange(of: titleFocused) { _, focused in
             if !focused { commitTitle() }
         }
-        .alert(Text("Delete “\(deleting?.title ?? "")”?"),
+        .alert(Text(hotbarText("Delete “%@”?", deleting?.title ?? "")),
                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                presenting: deleting) { page in
             Button("Delete", role: .destructive) { delete(page.id) }
@@ -380,7 +380,7 @@ struct PagesTab: View {
             }
             Spacer(minLength: 8)
             ColorwayButton(model: model, page: page)
-            RecorderPill(model: model, target: .page(page.id), label: "\(page.title) shortcut", current: shortcut)
+            RecorderPill(model: model, target: .page(page.id), label: hotbarText("%@ shortcut", page.title), current: shortcut)
         }
         .frame(height: 42)
     }
@@ -455,7 +455,7 @@ struct ColorwayButton: View {
             .background(RoundedRectangle(cornerRadius: 7).fill(open ? SettingsStyle.controlOpen : SettingsStyle.control))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(page.title) colorway")
+        .accessibilityLabel(hotbarText("%@ colorway", page.title))
         .accessibilityValue(IconColorway.name(current))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(spacing: 10) {
@@ -503,18 +503,18 @@ struct ShortcutsTab: View {
     var body: some View {
         VStack(spacing: 20) {
             SettingsGroup {
-                SettingsRow(title: "Global shortcuts") {
+                SettingsRow(title: hotbarText("Global shortcuts")) {
                     Toggle("Global shortcuts", isOn: model.toggle(\.globalShortcuts, log: "global_shortcuts"))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
                 RowDivider()
-                SettingsRow(title: "Show shelf", dimmed: !settings.globalShortcuts) {
-                    RecorderPill(model: model, target: .toggle, label: "Show shelf", current: model.library.toggleShortcut)
+                SettingsRow(title: hotbarText("Show shelf"), dimmed: !settings.globalShortcuts) {
+                    RecorderPill(model: model, target: .toggle, label: hotbarText("Show shelf"), current: model.library.toggleShortcut)
                 }
             }
             SettingsGroup {
-                SettingsRow(title: "Number keys open apps") {
+                SettingsRow(title: hotbarText("Number keys open apps")) {
                     Toggle("Number keys open apps", isOn: model.toggle(\.numberKeys, log: "number_keys"))
                         .toggleStyle(.switch)
                         .labelsHidden()
@@ -561,11 +561,11 @@ struct RecorderPill: View {
             } label: {
                 HStack(spacing: 6) {
                     if recording, let attempt = recorder.attempt {
-                        Text(attempt.display)
+                        Text(attempt.localizedDisplay)
                     } else if recording {
                         Text("Type shortcut").tracking(0).foregroundStyle(SettingsStyle.grey400)
                     } else if let current {
-                        Text(current.display)
+                        Text(current.localizedDisplay)
                     } else {
                         Text("Record").foregroundStyle(SettingsStyle.grey400)
                     }
@@ -595,9 +595,9 @@ struct RecorderPill: View {
     }
 
     private func value(recording: Bool, line: String?) -> String {
-        guard recording else { return current?.display ?? "Record" }
-        guard let attempt = model.recorder.attempt, let line else { return "Recording" }
-        return "Recording, \(attempt.display), \(line)"
+        guard recording else { return current?.localizedDisplay ?? hotbarText("Record") }
+        guard let attempt = model.recorder.attempt, let line else { return hotbarText("Recording") }
+        return hotbarText("Recording, %@, %@", attempt.localizedDisplay, line)
     }
 }
 
