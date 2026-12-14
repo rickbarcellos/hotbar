@@ -31,6 +31,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tray:
+    if: inputs.cases == 'tray' && github.ref == 'refs/heads/tray-finder-check' && !inputs.screenshots && !inputs.bench
+    name: Exercise a generated Finder transfer
+    runs-on: xcode-27
+    timeout-minutes: 12
+    permissions: {}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Fetch the public revision
+        run: |
+          git init -q
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Check the transfer without uploading session data
+        run: bash Tools/TrayHandoff/Hosted/run.sh
   smoke:
     if: inputs.cases == 'smoke' || inputs.cases == 'installer' || (inputs.cases == 'languages' && github.ref == 'refs/heads/beta-localization-check' && !inputs.screenshots && !inputs.bench)
     name: Check the installer and drive a fresh copy
@@ -69,7 +85,7 @@ jobs:
           retention-days: 1
           compression-level: 0
   e2e:
-    if: inputs.cases != 'smoke' && inputs.cases != 'installer' && inputs.cases != 'languages'
+    if: inputs.cases != 'tray' && inputs.cases != 'smoke' && inputs.cases != 'installer' && inputs.cases != 'languages'
     name: Drive Hotbar (hosted macOS VM)
     runs-on: xcode-27
     timeout-minutes: 45
