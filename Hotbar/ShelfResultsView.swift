@@ -155,6 +155,11 @@ final class ShelfResultsView: NSView {
 
     var showsRing: Bool { ringShown }
 
+    /// A search tile's icon layer, in display order.
+    func iconLayer(_ index: Int) -> CALayer? {
+        index < tiles.count ? tiles[index].icon : nil
+    }
+
     func tile(at point: CGPoint) -> Int? {
         boxes.firstIndex { $0.contains(point) }
     }

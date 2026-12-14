@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeys: HotKeyCenter?
     private var bench: OpenBench?
     private var flipBench: FlipBench?
+    private var bounceBench: BounceBench?
     private var settings: SettingsWindow?
     private var feedback: FeedbackWindow?
     private var onboarding: OnboardingWindow?
@@ -40,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         bench = OpenBench(shelf: shelf)
         flipBench = FlipBench(shelf: shelf)
+        bounceBench = BounceBench(shelf: shelf)
         if let step = Onboarding.launchStep(record: OnboardingModel.record, freshLibrary: loaded.fresh, writable: loaded.writer != nil) {
             DispatchQueue.main.async { [weak self] in self?.openOnboarding(at: step) }
         }

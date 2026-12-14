@@ -3,12 +3,13 @@ import Carbon.HIToolbox
 import HotbarCore
 import QuartzCore
 
-/// Implicit actions are off; only animations added by name may run, and every name starts with "flip" or "drag".
+/// Implicit actions are off; only animations added by name may run, and every name starts with "flip", "drag" or
+/// "bounce".
 nonisolated final class NoActionLayer: CALayer {
     override func action(forKey event: String) -> (any CAAction)? { nil }
 
     override func add(_ anim: CAAnimation, forKey key: String?) {
-        assert(key.map { $0.hasPrefix("flip") || $0.hasPrefix("drag") } == true, "unexpected animation key \(key ?? "nil")")
+        assert(key.map { $0.hasPrefix("flip") || $0.hasPrefix("drag") || $0.hasPrefix("bounce") } == true, "unexpected animation key \(key ?? "nil")")
         super.add(anim, forKey: key)
     }
 }
@@ -42,8 +43,10 @@ final class ShelfView: NSView, NSDraggingSource {
         case pointerDown
         case press(AppRef)
         case label(AppRef)
+        /// A click launched the app whose name showed, and its label hid.
+        case labelHidden(AppRef)
         /// `reason` is click, number or return.
-        case launch(AppRef, reason: String)
+        case launch(AppRef, reason: String, tile: CALayer? = nil)
         /// Mouse-up on an icon whose app isn't on disk: never a launch.
         case missing(AppRef, index: Int)
         /// A flip, the page menu, a page shortcut or a held drag committed the page.
@@ -67,7 +70,7 @@ final class ShelfView: NSView, NSDraggingSource {
         case clearFilter
         case settings
         /// A result opened; `reason` is click, number or return.
-        case openResult(AppRef, reason: String)
+        case openResult(AppRef, reason: String, tile: CALayer? = nil)
         case openMacApp(MacApp, reason: String)
         case addMacApp(MacApp)
         case allPages
@@ -521,7 +524,10 @@ final class ShelfView: NSView, NSDraggingSource {
         guard let launch else { return }
         let app = app(launch)
         if FileManager.default.fileExists(atPath: app.path) {
-            onEvent?(.launch(app, reason: "click"))
+            let named = pointer.named == launch
+            update { $0.launched(launch) }
+            onEvent?(.launch(app, reason: "click", tile: strip.tiles[strip.page][launch]))
+            if named { onEvent?(.labelHidden(app)) }
         } else {
             onEvent?(.missing(app, index: launch))
         }

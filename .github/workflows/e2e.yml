@@ -15,7 +15,7 @@ on:
         type: boolean
         default: true
       bench:
-        description: After the cases, run the open bench, the flip bench and the hidden-idle check on a Release build (a VM proxy, not hardware numbers).
+        description: After the cases, run the open bench, the flip bench, the bounce bench and the hidden-idle check on a Release build (a VM proxy, not hardware numbers).
         type: boolean
         default: false
       idle_seconds:
@@ -155,6 +155,11 @@ jobs:
           for _ in $(seq 1 200); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
           pkill -f "$head_app/Contents/MacOS/Hotbar" || true
           python3 Tools/Bench/analyze_flips.py "$bench/flips.csv" > "$bench/flips.txt" 2>&1 || echo "::warning::the flip bench failed on the VM (a hitch or an early stop); see flips.txt"
+          # The bounce bench: this ref runs 12 launch-bounce sequences on page 1's icons (nothing launches), writes bounces.csv and quits.
+          open -g -n --env HOTBAR_BOUNCE_BENCH="$bench/bounces.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
+          for _ in $(seq 1 120); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
+          pkill -f "$head_app/Contents/MacOS/Hotbar" || true
+          python3 Tools/Bench/analyze_bounces.py "$bench/bounces.csv" > "$bench/bounces.txt" 2>&1 || echo "::warning::the bounce bench failed on the VM (a hitch, a curve error or an early stop); see bounces.txt"
           # Hidden idle after a save: this ref opens on its own copy of the library, a real drag moves cell 0 to cell 1,
           # the shortcut closes the shelf, and only then does the idle window start, so a timer the save left running shows.
           mkdir -p "$bench/idle"
@@ -189,6 +194,9 @@ jobs:
             echo
             echo "flips:"
             cat "$bench/flips.txt"
+            echo
+            echo "bounces:"
+            cat "$bench/bounces.txt"
             echo
             echo "reorder before idle: $(cat "$bench/reorder.txt")"
             cat "$bench/idle.json"
