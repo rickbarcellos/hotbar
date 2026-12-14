@@ -199,15 +199,35 @@ final class FinderCheck {
       let area = AX.all(window, depth: 10, { AX.role($0) == kAXScrollAreaRole })
         .compactMap(AX.frame).max(by: { $0.width < $1.width }), area.width > 180, area.height > 100
     else { throw DriveError.refused("no usable Finder content area") }
-    let point = CGPoint(x: area.midX, y: area.maxY - 46)
-    try expect(World.topWindow(at: point)?.pid == finder, "folder target obscured")
-    return point
+    guard let frame = AX.frame(window),
+      (AX.get(window, kAXTitleAttribute) as String?) == destination.lastPathComponent
+    else { throw DriveError.refused("lost generated folder") }
+    let preferred = CGPoint(x: area.midX, y: area.maxY - 46)
+    if let top = World.topWindow(at: preferred), top.pid != finder {
+      if top.pid == child.processIdentifier {
+        print(shelf == top.bounds ? "OBSERVED shelf covers center" : "OBSERVED panel covers center")
+      } else {
+        print("OBSERVED unrelated window covers center")
+      }
+    }
+    for y in [area.maxY - 46, area.midY, area.minY + 66] {
+      for x in [area.midX, area.minX + 45, area.maxX - 45] {
+        let point = CGPoint(x: x, y: y)
+        guard frame.contains(point), area.contains(point),
+          World.topWindow(at: point)?.pid == finder,
+          let hit = AX.element(at: point), AX.pid(hit) == finder
+        else { continue }
+        if point != preferred { print("OBSERVED exposed Finder area") }
+        return point
+      }
+    }
+    throw DriveError.refused("folder target obscured")
   }
 
   private func export(_ frame: CGRect, into window: AXUIElement, cancel: Bool) throws -> Int {
     let point = try dropPoint(window)
     let start = CGPoint(x: frame.minX + (cancel ? 53 : 111), y: frame.midY)
-    try expect(World.topWindow(at: start)?.pid == child.processIdentifier, "pickup obscured")
+    try wait("pickup obscured") { World.topWindow(at: start)?.pid == child.processIdentifier }
     let mark = events.count
     try input.move(to: start)
     try input.mouseDown(at: start)
@@ -289,46 +309,49 @@ final class FinderCheck {
       Array(events.dropFirst(cancelled)) == [.dragOut, .dragEnd, .cancelled],
       "unexpected request on cancel")
     try checkFiles(original: original)
-    let hide = CGPoint(x: frame.minX + 208, y: frame.midY)
-    try expect(World.topWindow(at: hide)?.pid == child.processIdentifier, "Hide obscured")
-    try input.click(at: hide)
-    try wait("Hide lost reference or focus") {
-      observed(.hiddenHeld, since: cancelled) && card(240) == nil
-        && focused(window, title: destination.lastPathComponent)
-    }
-    try input.press("opt+shift+space")
-    try wait("could not restore held row") {
-      observed(.restored, since: cancelled) && card(544) != nil
-    }
-    let mark = events.count
-    try input.click(at: dropPoint(window))
-    let retry = try compact(since: mark)
-    try checkFiles(original: original)
-    print("PASS cancel, Hide, restore and no output")
-    let attempt = try export(retry, into: window, cancel: false)
+    try expect(card(240) == frame, "source moved on cancellation")
+    print("PASS cancel with no output")
+    let attempt = try export(frame, into: window, cancel: false)
     let terminal: Set<Probe> = [
-      .verified, .unconfirmed, .cancelled, .failed, .offTarget, .mainThread,
+      .verified, .unconfirmed, .cancelled, .failed,
     ]
     let completed = try waitUntil(12) { !terminal.isDisjoint(with: events.dropFirst(attempt)) }
     try expect(
       completed && Probe.verifiedCopy(Array(events.dropFirst(attempt))),
       "copy not confirmed; inspect request target, thread and callback order")
-    try pause(1)
-    try expect(
-      card(240) == nil && focused(window, title: destination.lastPathComponent),
-      "verified card or Finder focus mismatch")
+    try wait("verified card or Finder focus mismatch") {
+      card(240) == nil && focused(window, title: destination.lastPathComponent)
+    }
     let copy = try identity(output)
     try checkFiles(original: original, copy: copy)
     print("PASS verified distinct copy and original")
+    _ = try item(["Cover", "Cover.png"], in: window)
+    try checkFiles(original: original, copy: copy)
+    print("PASS Finder displays the verified copy")
     try input.press("cmd+up")
     try park(in: window, fast: true)
     let second = try navigate(window)
     try checkFiles(original: original, copy: copy)
-    let collision = try export(second, into: window, cancel: false)
+    let hide = CGPoint(x: second.minX + 208, y: second.midY)
+    try expect(World.topWindow(at: hide)?.pid == child.processIdentifier, "Hide obscured")
+    let closeMark = events.count
+    try input.click(at: hide)
+    try wait("Hide lost reference or focus") {
+      observed(.hiddenHeld, since: closeMark) && card(240) == nil
+        && focused(window, title: destination.lastPathComponent)
+    }
+    try input.press("opt+shift+space")
+    try wait("could not restore held row") {
+      observed(.restored, since: closeMark) && card(544) != nil
+    }
+    let mark = events.count
+    try input.click(at: dropPoint(window))
+    let restored = try compact(since: mark)
+    print("PASS Hide and restore")
+    let collision = try export(restored, into: window, cancel: false)
     let refused = try waitUntil(10) {
       observed(.failed, since: collision) || observed(.cancelled, since: collision)
     }
-    try pause(1)
     try checkFiles(original: original, copy: copy)
     let last = events.dropFirst(collision)
     try expect(

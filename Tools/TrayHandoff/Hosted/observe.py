@@ -82,4 +82,6 @@ for index, line in enumerate(lines):
         record = f'FileHandle.standardOutput.write(Data("reject {index+1}\\n".utf8)); '
         lines[index] = line.replace("throw Failure.", record + "throw Failure.")
 core.write_text("".join(lines))
+observe(core, "        if try Self.status(output).st_gid != info.st_gid {",
+        '            FileHandle.standardOutput.write(Data("different inherited group\\n".utf8))', after=True)
 observe(view, "            guard targeted != oldValue else { return }", "            if targeted { Probe.target.send() }", after=True)
