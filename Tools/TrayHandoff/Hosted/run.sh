@@ -18,7 +18,7 @@ check() {
         return 1
     fi
 }
-candidate=93c6178f0752c1dd5d2a2e3bb725a90595a0a450
+candidate=9b0bf59c61f7dafe2f5ab545aecc5cc9def35e07
 git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$candidate"
 mkdir "$work/product"
 git archive "$candidate" | tar -x -C "$work/product"
@@ -33,7 +33,8 @@ driver="$prepared/HotbarDrive/.build/release/hotbar-drive"
 trial() {
     local code=0
     "$driver" tray-finder --immediate --app "$1/Build/Products/Debug/Hotbar.app" >"$log" 2>&1 || code=$?
-    grep -E '^((PASS|OBSERVED) [a-zA-Z ,]+|rejection point [0-9]+|\{"signals":\["[a-zA-Z",]*\]\}|hotbar-drive: (setup|refused): [a-zA-Z ,;]+)$' "$log" || true
+    grep -E '^((PASS|OBSERVED) [a-zA-Z ,;]+|rejection point [0-9]+|\{"signals":\["[a-zA-Z",]*\]\}|hotbar-drive: (setup|refused): [a-zA-Z ,;]+)$' "$log" || true
+    echo "Finder driver exit $code"
     return "$code"
 }
 status=0
@@ -51,7 +52,7 @@ cd "$work/product"
 check 'Product build' xcodebuild -quiet -project Hotbar.xcodeproj -scheme Hotbar \
     -configuration Debug -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build
 check 'Product tests' swift test --package-path HotbarCore --filter 'Tray|Companion|ShelfState' || status=1
-check 'Trace alias' swift test --package-path "$prepared/HotbarCore" --filter finderTemporaryAliasUsesTheSameLocalFile || status=1
+check 'Trace alias' swift test --package-path "$prepared/HotbarCore" --filter 'finderTemporaryAliasUsesTheSameLocalFile|inheritedGroupMustBePreservedOrRefused' || status=1
 grep -E '^(different inherited group|reject [0-9]+)$' "$log" || true
 app="$work/product-build/Build/Products/Debug/Hotbar.app"
 trap '"$driver" cleanup >/dev/null 2>&1' EXIT
