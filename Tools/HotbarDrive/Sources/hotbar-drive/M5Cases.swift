@@ -316,7 +316,7 @@ private let companionPage = Case("K7", "settings", "Pair TextEdit with Second an
         let selected = r.dry ? nil : r.settingsWindow
         guard try r.click(selected?.control("Pair App…"), "Pair App", in: selected, on: .window) else { return }
 
-        func sheet() -> HotbarWindow? {
+        @MainActor func sheet() -> HotbarWindow? {
             r.hotbarWindows.first { $0.has("Pair") && $0.has("Cancel") }
         }
         if !r.dry { _ = try waitUntil(3) { sheet() != nil } }
@@ -340,7 +340,7 @@ private let companionPage = Case("K7", "settings", "Pair TextEdit with Second an
         try closeSettings(r, paired)
         try r.baseline(r.env)
 
-        func checkPair() throws {
+        @MainActor func checkPair() throws {
             try r.expectFront(textEditID, "TextEdit is frontmost")
             let e = try openShelf(r)
             r.check("Show shelf opens Second", e?.page == pages[1].id)

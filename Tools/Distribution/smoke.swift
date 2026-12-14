@@ -5,8 +5,13 @@ let identifier = "app.hotbar.Hotbar"
 guard NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty else { exit(1) }
 let config = NSWorkspace.OpenConfiguration()
 config.createsNewApplicationInstance = true
-let app = try await NSWorkspace.shared.openApplication(at: bundle, configuration: config)
-guard app.bundleURL?.resolvingSymlinksInPath() == bundle, app.bundleIdentifier == identifier else { exit(1) }
+let pid: pid_t? = await withCheckedContinuation { continuation in
+    NSWorkspace.shared.openApplication(at: bundle, configuration: config) { running, _ in
+        continuation.resume(returning: running?.processIdentifier)
+    }
+}
+guard let pid, let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == identifier,
+      app.bundleURL?.resolvingSymlinksInPath().path == bundle.path else { exit(1) }
 var visible = false
 for _ in 0..<100 {
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []

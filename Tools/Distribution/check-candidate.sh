@@ -4,6 +4,8 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 ]]
 sw_vers -productVersion
 xcodebuild -version
+spctl --status 2>&1 | grep -E '^assessments (enabled|disabled)' || echo 'Assessment policy not reported'
+openssl version | cut -d' ' -f1-2
 work=$(mktemp -d)
 hd=.agents/skills/verify-hotbar/scripts/hd
 evidence="$work/evidence"
@@ -21,7 +23,7 @@ check() {
         echo "$title passed"
     else
         echo "$title failed"
-        grep -E 'error: ' "$log" | cut -d: -f4- | grep -Ev '[/@]' | head -5 || true
+        grep -oE 'error: .+' "$log" | grep -Ev '[/@]' | head -10 || true
         return 1
     fi
 }
