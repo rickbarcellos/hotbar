@@ -137,6 +137,25 @@ enum Probe {
         let on = updates.automatic && stored == "allowed" && client?.automaticallyChecksForUpdates == true
         let idle: Bool = if case .idle = updates.phase { true } else { false }
         switch name {
+        case "modelFresh", "modelRevoked":
+            guard idle, off, client == nil, SPUUpdater.starts == 0, SPUUpdater.manual == 0,
+                  stored == (name == "modelFresh" ? nil : "off") else { return false }
+            updates.check()
+            guard command("offer") else { return false }
+            updates.respond(install: false)
+            return command(name == "modelFresh" ? "dismissed" : "manualAfterOff")
+        case "modelDeclined":
+            guard idle, off, stored == nil, client == nil, SPUUpdater.starts == 0 else { return false }
+            updates.setAutomatic(true)
+            return command("opted")
+        case "modelAllowed":
+            guard idle, on, SPUUpdater.starts == 1, SPUUpdater.manual == 0,
+                  let client, client.begin(.updatesInBackground) else { return false }
+            client.deliver(.updatesInBackground)
+            guard case .available("20") = updates.phase, SPUUpdater.dismissed == 1,
+                  SPUUpdater.scheduled == 1, !client.sessionInProgress else { return false }
+            updates.setAutomatic(false)
+            return command("disabled")
         case "fresh", "declined", "revoked":
             return idle && silent && off && stored == (name == "revoked" ? "off" : nil)
                 && SPUUpdater.starts == 0 && SPUUpdater.manual == 0

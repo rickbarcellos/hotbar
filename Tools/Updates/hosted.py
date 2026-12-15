@@ -25,6 +25,11 @@ library = "@rpath/Sparkle.framework/Versions/B/Sparkle"
 fixture = "1c96502daa1360cf38e6f8a01258258d9246aeaacd3c9f8f33f31ca8711f1d65"
 machine = "arm64"
 report = None
+visits = {
+    "model": ("modelFresh", "modelDeclined", "modelAllowed", "modelRevoked", "library"),
+    "en": ("declinedOffer", "fresh", "declined", "passive", "allowed", "revoked", "library"),
+}
+visits["pt-BR"] = visits["en"]
 
 
 def announce(message):
@@ -38,7 +43,9 @@ def check(ok, label):
 
 def trial(label, action):
     try:
-        action()
+        if action() is False:
+            announce(f"FAIL {label}")
+            return False
     except (Exception, SystemExit) as error:
         trace = error.__traceback__
         while trace.tb_next and Path(trace.tb_next.tb_frame.f_code.co_filename).parent == here:
@@ -118,12 +125,24 @@ def compile_app(root, out, mode):
     return out / "Build/Products" / mode / "Hotbar.app"
 
 
-def dependencies(binary, enabled):
-    check(stage.run("lipo", "-archs", binary) == machine, "arch")
-    paths = [s.strip().split(" (")[0] for s in stage.run("otool", "-L", binary).splitlines()[1:] if s.strip()]
-    check(bool(paths) and (library in paths) == enabled, "link")
-    for dep in paths:
-        check(dep == library or dep.startswith(("/System/Library/", "/usr/lib/", "@rpath/libswift")), "dependency")
+def evaluate(label, action):
+    result = action()
+    check(result is not None, label)
+    return result
+
+
+def dependencies(binary, enabled, expect=check, read=evaluate):
+    arch = read("architectureRead", lambda: stage.run("lipo", "-archs", binary))
+    if arch is not None:
+        expect(arch == machine, "architecture")
+    output = read("dependenciesRead", lambda: stage.run("otool", "-L", binary))
+    if output is None:
+        return
+    paths = [s.strip().split(" (")[0] for s in output.splitlines()[1:] if s.strip()]
+    expect(bool(paths), "dependenciesPresent")
+    expect((library in paths) == enabled, "linkage")
+    expect(all(dep == library or dep.startswith(("/System/Library/", "/usr/lib/", "@rpath/libswift"))
+               for dep in paths), "dependencyOrigin")
 
 
 def measure(contents, label):
@@ -134,33 +153,67 @@ def measure(contents, label):
     announce(f"PASS {label} files {len(files)} bytes {len(data)} zlib " + " ".join(map(str, sizes)))
 
 
-def localization(contents, enabled):
+def localization(contents, enabled, expect=check, read=evaluate):
     for table, size in [("Localizable", 240), ("Updates", 11)]:
         keys = []
         for language in ["en.lproj", "pt-BR.lproj"]:
+            locale = language.split(".")[0]
             file = contents / "Resources" / language / (table + ".strings")
             if not enabled and table == "Updates":
-                check(not file.exists(), "unexpected table")
+                expect(not file.exists(), locale + " unexpectedTable")
                 continue
-            raw = stage.strings(file)
             source = here if table == "Updates" else repo / "Hotbar"
-            check(len(raw) == size and raw == stage.strings(source / language / file.name)
-                  and all(v.strip() for v in raw.values()), "table")
+            raw = read(locale + " tableRead", lambda: stage.strings(file))
+            original = read(locale + " sourceRead", lambda: stage.strings(source / language / file.name))
+            if raw is None:
+                continue
+            expect(len(raw) == size, locale + " count")
+            if original is not None:
+                expect(raw == original, locale + " source")
+            expect(all(isinstance(v, str) and v.strip() for v in raw.values()), locale + " nonempty")
             keys.append(set(raw))
-        check(not keys or keys[0] == keys[1], "translation keys")
+        if len(keys) == 2:
+            expect(keys[0] == keys[1], "translationKeys")
 
 
 def normal(work):
-    contents = compile_app(repo, work / "normal", "Release") / "Contents"
-    info = plistlib.loads((contents / "Info.plist").read_bytes())
-    check(info["CFBundleVersion"] == "3" and not any(k.startswith("SU") or k in stage.CONFIG for k in info), "flags")
+    failures = []
+
+    def expect(ok, label):
+        if not ok:
+            failures.append(label)
+            announce("FAIL control " + label)
+
+    def read(label, action):
+        try:
+            return evaluate(label, action)
+        except Exception:
+            expect(False, label)
+            return None
+
+    app = read("compile", lambda: compile_app(repo, work / "normal", "Release"))
+    if app is None:
+        return False
+    contents = app / "Contents"
+    info = read("plistRead", lambda: plistlib.loads((contents / "Info.plist").read_bytes()))
+    if info is not None:
+        expect(info.get("CFBundleVersion") == "3", "buildNumber")
+        expect(not any(k.startswith("SU") for k in info), "updaterKeys")
+        expect("HotbarUpdateRehearsal" not in info, "rehearsal")
+        expect("NSAppTransportSecurity" not in info, "transport")
     binary = contents / "MacOS/Hotbar"
-    dependencies(binary, False)
-    check(not any(token in binary.read_bytes() for token in
-                  (b"SPUUpdater", b"127.0.0.1:41738", b"HotbarUpdates", b"UpdateSettings")), "disabled")
-    check(not list(contents.rglob("Sparkle*")) and not list(contents.rglob("Updates.strings")), "resources")
-    localization(contents, False)
-    measure(contents, "ordinary")
+    dependencies(binary, False, expect, read)
+    data = read("binaryRead", binary.read_bytes)
+    if data is not None:
+        for token, label in [(b"SPUUpdater", "clientSymbol"), (b"127.0.0.1:41738", "loopback"),
+                             (b"HotbarUpdates", "driverName"), (b"UpdateSettings", "viewName")]:
+            expect(token not in data, label)
+    expect(not list(contents.rglob("Sparkle*")), "framework")
+    expect(not list(contents.rglob("Updates.strings")), "updateTables")
+    localization(contents, False, expect, read)
+    if not failures:
+        measure(contents, "ordinary")
+    return not failures
 
 
 def pair(work):
@@ -207,21 +260,29 @@ let delegate = AppDelegate()""")
     replace(host / "Hotbar/AppDelegate.swift", "HotbarUpdates.shared.resume()",
             "HotbarUpdates.shared.resume()\n        Probe.start(library: shelf.library, writable: writable)")
     source = repo / "Tools/HotbarDrive/Sources/hotbar-drive"
-    ax = (source / "World.swift").read_text().split("\nstruct Display {")[0]
+    world = (source / "World.swift").read_text()
+    ax = world.split("\nstruct Display {")[0]
     check(ax.strip().endswith("}") and "static func pid" in ax, "accessibility")
-    (host / "AX.swift").write_text(ax)
+    support = (source / "Support.swift").read_text()
+    shell = support[support.index("func shell("):support.index("\nstruct Options {")]
+    helpers = []
+    for name in ("frontmost", "mainWindow", "textArea"):
+        start = world.index("    static func " + name + "(")
+        helpers.append(world[start:world.index("\n    }", start) + 6])
+    (host / "AX.swift").write_text(ax + shell + "\nenum World {\n" + "\n".join(helpers) + "\n}\n")
     shutil.copyfile(source / "Fixture.swift", host / "Fixture.swift")
 
 
 def debug(work):
     host = work / "host"
     prepare(host)
-    run_build(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "AX.swift", "Fixture.swift",
+    run_build(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-enable-bare-slash-regex",
+               "AX.swift", "Fixture.swift",
                here / "Exercise.swift", "-o", work / "exercise"], host)
     app = compile_app(host, work / "debug", "Debug")
     dependencies(app / "Contents/MacOS/Hotbar", False)
     check(not list(app.rglob("Sparkle*")) and not list(app.rglob("*.framework")), "fake only")
-    for locale in ["en", "pt-BR"]:
+    for locale in visits:
         folder = work / locale
         folder.mkdir()
         dest = folder / "Hotbar.app"
@@ -246,8 +307,7 @@ def exercise(work, locale):
         if re.fullmatch(r"(?:PASS|FAIL) [A-Za-z]+", line):
             announce(locale + " " + line)
             lives.append(line)
-    check(run.returncode == 0 and lives == ["PASS " + name for name in
-          ("declinedOffer", "fresh", "declined", "passive", "allowed", "revoked", "library")], "checks")
+    return run.returncode == 0 and lives == ["PASS " + name for name in visits[locale]]
 
 
 def main(work):
@@ -258,7 +318,7 @@ def main(work):
     control = trial("control", lambda: normal(work))
     staged = source and trial("pair", lambda: pair(work))
     built = trial("host", lambda: debug(work))
-    ui = [trial("ui" + lang, lambda: exercise(work, lang)) for lang in ("en", "pt-BR")] if built else []
+    ui = [trial("case" + name, lambda: exercise(work, name)) for name in visits] if built else []
     return control and staged and built and all(ui)
 
 

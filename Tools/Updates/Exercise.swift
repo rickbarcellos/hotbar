@@ -30,7 +30,7 @@ struct Exercise {
 
     static func main() async {
         let args = CommandLine.arguments
-        guard args.count == 4, ["en", "pt-BR"].contains(args[3]),
+        guard args.count == 4, ["model", "en", "pt-BR"].contains(args[3]),
               ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted",
               AXIsProcessTrusted() else { print("FAIL preflight"); exit(1) }
         do {
@@ -62,11 +62,54 @@ struct Exercise {
         try FileManager.default.removeItem(at: result)
     }
 
-    func focused(_ id: pid_t) -> Bool {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == id,
-              let active: AXUIElement = AX.get(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute)
-        else { return false }
-        return AX.pid(active) == id
+    func focusFailure(_ id: pid_t, editor: Bool = false) -> String? {
+        guard let front = World.frontmost() else { return "ForegroundUnavailable" }
+        guard front.pid == id else { return "ForegroundMismatch" }
+        guard let active: AXUIElement = AX.get(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute)
+        else { return "AXUnavailable" }
+        guard AX.pid(active) == id else { return "AXMismatch" }
+        if editor {
+            guard let text: AXUIElement = AX.get(active, kAXFocusedUIElementAttribute),
+                  AX.pid(text) == id, AX.role(text) == "AXTextArea" else { return "TextAreaFocus" }
+        }
+        return nil
+    }
+
+    func waitForFocus(_ id: pid_t, editor: Bool = false) async throws {
+        let deadline = Date(timeIntervalSinceNow: 8)
+        while let reason = focusFailure(id, editor: editor) {
+            guard Date() < deadline else { throw Failure((editor ? "editor" : "app") + reason) }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    func prepareEditor(_ editor: NSRunningApplication) async throws {
+        let id = editor.processIdentifier
+        try await until("editorDocument") { World.textArea(pid: id) != nil }
+        guard !editor.isTerminated, let window = World.mainWindow(pid: id), AX.pid(window) == id
+        else { throw Failure("editorWindow") }
+        if World.frontmost()?.pid != id {
+            AX.set(AXUIElementCreateApplication(id), kAXFrontmostAttribute, kCFBooleanTrue)
+            AX.perform(window, kAXRaiseAction)
+            let deadline = Date(timeIntervalSinceNow: 1.5)
+            while Date() < deadline && World.frontmost()?.pid != id {
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            if World.frontmost()?.pid != id {
+                guard !editor.isTerminated, shell("/usr/bin/open", ["-a", "/System/Applications/TextEdit.app"]).status == 0
+                else { throw Failure("editorActivation") }
+            }
+        }
+        let deadline = Date(timeIntervalSinceNow: 8)
+        while World.frontmost()?.pid != id {
+            guard Date() < deadline else {
+                throw Failure(World.frontmost() == nil ? "editorForegroundUnavailable" : "editorForegroundMismatch")
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard let area = World.textArea(pid: id), AX.pid(area) == id else { throw Failure("editorArea") }
+        AX.set(area, kAXFocusedAttribute, kCFBooleanTrue)
+        try await waitForFocus(id, editor: true)
     }
 
     func matches(_ node: AXUIElement, _ name: String) -> Bool {
@@ -77,7 +120,7 @@ struct Exercise {
     }
 
     func controls(_ id: pid_t) -> [AXUIElement] {
-        guard focused(id), let window: AXUIElement = AX.get(AXUIElementCreateApplication(id), kAXFocusedWindowAttribute),
+        guard focusFailure(id) == nil, let window: AXUIElement = AX.get(AXUIElementCreateApplication(id), kAXFocusedWindowAttribute),
               matches(window, general) else { return [] }
         return AX.all(window, depth: 20) { _ in true }
     }
@@ -99,7 +142,7 @@ struct Exercise {
     }
 
     func verify(_ id: pid_t, _ enabled: Bool, available: Bool = false) async throws {
-        try await until("appFocus") { focused(id) }
+        try await waitForFocus(id)
         try await until("general") { !controls(id).isEmpty }
         try await until("checkControl") { button(controls(id), check) != nil }
         let labels = controls(id)
@@ -139,46 +182,70 @@ struct Exercise {
         try Fixture.write([pages[0], pages[2], pages[1]], to: library,
                           settings: ["companionPages": ["com.apple.TextEdit": pages[1].id], "icon": "tide"])
         let original = try Data(contentsOf: library)
+        if language == "model" {
+            for step in ["modelFresh", "modelDeclined", "modelAllowed", "modelRevoked"] {
+                try await model(step)
+                guard try Data(contentsOf: library) == original else { throw Failure("library") }
+                print("PASS \(step)")
+            }
+            print("PASS library")
+            return
+        }
         let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
+        config.activates = false
         config.addsToRecentItems = false
         config.arguments = ["-NSShowAppCentricOpenPanelInsteadOfUntitledFile", "NO", "-ApplePersistenceIgnoreState", "YES"]
         let editorPath = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
         let editor = try await NSWorkspace.shared.openApplication(at: editorPath, configuration: config)
-        defer { if !editor.isTerminated { editor.terminate() } }
-        for visit in ["fresh", "declined", "allowed", "revoked"] {
-            if !focused(editor.processIdentifier) {
-                _ = try await NSWorkspace.shared.openApplication(at: editorPath, configuration: config)
+        do {
+            for visit in ["fresh", "declined", "allowed", "revoked"] {
+                try await prepareEditor(editor)
+                try await session(visit, editor.processIdentifier)
+                guard try Data(contentsOf: library) == original else { throw Failure("library") }
+                print("PASS \(visit)")
             }
-            try await until("editorFocus") { focused(editor.processIdentifier) }
-            try await session(visit, editor.processIdentifier)
-            guard try Data(contentsOf: library) == original else { throw Failure("library") }
-            print("PASS \(visit)")
+        } catch {
+            if !editor.isTerminated { editor.terminate() }
+            try? await until("editorExit") { editor.isTerminated }
+            throw error
         }
         editor.terminate()
         try await until("editorExit") { editor.isTerminated }
         print("PASS library")
     }
 
-    func session(_ visit: String, _ editor: pid_t) async throws {
+    func launch() async throws -> NSRunningApplication {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         config.addsToRecentItems = false
         config.createsNewApplicationInstance = true
-        config.arguments = ["-AppleLanguages", "(\"\(language)\")", "-ApplePersistenceIgnoreState", "YES"]
+        let locale = language == "model" ? "en" : language
+        config.arguments = ["-AppleLanguages", "(\"\(locale)\")", "-ApplePersistenceIgnoreState", "YES"]
         config.environment = ["HOTBAR_LIBRARY": library.path, "HOTBAR_TEST_HOST": "local",
                               "HOTBAR_STATE_LOG": folder.appendingPathComponent("state.jsonl").path]
-        let target = try await NSWorkspace.shared.openApplication(at: app, configuration: config)
+        return try await NSWorkspace.shared.openApplication(at: app, configuration: config)
+    }
+
+    func model(_ step: String) async throws {
+        let target = try await launch()
+        defer { if !target.isTerminated { target.terminate() } }
+        try await command(step)
+        guard target.terminate() else { throw Failure("terminate") }
+        try await until("exit") { target.isTerminated }
+    }
+
+    func session(_ visit: String, _ editor: pid_t) async throws {
+        let target = try await launch()
         defer { if !target.isTerminated { target.terminate() } }
         let id = target.processIdentifier
         try await Task.sleep(nanoseconds: 800_000_000)
         try await command(visit)
-        guard focused(editor) else { throw Failure("startupFocus") }
+        if let reason = focusFailure(editor, editor: true) { throw Failure("startup" + reason) }
         if visit == "allowed" {
             try await command("schedule")
             for _ in 0..<10 {
                 try await Task.sleep(nanoseconds: 80_000_000)
-                guard focused(editor) else { throw Failure("passiveFocus") }
+                if let reason = focusFailure(editor, editor: true) { throw Failure("passive" + reason) }
             }
             try await command("passive")
             print("PASS passive")
