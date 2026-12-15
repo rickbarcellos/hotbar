@@ -43,6 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let step = Onboarding.launchStep(record: OnboardingModel.record, freshLibrary: loaded.fresh, writable: loaded.writer != nil) {
             DispatchQueue.main.async { [weak self] in self?.openOnboarding(at: step) }
         }
+        #if HOTBAR_UPDATE_REHEARSAL
+        HotbarUpdates.shared.resume()
+        #endif
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -66,6 +69,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showSettings(_ sender: Any?) {
         openSettings(reason: "menu")
     }
+
+    #if HOTBAR_UPDATE_REHEARSAL
+    @objc func checkForUpdates(_ sender: Any?) {
+        openSettings(reason: "menu")
+        settings?.select(.general)
+        HotbarUpdates.shared.check()
+    }
+    #endif
 
     @objc func sendFeedback(_ sender: Any?) {
         openFeedback(reason: "help")

@@ -1,0 +1,273 @@
+import argparse
+import base64
+import hashlib
+import importlib.util
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+import zlib
+
+
+here = Path(__file__).resolve().parent
+repo = here.parents[1]
+spec = importlib.util.spec_from_file_location("stage", here / "stage.py")
+stage = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stage)
+library = "@rpath/Sparkle.framework/Versions/B/Sparkle"
+fixture = "1c96502daa1360cf38e6f8a01258258d9246aeaacd3c9f8f33f31ca8711f1d65"
+machine = "arm64"
+report = None
+
+
+def announce(message):
+    print(message, file=report, flush=True)
+
+
+def check(ok, label):
+    if not ok:
+        raise ValueError(label)
+
+
+def trial(label, action):
+    try:
+        action()
+    except (Exception, SystemExit) as error:
+        trace = error.__traceback__
+        while trace.tb_next and Path(trace.tb_next.tb_frame.f_code.co_filename).parent == here:
+            trace = trace.tb_next
+        unit = "stage" if trace.tb_frame.f_code.co_filename.endswith("stage.py") else "probe"
+        announce(f"FAIL {label} {unit} {trace.tb_lineno}")
+        return False
+    announce(f"PASS {label}")
+    return True
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def fetch(url, dest, limit):
+    subprocess.run(["/usr/bin/curl", "-q", "-fsSL", "--proto", "=https", "--max-time", "90",
+                    "--max-filesize", str(limit), url, "-o", dest], check=True)
+
+
+def slice_arm(data):
+    magic, count = struct.unpack_from(">II", data)
+    check(magic == 0xcafebabe and count == 2, "universal")
+    parts = [struct.unpack_from(">IIIII", data, 8 + 20 * i) for i in range(count)]
+    check({p[0] for p in parts} == {0x1000007, 0x100000c}, "architectures")
+    _, _, start, size, _ = next(p for p in parts if p[0] == 0x100000c)
+    thin = data[start:start + size]
+    check(len(thin) == size and struct.unpack_from("<II", thin) == (0xfeedfacf, 0x100000c), "slice")
+    return thin
+
+
+def inputs(work, download=True):
+    package = work / "sdk.zip"
+    text = work / "fixture.m"
+    if download:
+        fetch("https://github.com/sparkle-project/Sparkle/releases/download/2.11.0/"
+              "Sparkle-for-Swift-Package-Manager.zip", package, 25000000)
+        fetch("https://raw.githubusercontent.com/sparkle-project/Sparkle/"
+              "bef2743ccad93e1c04e70c44cd80252d90d2637f/Tests/SUSignatureVerifierTest.m", text, 500000)
+    check(digest(package.read_bytes()) == stage.PACKAGE_SHA256, "sdk")
+    check(digest(text.read_bytes()) == fixture, "fixture")
+    key, = re.findall(r'_pubEdKey = @"([^"]+)"', text.read_text())
+    check(digest(base64.b64decode(key, validate=True)) ==
+          "f427d1f1ca57b57c6ddb6a4f35cee84bc600b8749d4263b735903317666795e7", "data")
+    with zipfile.ZipFile(package) as z:
+        check(z.testzip() is None and digest(z.read("LICENSE")) == stage.LICENSE_SHA256, "license")
+        for entry in z.infolist():
+            name = Path(entry.filename)
+            check(not name.is_absolute() and ".." not in name.parts, "archive path")
+            if stat.S_ISLNK(entry.external_attr >> 16):
+                dest = Path(z.read(entry).decode())
+                check(not dest.is_absolute() and ".." not in dest.parts, "link")
+        for binary in stage.BINARIES.values():
+            slice_arm(z.read(str(stage.FRAMEWORK / "Versions/B" / binary)))
+    (work / "public.txt").write_text(key)
+
+
+def run_build(command, root):
+    result = subprocess.run(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode:
+        for file in ["Exercise", "Probe", "HotbarUpdates", "UpdateSettings", "AppDelegate", "AX", "Fixture"]:
+            numbers = re.findall(rb"/" + file.encode() + rb"\.swift:(\d+):\d+: error:", result.stdout)
+            for n in sorted(set(numbers))[:5]:
+                announce(f"FAIL {file} {int(n)}")
+    result.check_returncode()
+
+
+def compile_app(root, out, mode):
+    command = ["xcodebuild", "-quiet", "-project", "Hotbar.xcodeproj", "-scheme", "Hotbar",
+               "-configuration", mode, "-derivedDataPath", out, "-disableAutomaticPackageResolution",
+               "-skipPackageUpdates", "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO",
+               "REGISTER_APP_WITH_LAUNCH_SERVICES=NO", "COMPILER_INDEX_STORE_ENABLE=NO"]
+    if mode == "Debug":
+        command += ["SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG HOTBAR_UPDATE_REHEARSAL",
+                    "ENABLE_DEBUG_DYLIB=NO", "CURRENT_PROJECT_VERSION=19"]
+    run_build(command + ["build"], root)
+    return out / "Build/Products" / mode / "Hotbar.app"
+
+
+def dependencies(binary, enabled):
+    check(stage.run("lipo", "-archs", binary) == machine, "arch")
+    paths = [s.strip().split(" (")[0] for s in stage.run("otool", "-L", binary).splitlines()[1:] if s.strip()]
+    check(bool(paths) and (library in paths) == enabled, "link")
+    for dep in paths:
+        check(dep == library or dep.startswith(("/System/Library/", "/usr/lib/", "@rpath/libswift")), "dependency")
+
+
+def measure(contents, label):
+    files = sorted(p for p in contents.rglob("*") if not p.is_symlink() and p.is_file())
+    data = b"".join(p.read_bytes() for p in files)
+    sizes = [sum(len(zlib.compress(data[i:i + block], 6)) for i in range(0, len(data), block))
+             for block in (len(data), 1048576, 131072)]
+    announce(f"PASS {label} files {len(files)} bytes {len(data)} zlib " + " ".join(map(str, sizes)))
+
+
+def localization(contents, enabled):
+    for table, size in [("Localizable", 240), ("Updates", 11)]:
+        keys = []
+        for language in ["en.lproj", "pt-BR.lproj"]:
+            file = contents / "Resources" / language / (table + ".strings")
+            if not enabled and table == "Updates":
+                check(not file.exists(), "unexpected table")
+                continue
+            raw = stage.strings(file)
+            source = here if table == "Updates" else repo / "Hotbar"
+            check(len(raw) == size and raw == stage.strings(source / language / file.name)
+                  and all(v.strip() for v in raw.values()), "table")
+            keys.append(set(raw))
+        check(not keys or keys[0] == keys[1], "translation keys")
+
+
+def normal(work):
+    contents = compile_app(repo, work / "normal", "Release") / "Contents"
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    check(info["CFBundleVersion"] == "3" and not any(k.startswith("SU") or k in stage.CONFIG for k in info), "flags")
+    binary = contents / "MacOS/Hotbar"
+    dependencies(binary, False)
+    check(not any(token in binary.read_bytes() for token in
+                  (b"SPUUpdater", b"127.0.0.1:41738", b"HotbarUpdates", b"UpdateSettings")), "disabled")
+    check(not list(contents.rglob("Sparkle*")) and not list(contents.rglob("Updates.strings")), "resources")
+    localization(contents, False)
+    measure(contents, "ordinary")
+
+
+def pair(work):
+    args = argparse.Namespace(first=stage.build_number("19"), second=stage.build_number("20"),
+                              package=work / "sdk.zip", public_key=work / "public.txt", destination=work / "pair")
+    stage.stage(args)
+    with zipfile.ZipFile(args.package) as z:
+        for number in (args.first, args.second):
+            contents = args.destination / number / "Hotbar.app/Contents"
+            info = plistlib.loads((contents / "Info.plist").read_bytes())
+            check({k for k in info if k.startswith("SU")} == {k for k in stage.CONFIG if k.startswith("SU")}
+                  | {"SUPublicEDKey"}, "settings")
+            app = contents / "MacOS/Hotbar"
+            dependencies(app, True)
+            check("@executable_path/../Frameworks" in stage.run("otool", "-l", app), "runpath")
+            check(b"SPUUpdater" in app.read_bytes(), "client")
+            framework = contents / "Frameworks/Sparkle.framework/Versions/B"
+            for name in stage.BINARIES.values():
+                binary = framework / name
+                check(binary.read_bytes() == slice_arm(z.read(str(stage.FRAMEWORK / "Versions/B" / name))), "bytes")
+                dependencies(binary, name == "Sparkle")
+            localization(contents, True)
+            measure(contents, "staged" + number)
+
+
+def replace(file, source, dest):
+    text = file.read_text()
+    check(text.count(source) == 1, "source")
+    file.write_text(text.replace(source, dest))
+
+
+def prepare(host):
+    for path in ["Hotbar", "Hotbar.xcodeproj", "HotbarCore"]:
+        shutil.copytree(repo / path, host / path, ignore=shutil.ignore_patterns(".build", "xcuserdata"))
+    shutil.copyfile(here / "Probe.swift", host / "Hotbar/Probe.swift")
+    replace(host / "Hotbar/main.swift", "let delegate = AppDelegate()", """let environment = ProcessInfo.processInfo.environment
+guard environment["HOTBAR_TEST_HOST"] == "local",
+      let path = environment["HOTBAR_LIBRARY"], path.hasSuffix("/library.json"),
+      FileManager.default.fileExists(atPath: path),
+      Bundle.main.bundleIdentifier?.hasPrefix("app.hotbar.Consent.") == true
+else { exit(2) }
+let delegate = AppDelegate()""")
+    replace(host / "Hotbar/HotbarUpdates.swift", "import Sparkle\n", "")
+    replace(host / "Hotbar/AppDelegate.swift", "HotbarUpdates.shared.resume()",
+            "HotbarUpdates.shared.resume()\n        Probe.start(library: shelf.library, writable: writable)")
+    source = repo / "Tools/HotbarDrive/Sources/hotbar-drive"
+    ax = (source / "World.swift").read_text().split("\nstruct Display {")[0]
+    check(ax.strip().endswith("}") and "static func pid" in ax, "accessibility")
+    (host / "AX.swift").write_text(ax)
+    shutil.copyfile(source / "Fixture.swift", host / "Fixture.swift")
+
+
+def debug(work):
+    host = work / "host"
+    prepare(host)
+    run_build(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "AX.swift", "Fixture.swift",
+               here / "Exercise.swift", "-o", work / "exercise"], host)
+    app = compile_app(host, work / "debug", "Debug")
+    dependencies(app / "Contents/MacOS/Hotbar", False)
+    check(not list(app.rglob("Sparkle*")) and not list(app.rglob("*.framework")), "fake only")
+    for locale in ["en", "pt-BR"]:
+        folder = work / locale
+        folder.mkdir()
+        dest = folder / "Hotbar.app"
+        shutil.copytree(app, dest, symlinks=True)
+        plist = dest / "Contents/Info.plist"
+        info = plistlib.loads(plist.read_bytes())
+        info.update({k: v for k, v in stage.CONFIG.items() if k != "NSAppTransportSecurity"})
+        info["CFBundleIdentifier"] = "app.hotbar.Consent." + locale
+        check(info["CFBundleVersion"] == "19" and "SUPublicEDKey" not in info, "test config")
+        plist.write_bytes(plistlib.dumps(info))
+        for language in ["en.lproj", "pt-BR.lproj"]:
+            table = Path(language) / "Updates.strings"
+            shutil.copyfile(here / table, dest / "Contents/Resources" / table)
+        localization(dest / "Contents", True)
+
+
+def exercise(work, locale):
+    path = work / locale
+    run = subprocess.run([work / "exercise", path / "Hotbar.app", path, locale], capture_output=True, timeout=130)
+    lives = []
+    for line in run.stdout.decode(errors="replace").splitlines():
+        if re.fullmatch(r"(?:PASS|FAIL) [A-Za-z]+", line):
+            announce(locale + " " + line)
+            lives.append(line)
+    check(run.returncode == 0 and lives == ["PASS " + name for name in
+          ("declinedOffer", "fresh", "declined", "passive", "allowed", "revoked", "library")], "checks")
+
+
+def main(work):
+    check(os.uname().sysname == "Darwin" and os.uname().machine == machine, "machine")
+    check(stage.run("xcodebuild", "-version").splitlines()[0] == "Xcode 27.2", "developer")
+    announce("PASS arm64")
+    source = trial("pinned", lambda: inputs(work))
+    control = trial("control", lambda: normal(work))
+    staged = source and trial("pair", lambda: pair(work))
+    built = trial("host", lambda: debug(work))
+    ui = [trial("ui" + lang, lambda: exercise(work, lang)) for lang in ("en", "pt-BR")] if built else []
+    return control and staged and built and all(ui)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or os.environ.get("GITHUB_ACTIONS") != "true":
+        sys.exit(1)
+    report = os.fdopen(os.dup(1), "w")
+    with tempfile.TemporaryDirectory() as temp, open(os.devnull, "w") as quiet:
+        os.dup2(quiet.fileno(), 1)
+        os.dup2(quiet.fileno(), 2)
+        sys.exit(0 if main(Path(temp)) else 1)

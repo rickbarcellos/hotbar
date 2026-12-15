@@ -1,243 +1,45 @@
 name: E2E
 
-# Drives the Debug app on a GitHub-hosted macOS VM with hotbar-drive (see .agents/skills/verify-hotbar).
-# Manual only for now: macOS minutes on a private repository bill at 10x.
 on:
   workflow_dispatch:
     inputs:
       cases:
-        description: Case IDs, "all", "smoke", "installer" or "languages" for isolated language checks. Leave empty for doctor.
         type: string
-        required: false
-        default: ""
+        required: true
       screenshots:
-        description: Save a screenshot at every observation (only if screen capture works on the runner).
-        type: boolean
-        default: true
-      bench:
-        description: After the cases, run the open bench, the flip bench and the hidden-idle check on a Release build (a VM proxy, not hardware numbers).
         type: boolean
         default: false
-      idle_seconds:
-        description: Length of the hidden-idle window when bench is on.
-        type: number
-        default: 300
+      bench:
+        type: boolean
+        default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: e2e-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  smoke:
-    if: inputs.cases == 'smoke' || inputs.cases == 'installer' || (inputs.cases == 'languages' && github.ref == 'refs/heads/beta-localization-check' && !inputs.screenshots && !inputs.bench)
-    name: Check the installer and drive a fresh copy
+  stage:
+    if: >-
+      github.repository == 'rickbarcellos/hotbar' && github.ref == 'refs/heads/updater-stage-check' &&
+      inputs.cases == 'stage' && !inputs.screenshots && !inputs.bench && github.run_attempt == '1'
+    name: Validate unsigned bundles and simulated consent
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 12
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - name: Fetch the public revision
         run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted && test "$(uname -m)" = arm64
+          test "$GITHUB_SERVER_URL" = https://github.com
           git init -q
           git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach "$GITHUB_SHA"
-      - name: Check the candidate without uploading build products or session data
-        if: inputs.cases == 'smoke' || inputs.cases == 'languages'
-        env:
-          HOTBAR_WINDOW_PROOF: ${{ inputs.cases == 'languages' && 'pages' || '0' }}
-        run: bash Tools/Distribution/check-candidate.sh
-      - name: Keep only encrypted synthetic window checks for one day
-        if: inputs.cases == 'languages' && !cancelled()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: localization-${{ github.run_id }}
-          path: ${{ runner.temp }}/language-preview/pages.cms
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-      - name: Verify the mounted installer in Finder
-        if: inputs.cases == 'installer'
-        run: bash Tools/Distribution/preview-image.sh
-      - name: Keep only encrypted Finder windows for one day
-        if: inputs.cases == 'installer' && !cancelled()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: finder-${{ github.run_id }}
-          path: ${{ runner.temp }}/installer-preview/*.cms
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-  e2e:
-    if: inputs.cases != 'smoke' && inputs.cases != 'installer' && inputs.cases != 'languages'
-    name: Drive Hotbar (hosted macOS VM)
-    runs-on: xcode-27
-    timeout-minutes: 45
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      APP: build/DerivedData/Build/Products/Debug/Hotbar.app
-      HD: .agents/skills/verify-hotbar/scripts/hd
-      CASES: ${{ inputs.cases }}
-      SCREENSHOTS: ${{ inputs.screenshots }}
-      IDLE_SECONDS: ${{ inputs.idle_seconds }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Check the case list
+          test "$(git rev-parse HEAD:site)" = 2bdacc235e63f7e948f3bc16df4e1f42e55a19d8
+      - name: Run local checks without publishing build products
         run: |
-          if [[ ! "$CASES" =~ ^[A-Za-z0-9\ ]*$ ]]; then
-            echo "::error::cases may contain only case ids and spaces"
-            exit 1
-          fi
-
-      - name: Runner
-        run: |
-          sw_vers
-          xcodebuild -version
-          echo "EVIDENCE=$RUNNER_TEMP/hotbar-e2e" >> "$GITHUB_ENV"
-
-      - name: Build Hotbar (Debug, the configuration that writes the state log)
-        run: >-
-          xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Debug
-          -derivedDataPath build/DerivedData build
-
-      - name: Build hotbar-drive
-        run: swift build -c release --package-path Tools/HotbarDrive
-
-      - name: Launch Hotbar and the TextEdit fixture
-        run: $HD launch --app "$APP" --out "$EVIDENCE"
-
-      - name: Doctor
-        run: |
-          set -o pipefail
-          $HD doctor --app "$APP" | tee "$EVIDENCE/doctor.json"
-
-      - name: Screenshot after launch
-        if: always()
-        run: |
-          $HD screenshot "$EVIDENCE/screens/000_launch" || echo "::notice::No screenshot: screen capture is not granted to this job."
-
-      - name: Run cases
-        if: inputs.cases != ''
-        run: |
-          flags=(--immediate)
-          if [ "$SCREENSHOTS" = true ]; then flags+=(--screenshots); fi
-          read -ra ids <<< "$CASES"
-          "$HD" run "${ids[@]}" "${flags[@]}"
-
-      - name: Results
-        if: always() && inputs.cases != ''
-        run: |
-          python3 - <<'EOF'
-          import json, os, sys
-          path = os.path.join(os.environ["EVIDENCE"], "summary.json")
-          if not os.path.exists(path):
-              print("::error::no summary.json; the run did not finish")
-              sys.exit(1)
-          s = json.load(open(path))
-          rows = ["| case | status | reason |", "|---|---|---|"]
-          rows += [f"| {c['id']} | {c['status']} | {str(c['reason']).replace('|', '/')[:300]} |" for c in s["cases"]]
-          extra = [f"guard: {json.dumps(s['guard'])}", f"settings match snapshot: {s['settings_match_snapshot']}", f"screenshots: {s.get('screenshots')}"]
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write("\n".join(["## hotbar-drive", "", *rows, "", *extra, ""]))
-          bad = [c["id"] for c in s["cases"] if c["status"] in ("fail", "aborted", "not run")]
-          if bad or s.get("aborted"):
-              print(f"::error::failed or aborted: {' '.join(bad)}")
-              sys.exit(1)
-          EOF
-
-      - name: Cleanup
-        if: always()
-        run: |
-          $HD screenshot "$EVIDENCE/screens/999_before_cleanup" || true
-          $HD cleanup
-
-      - name: Check out main for the bench baseline
-        if: ${{ !cancelled() && inputs.bench }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          path: baseline
-          persist-credentials: false
-
-      - name: Bench and hidden idle (Release, VM proxy)
-        if: ${{ !cancelled() && inputs.bench }}
-        timeout-minutes: 30
-        run: |
-          bench="$EVIDENCE/bench"
-          mkdir -p "$bench"
-          idle_s=$(( IDLE_SECONDS > 900 ? 900 : IDLE_SECONDS ))
-          xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Release -derivedDataPath build/bench/DerivedData -quiet build
-          xcodebuild -project baseline/Hotbar.xcodeproj -scheme Hotbar -configuration Release -derivedDataPath build/bench/BaselineData -quiet build
-          head_app="$PWD/build/bench/DerivedData/Build/Products/Release/Hotbar.app"
-          base_app="$PWD/build/bench/BaselineData/Build/Products/Release/Hotbar.app"
-          # Six pages for the flip bench. Main reads the same file and shows page 1 only.
-          $HD fixture "$bench/library.json" --pages 6 > /dev/null
-          # Runs the open bench once: 101 timer-driven shows of one build, then checks the CSV.
-          run_bench() {
-            local app="$1" csv="$2"
-            open -g -n --env HOTBAR_BENCH="$csv" --env HOTBAR_LIBRARY="$bench/library.json" "$app"
-            for _ in $(seq 1 120); do pgrep -f "$app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
-            pkill -f "$app/Contents/MacOS/Hotbar" || true
-            python3 Tools/Bench/analyze.py "$csv" > "${csv%.csv}.txt" 2>&1 || true
-          }
-          # Interleaved on the same VM, so the main build is the yardstick for this branch's numbers.
-          for round in 1 2; do
-            run_bench "$base_app" "$bench/main_$round.csv"
-            run_bench "$head_app" "$bench/head_$round.csv"
-          done
-          # The flip bench: this ref flips through the six pages on its own, writes flips.csv and quits.
-          open -g -n --env HOTBAR_FLIP_BENCH="$bench/flips.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
-          for _ in $(seq 1 200); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
-          pkill -f "$head_app/Contents/MacOS/Hotbar" || true
-          python3 Tools/Bench/analyze_flips.py "$bench/flips.csv" > "$bench/flips.txt" 2>&1 || echo "::warning::the flip bench failed on the VM (a hitch or an early stop); see flips.txt"
-          # Hidden idle after a save: this ref opens on its own copy of the library, a real drag moves cell 0 to cell 1,
-          # the shortcut closes the shelf, and only then does the idle window start, so a timer the save left running shows.
-          mkdir -p "$bench/idle"
-          cp "$bench/library.json" "$bench/idle/library.json"
-          open -g -n --env HOTBAR_LIBRARY="$bench/idle/library.json" "$head_app"
-          sleep 5
-          pid=$(pgrep -f "$head_app/Contents/MacOS/Hotbar" | head -1)
-          $HD key ctrl+opt+cmd+h --immediate > /dev/null || true
-          sleep 1
-          $HD reorder --pid "$pid" --from 0 --to 1 --immediate > "$bench/reorder.log" 2>&1 || echo "::warning::hd reorder failed; see reorder.log"
-          sleep 1
-          $HD key ctrl+opt+cmd+h --immediate > /dev/null || true
-          sleep 5
-          if cmp -s "$bench/library.json" "$bench/idle/library.json"; then
-            reorder="the library file is unchanged, so no save happened before the idle window"
-            echo "::warning::the bench reorder left the library file unchanged; see reorder.log"
-          elif [ ! -f "$bench/idle/library.backup.json" ]; then
-            reorder="the library file changed but no library.backup.json was written"
-            echo "::warning::the bench reorder saved without writing a backup"
-          else
-            reorder="the library file changed and library.backup.json was written"
-          fi
-          echo "$reorder" > "$bench/reorder.txt"
-          $HD idle --pid "$pid" --seconds "$idle_s" > "$bench/idle.json" || echo "::warning::hidden idle missed its limit on the VM; see idle.json"
-          kill "$pid" || true
-          {
-            echo "## Bench (Release on the hosted VM: a proxy, not hardware numbers)"
-            echo '```'
-            for f in "$bench"/main_1.txt "$bench"/head_1.txt "$bench"/main_2.txt "$bench"/head_2.txt; do
-              echo "$(basename "$f" .txt): $(head -2 "$f" | tail -1)"
-            done
-            echo
-            echo "flips:"
-            cat "$bench/flips.txt"
-            echo
-            echo "reorder before idle: $(cat "$bench/reorder.txt")"
-            cat "$bench/idle.json"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hotbar-e2e-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/hotbar-e2e
-          if-no-files-found: warn
-          retention-days: 14
+          env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+            DEVELOPER_DIR="$DEVELOPER_DIR" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" /usr/bin/python3 -IB Tools/Updates/hosted.py

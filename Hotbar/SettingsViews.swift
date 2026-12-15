@@ -188,6 +188,9 @@ struct GeneralTab: View {
                     .accessibilityLabel("Icon")
                 }
             }
+            #if HOTBAR_UPDATE_REHEARSAL
+            UpdateSettings()
+            #endif
             SettingsGroup {
                 SettingsRow(title: hotbarText("Feedback")) {
                     Button("Send…") { model.openFeedback() }
