@@ -35,7 +35,7 @@ jobs:
     if: inputs.cases == 'tray' && github.ref == 'refs/heads/tray-finder-check' && !inputs.screenshots && !inputs.bench
     name: Exercise a generated Finder transfer
     runs-on: xcode-27
-    timeout-minutes: 12
+    timeout-minutes: 27
     permissions: {}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -46,7 +46,7 @@ jobs:
           git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach "$GITHUB_SHA"
       - name: Check the transfer without uploading session data
-        run: bash Tools/TrayHandoff/Hosted/run.sh conflict
+        run: bash Tools/TrayHandoff/Hosted/run.sh
   smoke:
     if: inputs.cases == 'smoke' || inputs.cases == 'installer' || (inputs.cases == 'languages' && github.ref == 'refs/heads/beta-localization-check' && !inputs.screenshots && !inputs.bench)
     name: Check the installer and drive a fresh copy

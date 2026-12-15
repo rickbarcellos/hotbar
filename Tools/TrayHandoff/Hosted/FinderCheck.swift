@@ -8,6 +8,8 @@ final class FinderCheck {
   private let child = Process()
   private let id = UUID()
   private let conflict: Bool
+  private let catchAt: Int?
+  private let idle: String?
   private var folder = "Deliverables"
   private let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
   private var root: URL {
@@ -21,6 +23,12 @@ final class FinderCheck {
     guard let data = try? Data(contentsOf: log) else { return [] }
     return Probe.read(data)
   }
+  private var motion: [String] {
+    guard let log = try? String(contentsOf: log, encoding: .utf8) else { return [] }
+    return log.components(separatedBy: "\n").dropLast().compactMap {
+      $0.hasPrefix("motion ") ? String($0.dropFirst(7)) : nil
+    }
+  }
   private var panels: [CGRect] {
     World.windows(pid: child.processIdentifier).filter { $0.alpha > 0.01 }.map(\.bounds)
   }
@@ -29,29 +37,44 @@ final class FinderCheck {
     panels.first { $0.width == width && $0.height == 52 }
   }
 
-  private init(input: Input, finder: pid_t, conflict: Bool) {
+  private init(input: Input, finder: pid_t, options: Options) {
     self.input = input
     self.finder = finder
-    self.conflict = conflict
+    conflict = options.has("conflict")
+    catchAt = options.has("early") ? 45 : options.has("late") ? 105 : nil
+    idle = options.flags["hidden"]
   }
 
   static func run(_ options: Options) throws {
+    let hidden = options.flags["hidden"]
     guard hostedCI, options.has("immediate"), !options.dryRun, AXIsProcessTrusted(),
+      hidden.map({ ["base", "product", "held"].contains($0) }) ?? true,
       CGPreflightPostEventAccess(), Store.load() == nil, World.displays().count == 1,
       !NSWorkspace.shared.runningApplications.contains(where: {
         ($0.bundleIdentifier ?? "").hasPrefix("app.hotbar")
       }),
       let app = appURL(options), let bundle = Bundle(url: app),
-      bundle.bundleIdentifier == "app.hotbar.TrayProof", let executable = bundle.executableURL,
+      bundle.bundleIdentifier == (hidden == nil ? "app.hotbar.TrayProof" : "app.hotbar.Hotbar"),
+      hidden == nil || app.deletingLastPathComponent().lastPathComponent == "Release",
+      let executable = bundle.executableURL,
       let finder = NSRunningApplication.runningApplications(
         withBundleIdentifier: "com.apple.finder"
       )
       .first?.processIdentifier
     else { throw DriveError.refused("requires an idle, authorized hosted VM and isolated proof") }
     let check = FinderCheck(
-      input: try prepareInput(options), finder: finder, conflict: options.has("conflict"))
+      input: try prepareInput(options), finder: finder, options: options)
+    let locale = Locale.current.identifier
+    print(
+      "OBSERVED system locale " + (["en_US", "pt_BR", "en_GB"].contains(locale) ? locale : "other"))
+    defer {
+      for entry in check.motion where !entry.hasPrefix("start ") { print("MOTION \(entry)") }
+    }
     do {
       try check.exercise(executable)
+      if check.motion.contains(where: { $0.contains("clipped") || $0.contains("shifted") }) {
+        throw DriveError.refused("layout or label fit failed")
+      }
     } catch {
       print(json(["signals": check.events.map(\.rawValue)]))
       if let log = try? String(contentsOf: check.log, encoding: .utf8) {
@@ -216,7 +239,8 @@ final class FinderCheck {
     }
     guard let row = card(544) else { throw DriveError.refused("lost well") }
     let fast = mode == .fast
-    try input.drag(to: CGPoint(x: row.midX, y: row.midY), duration: fast ? 0.03 : 0.14)
+    let release = CGPoint(x: row.minX + releaseX, y: row.midY)
+    try input.drag(to: release, duration: fast ? 0.03 : 0.14)
     if !fast {
       try wait("stationary target not accepted") { observed(.target, since: mark) }
     }
@@ -226,6 +250,155 @@ final class FinderCheck {
       observed(.held, since: mark) && card(544) != nil
     }
     print(fast ? "PASS fast release after well appeared" : "PASS Finder drag and Companion page")
+  }
+
+  private var releaseX: CGFloat {
+    guard let catchAt else { return 272 }
+    return catchAt == 45 ? 15 : 506
+  }
+
+  private func quickCatch(_ window: AXUIElement, original: NSNumber, at milliseconds: Int) throws {
+    try pickup(in: window, .stationary)
+    guard let row = card(544) else { throw DriveError.refused("attached file missing") }
+    let point = CGPoint(x: row.minX + releaseX, y: row.midY)
+    let folder = try item([destination.lastPathComponent], in: window)
+    try input.move(to: folder)
+    try expect(
+      focused(window, title: root.lastPathComponent) && World.topWindow(at: folder)?.pid == finder,
+      "folder not exposed")
+    let beginning = events.count
+    let trace = motion.count
+    try input.mouseDown(at: folder)
+    try input.hold(0.012)
+    try input.mouseUp()
+    let limit = ProcessInfo.processInfo.systemUptime + 3
+    var origin: Double?
+    while origin == nil && ProcessInfo.processInfo.systemUptime < limit {
+      if let line = motion.dropFirst(trace).first(where: { $0.hasPrefix("start ") }) {
+        origin = Double(line.dropFirst(6))
+      } else {
+        try pause(0.002)
+      }
+    }
+    guard let origin else { throw DriveError.refused("no compact timing anchor") }
+    try input.move(to: point, duration: 0.01)
+    try wait("original release did not reach compact file") {
+      guard let top = World.topWindow(at: point) else { return false }
+      return top.pid == child.processIdentifier && top.bounds.width == 240
+        && top.bounds.height == 52
+    }
+    let target = origin + Double(milliseconds) / 1000
+    let remaining = target - ProcessInfo.processInfo.systemUptime
+    if remaining > 0 { try input.hold(remaining) }
+    let mark = events.count
+    try input.mouseDown(at: point)
+    try input.drag(to: CGPoint(x: point.x, y: point.y - 14), duration: 0.01)
+    try cancelPickup(since: mark)
+    let frame = try compact(since: beginning)
+    let retry = CGPoint(x: frame.minX + (milliseconds == 45 ? 111 : 53), y: frame.midY)
+    try expect(World.topWindow(at: retry)?.pid == child.processIdentifier, "retry obscured")
+    try input.move(to: retry, duration: 0.01)
+    let second = events.count
+    try input.mouseDown(at: retry)
+    try input.drag(to: CGPoint(x: retry.x, y: retry.y - 12), duration: 0.01)
+    try cancelPickup(since: second)
+    try checkFiles(original: original)
+    let samples = motion.dropFirst(trace).compactMap(Probe.Timing.init)
+    let caught = Probe.Timing.caught(samples)
+    print(caught ? "PASS caught visibly moving grip" : "OBSERVED moving grip not proven")
+    print("PASS two actual rapid drags and cancellations without output")
+    try expect(focused(window, title: root.lastPathComponent), "focus lost on rapid drag")
+    try input.press("cmd+down")
+    try wait("original folder click lost after quick drag") {
+      focused(window, title: destination.lastPathComponent)
+    }
+    try expect(card(240) == frame, "compact card moved after cancellation")
+    print("PASS rapid gesture preserved first Finder click and keyboard focus")
+    try expect(World.topWindow(at: point)?.pid == child.processIdentifier, "press point lost")
+    try input.move(to: point)
+    let reattach = events.count
+    try input.mouseDown(at: point)
+    try input.press("opt+shift+space")
+    try wait("shortcut did not restore held file") {
+      observed(.restored, since: reattach) && card(544) != nil
+    }
+    try input.drag(to: CGPoint(x: point.x + 1, y: point.y), duration: 0.01)
+    try wait("small post reattachment move not observed") {
+      motion.dropFirst(trace).contains("belowThreshold") || observed(.dragOut, since: reattach)
+    }
+    try expect(!observed(.dragOut, since: reattach), "window movement started a drag")
+    let dragMark = events.count
+    try input.drag(to: CGPoint(x: point.x + 12, y: point.y), duration: 0.01)
+    try cancelPickup(since: dragMark)
+    try checkFiles(original: original)
+    print("PASS press across reattachment and cancellation")
+    try expect(caught, "gesture did not prove motion overlap")
+  }
+
+  private func cancelPickup(since mark: Int) throws {
+    try wait("actual pickup did not start") { observed(.dragOut, since: mark) }
+    try input.press("esc")
+    try input.mouseUp()
+    try wait("rapid cancellation failed") { observed(.cancelled, since: mark) }
+    try expect(
+      Array(events.dropFirst(mark)) == [.dragOut, .dragEnd, .cancelled],
+      "unexpected write on rapid cancel")
+  }
+
+  private func checkIdle(_ window: AXUIElement, original: NSNumber, kind: String) throws {
+    try expect(focused(window, title: root.lastPathComponent), "generated folder not active")
+    if kind == "held" {
+      let start = try item(["Cover", "Cover.png"], in: window)
+      try input.move(to: start)
+      try expect(
+        start == (try item(["Cover", "Cover.png"], in: window)), "source moved before mouse down")
+      try input.mouseDown(at: start)
+      try input.hold(0.2)
+      try input.drag(to: CGPoint(x: start.x + 30, y: start.y))
+      try input.hold(0.2)
+    }
+    try input.press("opt+shift+space")
+    try wait("unmodified shelf did not open") { shelf != nil }
+    if kind == "held" {
+      guard let shelf else { throw DriveError.refused("release lost shelf") }
+      try input.drag(to: CGPoint(x: shelf.midX, y: shelf.midY))
+      try wait("unmodified tray did not appear") { card(544) != nil }
+      guard let row = card(544) else { throw DriveError.refused("release lost well") }
+      try input.drag(to: CGPoint(x: row.midX, y: row.midY), duration: 0.14)
+      try input.mouseUp()
+      try wait("release did not show the file name") { fileLabel() }
+    }
+    try input.press("esc")
+    try wait("release window still shown") {
+      shelf == nil && card(544) == nil && card(240) == nil
+        && focused(window, title: root.lastPathComponent)
+    }
+    let usage = try Idle.measure(pid: child.processIdentifier, seconds: 60)
+    try expect(shelf == nil && card(544) == nil && card(240) == nil, "release window reopened")
+    guard let cpu = usage["cpu_percent"] as? Double,
+      let interrupts = usage["interrupt_wakeups_per_s"] as? Double,
+      let package = usage["package_idle_wakeups_per_s"] as? Double,
+      let footprint = usage["footprint_mb"] as? Double,
+      let duration = usage["seconds"] as? Double, duration >= 59
+    else { throw DriveError.refused("invalid idle sample") }
+    print(
+      "IDLE \(kind) seconds \(duration) cpu \(cpu) interrupts \(interrupts) package \(package) mb \(footprint)"
+    )
+    try checkFiles(original: original)
+    if kind == "held" {
+      try input.press("opt+shift+space")
+      try wait("reference not held through idle") { card(544) != nil && fileLabel() }
+      try input.press("esc")
+      try wait("release still visible") { shelf == nil && card(544) == nil }
+      print("PASS unobserved release kept the reference across hidden idle")
+    }
+    try expect(usage["ok"] as? Bool == true, "idle exceeded the application limits")
+  }
+
+  private func fileLabel() -> Bool {
+    AX.find(AXUIElementCreateApplication(child.processIdentifier), depth: 12) {
+      AX.role($0) == kAXStaticTextRole && (AX.get($0, kAXValueAttribute) as String?) == "Cover.png"
+    } != nil
   }
 
   private func compact(since mark: Int) throws -> CGRect {
@@ -334,7 +507,7 @@ final class FinderCheck {
     ]
     try JSONSerialization.data(withJSONObject: file).write(
       to: library, options: .withoutOverwriting)
-    child.arguments = ["-AppleLanguages", "(pt-BR)"]
+    child.arguments = ["-AppleLanguages", catchAt == 105 ? "(en)" : "(pt-BR)"]
     child.environment = ProcessInfo.processInfo.environment.merging(["HOTBAR_LIBRARY": library.path]
     ) { _, new in new }
   }
@@ -355,9 +528,19 @@ final class FinderCheck {
       }
       try? stream.close()
     }
-    try wait("Portuguese launch failed") { events.contains(.portuguese) && events.contains(.ready) }
+    if idle != nil {
+      try wait("release app did not reach Dock") {
+        World.dockItem(
+          executable.deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()) != nil
+      }
+    } else {
+      try wait("localized launch failed") {
+        events.contains(catchAt == 105 ? .english : .portuguese) && events.contains(.ready)
+      }
+    }
     try expect(NSWorkspace.shared.open(root), "generated folder could not open")
-    try wait("proof did not open its own Finder window in Portuguese") {
+    try wait("proof did not open its own Finder window") {
       World.mainWindow(pid: finder).map { focused($0, title: root.lastPathComponent) } == true
     }
     guard let window = World.mainWindow(pid: finder), focused(window, title: root.lastPathComponent)
@@ -368,6 +551,14 @@ final class FinderCheck {
     AX.set(window, kAXSizeAttribute, AXValueCreate(.cgSize, &size)!)
     try pause(0.6)
     let original = try identity(source)
+    if let idle {
+      try checkIdle(window, original: original, kind: idle)
+      return
+    }
+    if let catchAt {
+      try quickCatch(window, original: original, at: catchAt)
+      return
+    }
     if conflict {
       try verifyConflict(window, original: original)
       return

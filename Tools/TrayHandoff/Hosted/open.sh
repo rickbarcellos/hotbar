@@ -14,7 +14,9 @@ for side in base product; do
 done
 "$driver" fixture "$work/bench.json" --pages 6
 for round in 1 2 3 4 5; do
-    for side in base product; do
+    sides=(base product)
+    if ((round % 2 == 0)); then sides=(product base); fi
+    for side in "${sides[@]}"; do
         app="$work/$side-release/Build/Products/Release/Hotbar.app"
         csv="$work/$side-$round.csv"
         python3 -I - "$app" "$csv" "$work/bench.json" <<'PY'
@@ -35,7 +37,10 @@ print("VM cores", os.cpu_count(), "load", round(os.getloadavg()[0], 2))
 for side in ("base", "product"):
     for n in range(1, 6):
         with (root / f"{side}-{n}.csv").open() as f:
-            rows = [r for r in csv.DictReader(f) if r["kind"] == "sample"]
+            all_rows = list(csv.DictReader(f))
+        if len(all_rows) != 101 or all_rows[0]["kind"] != "warm":
+            sys.exit(1)
+        rows = [r for r in all_rows if r["kind"] == "sample"]
         if [int(r["index"]) for r in rows] != list(range(1, 101)):
             sys.exit(1)
         visible = sum(bool(r["view_tick_us"]) and r["display"] == r["link_display"] for r in rows)

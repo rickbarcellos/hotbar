@@ -25,6 +25,7 @@ for directory in (cli, app):
     shutil.copyfile(tool / "Sources/TrayHandoff/Probe.swift", directory / "Probe.swift")
 shutil.copyfile(tool / "Hosted/FinderCheck.swift", cli / "FinderCheck.swift")
 shutil.copyfile(tool / "Hosted/DragWitness.swift", app / "DragWitness.swift")
+shutil.copyfile(tool / "Hosted/MotionCheck.swift", app / "MotionCheck.swift")
 observe(cli / "main.swift", '    case "doctor":', '    case "tray-finder":\n        try FinderCheck.run(options)')
 sample = (tool / "Sources/TrayHandoff/Fixture.swift").read_text()
 sample = sample[sample.index("  static let png ="):sample.index("  let root:")]
@@ -32,6 +33,9 @@ sample = sample[sample.index("  static let png ="):sample.index("  let root:")]
 
 observe(app / "AppDelegate.swift", "        hotKeys.reconcile(shelf.library)", """
         if hotbarText("Hide") == "Ocultar" { Probe.portuguese.send() }
+        if hotbarText("Hide") == "Hide" { Probe.english.send() }
+        MotionCheck.write(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "reduceMotion" : "motionEnabled")
+        MotionCheck.write(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? "reduceTransparency" : "transparencyEnabled")
         Probe.ready.send()""", after=True)
 
 controller = app / "ShelfController.swift"
@@ -92,12 +96,28 @@ observe(file, "        var receipt: TrayFile.Receipt?", """
         (early ? Probe.requestBeforeEnd : Probe.requestAfterEnd).send()""")
 observe(file, "        handler(ok ? nil : TrayFile.Failure.refused)", "        (ok ? Probe.replied : Probe.refused).send()", after=True)
 view = app / "FileTrayView.swift"
-observe(view, "        updateMaterial()", """
+observe(view, "\n        updateMaterial()", """
         if window?.isKeyWindow == true { Probe.cardKey.send() }
         if compact && grip.isHidden && hide.title == hotbarText("Hide") && hide.isEnabled {
             if glass != nil { Probe.glass.send() }
             else if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { Probe.solid.send() }
         }""", after=True)
+observe(view, "        guard visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {",
+        "        if entering && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { MotionCheck.begin() }")
+observe(view, '        layer?.add(reveal, forKey: "dragGrip")', '        MotionCheck.begin()', after=True)
+observe(view, "        updatePromptColor()\n        needsDisplay = true\n    }", """
+        MotionCheck.layout(compact: compact, icon: icon, label: label, hint: hint, hide: hide,
+                           clear: clear, status: status)""")
+observe(view, "        } else if tray.canPress, let window {",
+        '            MotionCheck.record("press", grip: grip, event: event)', after=True)
+observe(view, "        guard let press, let window, session == nil, tray.canDrag,", """
+        if let press, let window, !tray.compact, tray.canDrag,
+           press.lift(at: point, screenPoint: window.convertPoint(toScreen: event.locationInWindow),
+                      threshold: ShelfView.dragThreshold) == nil {
+            MotionCheck.write("belowThreshold")
+        }""")
+observe(view, "        session = beginDraggingSession(with: [item], event: event, source: self)",
+        '        MotionCheck.record("lift", grip: grip, event: event)')
 core = prepared / "HotbarCore/Sources/HotbarCore/TrayFile.swift"
 lines = core.read_text().splitlines(keepends=True)
 for index, line in enumerate(lines):

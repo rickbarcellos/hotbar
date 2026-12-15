@@ -17,10 +17,16 @@ check() {
         return 1
     fi
 }
-candidate=9b0bf59c61f7dafe2f5ab545aecc5cc9def35e07
+candidate=3f55b814e10a9ad390b6fb312805c06cd14fbe0c
 git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$candidate"
+[[ "$(git rev-parse "$candidate^{tree}")" == ae87d747911c1c38a2b6f60d4e530854e5e1b1df ]]
 mkdir "$work/product"
 git archive "$candidate" | tar -x -C "$work/product"
+status=0
+check 'Product build' xcodebuild -quiet -project "$work/product/Hotbar.xcodeproj" -scheme Hotbar \
+    -configuration Debug -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build || status=1
+check 'Product tests' swift test --package-path "$work/product/HotbarCore" || status=1
+grep -oE 'Test run with [0-9]+ tests in [0-9]+ suites passed' "$log" || true
 prepared="$work/observed"
 check 'Prepare' python3 -I Tools/TrayHandoff/Hosted/observe.py "$work/product" "$prepared"
 check 'Contracts' swift test --package-path Tools/TrayHandoff --scratch-path "$work/tests"
@@ -31,46 +37,55 @@ check 'Driver' swift build -c release --package-path "$prepared/HotbarDrive"
 driver="$prepared/HotbarDrive/.build/release/hotbar-drive"
 trial() {
     local code=0
-    "$driver" tray-finder --immediate --app "$work/build/Build/Products/Debug/Hotbar.app" "$@" >"$log" 2>&1 || code=$?
-    grep -E '^((PASS|OBSERVED) [a-zA-Z ,;]+|rejection point [0-9]+|\{"signals":\["[a-zA-Z",]*\]\}|hotbar-drive: (setup|refused): [a-zA-Z ,;]+)$' "$log" || true
+    local target="$work/build/Build/Products/Debug/Hotbar.app"
+    if [[ "${1:-}" == --hidden ]]; then
+        local side=product
+        if [[ "$2" == base ]]; then side=base; fi
+        target="$work/$side-release/Build/Products/Release/Hotbar.app"
+        [[ -d "$target" ]] || return 1
+    fi
+    "$driver" tray-finder --immediate --app "$target" "$@" >"$log" 2>&1 || code=$?
+    grep -E '^((PASS|OBSERVED) [a-zA-Z ,;_]+|rejection point [0-9]+|\{"signals":\["[a-zA-Z",]*\]\}|hotbar-drive: (setup|refused): [a-zA-Z ,;]+)$' "$log" || true
+    grep -E '^MOTION ((press|lift) -?[0-9]+ (reduced|absent|installed|moving) -?[0-9]+|(card|row) (name|status|failure) (fits|clipped) (aligned|shifted)|reduceMotion|motionEnabled|reduceTransparency|transparencyEnabled|belowThreshold)$' "$log" | uniq || true
+    grep -E '^IDLE (base|product|held) seconds [0-9.]+ cpu [0-9.]+ interrupts [0-9.]+ package [0-9.]+ mb [0-9.]+$' "$log" || true
     echo "Finder driver exit $code"
     return "$code"
 }
-status=0
-if [[ "${1:-}" == conflict ]]; then
-    echo 'Independent different-content conflict and diagnostic calibration only'
-    trial --conflict yes || status=$?
-    exit "$status"
-fi
 echo 'Same-session repeat'
 trial || status=1
 echo 'Independent different-content conflict'
 trial --conflict yes || status=1
-if check 'Warm opening' bash Tools/TrayHandoff/Hosted/open.sh "$work" "$driver"; then
-    grep -E '^(VM cores [0-9]+ load [0-9.]+|(base|product) [1-5] ((show|commit)_us p50 [0-9.]+ p95 [0-9.]+|visible [0-9]+ hz [0-9.]+ first [0-9.]+ worst -?[0-9]+ [0-9]+))$' "$log"
-else
-    status=1
-fi
-cd "$work/product"
-check 'Product build' xcodebuild -quiet -project Hotbar.xcodeproj -scheme Hotbar \
-    -configuration Debug -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build
-check 'Product tests' swift test --package-path HotbarCore --filter 'Tray|Companion|ShelfState' || status=1
+echo 'Quick re-grab at the left edge, 45 ms target'
+trial --early yes || status=1
+echo 'Quick re-grab at the right edge, 105 ms target'
+trial --late yes || status=1
 app="$work/product-build/Build/Products/Debug/Hotbar.app"
-trap '"$driver" cleanup >/dev/null 2>&1' EXIT
-check 'Isolated launch' "$driver" launch --app "$app" --out "$work/evidence"
-check 'Preflight' "$driver" doctor --app "$app"
-check 'Shelf and Companion cases' "$driver" run K7 A1 A3 A4 A5 H2 H3 K3 K6 --immediate || status=1
-check 'Cleanup' "$driver" cleanup
-trap - EXIT
-python3 -I - "$work/evidence/summary.json" <<'PY'
+if [[ -d "$app" ]]; then
+    trap '"$driver" cleanup >/dev/null 2>&1' EXIT
+    check 'Isolated launch' "$driver" launch --app "$app" --out "$work/evidence"
+    check 'Preflight' "$driver" doctor --app "$app"
+    check 'Shelf and Companion cases' "$driver" run K7 A1 A2 A3 A4 A5 A8 A9 H2 H3 K3 K6 --immediate || status=1
+    check 'Cleanup' "$driver" cleanup
+    trap - EXIT
+    python3 -I - "$work/evidence/summary.json" <<'PY' || status=1
 import json, sys
 summary = json.load(open(sys.argv[1]))
 rows = {case["id"]: case["status"] for case in summary["cases"]}
-expected = "K7 A1 A3 A4 A5 H2 H3 K3 K6".split()
+expected = "K7 A1 A2 A3 A4 A5 A8 A9 H2 H3 K3 K6".split()
 for code in expected:
     print(code, "passed" if rows.get(code) == "pass" else "not passed")
 if (summary["aborted"] or summary["dry_run"] or not summary["hosted_ci"] or summary["screenshots"] != "off"
         or not summary["settings_match_snapshot"] or rows != dict.fromkeys(expected, "pass")):
     sys.exit(1)
 PY
+fi
+if check 'Warm opening' bash Tools/TrayHandoff/Hosted/open.sh "$work" "$driver"; then
+    grep -E '^(VM cores [0-9]+ load [0-9.]+|(base|product) [1-5] ((show|commit)_us p50 [0-9.]+ p95 [0-9.]+|visible [0-9]+ hz [0-9.]+ first [0-9.]+ worst -?[0-9]+ [0-9]+))$' "$log"
+else
+    status=1
+fi
+for phase in base product held; do
+    echo "Hidden Release $phase"
+    trial --hidden "$phase" || status=1
+done
 exit "$status"

@@ -4,6 +4,21 @@ import Testing
 @testable import TrayHandoff
 
 struct ProbeTests {
+  @Test func onlyAnObservedMovingGripCounts() {
+    func caught(_ lines: [String]) -> Bool {
+      Probe.Timing.caught(lines.compactMap(Probe.Timing.init))
+    }
+    #expect(caught(["press 45 moving 1", "lift 58 moving 2"]))
+    #expect(caught(["press 105 moving 3", "lift 149 moving 2"]))
+    #expect(!caught(["press 45 moving 0", "lift 150 moving 0"]))
+    #expect(!caught(["press 105 moving 1", "lift 106 installed 0"]))
+    #expect(!caught(["press 45 reduced 2", "lift 60 reduced 2"]))
+    #expect(!caught(["press 33 absent 0", "lift 35 absent 0"]))
+    #expect(!caught(["lift 55 moving 1", "press 45 moving 2"]))
+    #expect(!caught(["press 45 moving 1", "lift 42 moving 1"]))
+    #expect(Probe.Timing("press 45 private 0") == nil)
+  }
+
   @Test func pickupStagesRemainDistinct() {
     #expect(Probe.missedPickup([], dragChanged: false) == .noDragObserved)
     #expect(Probe.missedPickup([], dragChanged: true) == .noDestinationReport)
