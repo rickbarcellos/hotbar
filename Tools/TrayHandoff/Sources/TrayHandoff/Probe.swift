@@ -24,7 +24,7 @@ nonisolated enum Probe: String {
       let parts = line.split(separator: " ")
       guard parts.count == 4, ["press", "lift"].contains(parts[0]),
         let elapsed = Int(parts[1]),
-        ["moving", "installed", "absent", "reduced"].contains(parts[2]),
+        ["moving", "installed", "absent", "reduced", "fixed"].contains(parts[2]),
         let age = Int(parts[3])
       else { return nil }
       phase = String(parts[0])
@@ -40,10 +40,12 @@ nonisolated enum Probe: String {
       return samples.prefix(2).allSatisfy { (0..<150).contains($0.elapsed) && $0.state == "moving" }
     }
 
-    static func stationary(_ samples: [Self]) -> Bool {
+    static func stationary(_ samples: [Self], fixed: Bool = false) -> Bool {
       samples.count >= 2 && samples[0].phase == "press" && samples[1].phase == "lift"
         && samples[0].elapsed <= samples[1].elapsed
-        && samples.prefix(2).allSatisfy { (0..<150).contains($0.elapsed) && $0.state == "reduced" }
+        && samples.prefix(2).allSatisfy {
+          (0..<150).contains($0.elapsed) && $0.state == (fixed ? "fixed" : "reduced")
+        }
     }
   }
 

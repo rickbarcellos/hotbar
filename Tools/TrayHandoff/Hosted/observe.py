@@ -98,19 +98,33 @@ observe(file, "        var receipt: TrayFile.Receipt?", """
         (early ? Probe.requestBeforeEnd : Probe.requestAfterEnd).send()""")
 observe(file, "        handler(ok ? nil : TrayFile.Failure.refused)", "        (ok ? Probe.replied : Probe.refused).send()", after=True)
 view = app / "FileTrayView.swift"
-observe(view, "\n        updateMaterial()", """
+if "grip.isHidden = !compact" in view.read_text():
+    if "NSGlassEffectView" in view.read_text() or "dragGrip" in view.read_text():
+        raise SystemExit("Review the static material and grip")
+    observe(app / "AppDelegate.swift", "        Probe.ready.send()", """
+        MotionCheck.fixed = true
+        MotionCheck.write("staticGrip")""")
+    observe(view, "        grip.isHidden = !compact", """
+        if window?.isKeyWindow == true { Probe.cardKey.send() }
+        if compact && grip.isHidden {
+            MotionCheck.begin()
+            if face.superview === self && face.appearance?.name == .darkAqua
+                && hide.title == hotbarText("Hide") && hide.isEnabled { Probe.solid.send() }
+        }""")
+else:
+    observe(view, "\n        updateMaterial()", """
         if window?.isKeyWindow == true { Probe.cardKey.send() }
         if compact && grip.isHidden && hide.title == hotbarText("Hide") && hide.isEnabled {
             if glass != nil { Probe.glass.send() }
             else if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { Probe.solid.send() }
         }""", after=True)
-preference = "guard visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {"
-if view.read_text().count(preference) != 1:
-    raise SystemExit("Review the grip preference input")
-view.write_text(view.read_text().replace(preference, "guard visible, !MotionCheck.reduceGrip else {"))
-observe(view, "        guard visible, !MotionCheck.reduceGrip else {",
-        "        if entering && MotionCheck.reduceGrip { MotionCheck.begin() }")
-observe(view, '        layer?.add(reveal, forKey: "dragGrip")', '        MotionCheck.begin()', after=True)
+    preference = "guard visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {"
+    if view.read_text().count(preference) != 1:
+        raise SystemExit("Review the grip preference input")
+    view.write_text(view.read_text().replace(preference, "guard visible, !MotionCheck.reduceGrip else {"))
+    observe(view, "        guard visible, !MotionCheck.reduceGrip else {",
+            "        if entering && MotionCheck.reduceGrip { MotionCheck.begin() }")
+    observe(view, '        layer?.add(reveal, forKey: "dragGrip")', '        MotionCheck.begin()', after=True)
 observe(view, "        updatePromptColor()\n        needsDisplay = true\n    }", """
         MotionCheck.layout(compact: compact, icon: icon, label: label, hint: hint, hide: hide,
                            clear: clear, status: status)""")

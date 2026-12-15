@@ -4,6 +4,19 @@ import Testing
 @testable import TrayHandoff
 
 struct ProbeTests {
+  @Test func fixedGripRequiresTwoTimedStaticSamples() {
+    let pair = ["press 88 fixed 1", "lift 148 fixed 2"].compactMap(Probe.Timing.init)
+    #expect(Probe.Timing.stationary(pair, fixed: true))
+    #expect(!Probe.Timing.stationary(pair))
+    #expect(!Probe.Timing.caught(pair))
+    for lift in [
+      "lift 150 fixed 1", "lift 120 moving 1", "lift 120 reduced 1", "lift 120 absent 1",
+    ] {
+      let samples = ["press 88 fixed 1", lift].compactMap(Probe.Timing.init)
+      #expect(!Probe.Timing.stationary(samples, fixed: true))
+    }
+  }
+
   @Test func reducedMotionIsNotMovingEvidence() {
     let reduced = ["press 44 reduced 0", "lift 69 reduced 1"].compactMap(Probe.Timing.init)
     #expect(Probe.Timing.stationary(reduced))

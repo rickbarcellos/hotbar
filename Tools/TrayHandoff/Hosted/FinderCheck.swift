@@ -79,6 +79,13 @@ final class FinderCheck {
       if check.motion.contains(where: { $0.contains("clipped") || $0.contains("shifted") }) {
         throw DriveError.refused("layout or label fit failed")
       }
+      if check.motion.contains("staticGrip") {
+        guard check.events.contains(.solid), !check.events.contains(.glass),
+          !check.events.contains(.cardKey), check.motion.contains("row name fits aligned"),
+          check.motion.contains("card name fits aligned"),
+          !check.conflict || check.motion.contains("card failure fits aligned")
+        else { throw DriveError.refused("missing static card evidence") }
+      }
     } catch {
       print(json(["signals": check.events.map(\.rawValue)]))
       if let log = try? String(contentsOf: check.log, encoding: .utf8) {
@@ -255,6 +262,10 @@ final class FinderCheck {
       observed(.companion, since: mark) && observed(.offered, since: mark) && card(544) != nil
     }
     if !offered {
+      let before = Array(events.dropFirst(mark))
+      if before.contains(.companion) { print("OBSERVED Companion before witness") }
+      if before.contains(.offered) { print("OBSERVED offer before witness") }
+      if card(544) != nil { print("OBSERVED well before witness") }
       try witness()
       _ = try waitUntil(2) { observed(.witness, since: mark) }
       let miss = Probe.missedPickup(Array(events.dropFirst(mark)), dragChanged: dragChanged)
@@ -361,7 +372,12 @@ final class FinderCheck {
     try cancelPickup(since: dragMark)
     try checkFiles(original: original)
     print("PASS press across reattachment and cancellation")
-    if !motionControl && motion.contains("reduceMotion") {
+    if !motionControl && motion.contains("staticGrip") {
+      try expect(
+        Probe.Timing.stationary(samples, fixed: true) && progress.prefix(2).elementsEqual([0, 0]),
+        "fixed grip pickup not verified")
+      print("PASS stationary grip during rapid pickup")
+    } else if !motionControl && motion.contains("reduceMotion") {
       try expect(
         Probe.Timing.stationary(samples) && progress.prefix(2).elementsEqual([0, 0]),
         "reduced motion pickup not verified")

@@ -18,8 +18,13 @@ check() {
     fi
 }
 candidate=3f55b814e10a9ad390b6fb312805c06cd14fbe0c
+tree=ae87d747911c1c38a2b6f60d4e530854e5e1b1df
+if [[ "${1:-}" == static ]]; then
+    candidate=306f2aa0ae21e612f7e218a14958ac79da7ff52e
+    tree=1962f4674167b3ef7378bc41b6ead40805a1bf5c
+fi
 git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$candidate"
-[[ "$(git rev-parse "$candidate^{tree}")" == ae87d747911c1c38a2b6f60d4e530854e5e1b1df ]]
+[[ "$(git rev-parse "$candidate^{tree}")" == "$tree" ]]
 mkdir "$work/product"
 git archive "$candidate" | tar -x -C "$work/product"
 status=0
@@ -48,7 +53,7 @@ trial() {
     fi
     "$driver" tray-finder --immediate --app "$target" "$@" >"$log" 2>&1 || code=$?
     grep -E '^((PASS|OBSERVED) [a-zA-Z ,;_]+|rejection point [0-9]+|\{"signals":\["[a-zA-Z",]*\]\}|hotbar-drive: (setup|refused): [a-zA-Z ,;]+)$' "$log" || true
-    grep -E '^MOTION ((press|lift) -?[0-9]+ (reduced|absent|installed|moving) -?[0-9]+|remaining [0-9]+|(card|row) (name|status|failure) (fits|clipped) (aligned|shifted)|reduceMotion|motionEnabled|reduceTransparency|transparencyEnabled|belowThreshold|systemPreference|positiveControl|shelfKey)$' "$log" | uniq || true
+    grep -E '^MOTION ((press|lift) -?[0-9]+ (fixed|reduced|absent|installed|moving) -?[0-9]+|remaining [0-9]+|(card|row) (name|status|failure) (fits|clipped) (aligned|shifted)|reduceMotion|motionEnabled|reduceTransparency|transparencyEnabled|belowThreshold|systemPreference|positiveControl|shelfKey|staticGrip)$' "$log" | uniq || true
     grep -E '^IDLE (base|product|held) seconds [0-9.]+ cpu [0-9.]+ interrupts [0-9.]+ package [0-9.]+ mb [0-9.]+$' "$log" || true
     echo "Finder driver exit $code"
     return "$code"
@@ -71,25 +76,43 @@ if [[ "${1:-}" == motion ]]; then
     exit "$status"
 fi
 app="$work/product-build/Build/Products/Debug/Hotbar.app"
+cases=(K7 A1 A2 A3 A4 A5 A8 A9 H2 H3 K3 K6)
+if [[ "${1:-}" == static ]]; then
+    cases+=(R4)
+    release="$work/product-build/Build/Products/Release/Hotbar.app"
+    if check 'Release build' xcodebuild -quiet -project "$work/product/Hotbar.xcodeproj" -scheme Hotbar \
+        -configuration Release -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build; then
+        check 'Release version and languages' python3 -I Tools/TrayHandoff/Hosted/bundle.py "$release" || status=1
+        check 'Release welcome and quit' swift "$work/product/Tools/Distribution/smoke.swift" "$release" || status=1
+        check 'Release Portuguese welcome and quit' swift "$work/product/Tools/Distribution/smoke.swift" "$release" pt-BR || status=1
+    else
+        status=1
+    fi
+fi
 if [[ -d "$app" ]]; then
     trap '"$driver" cleanup >/dev/null 2>&1' EXIT
     check 'Isolated launch' "$driver" launch --app "$app" --out "$work/evidence"
     check 'Preflight' "$driver" doctor --app "$app"
-    check 'Shelf and Companion cases' "$driver" run K7 A1 A2 A3 A4 A5 A8 A9 H2 H3 K3 K6 --immediate || status=1
+    check 'Shelf and Companion cases' "$driver" run "${cases[@]}" --immediate || status=1
     check 'Cleanup' "$driver" cleanup
     trap - EXIT
-    python3 -I - "$work/evidence/summary.json" <<'PY' || status=1
+    python3 -I - "$work/evidence/summary.json" "${1:-}" <<'PY' || status=1
 import json, sys
 summary = json.load(open(sys.argv[1]))
 rows = {case["id"]: case["status"] for case in summary["cases"]}
 expected = "K7 A1 A2 A3 A4 A5 A8 A9 H2 H3 K3 K6".split()
+if sys.argv[2] == "static":
+    expected.append("R4")
 for code in expected:
     print(code, "passed" if rows.get(code) == "pass" else "not passed")
 if (summary["aborted"] or summary["dry_run"] or not summary["hosted_ci"] or summary["screenshots"] != "off"
         or not summary["settings_match_snapshot"] or rows != dict.fromkeys(expected, "pass")):
     sys.exit(1)
 PY
+else
+    status=1
 fi
+if [[ "${1:-}" == static ]]; then exit "$status"; fi
 if check 'Warm opening' bash Tools/TrayHandoff/Hosted/open.sh "$work" "$driver"; then
     grep -E '^(VM cores [0-9]+ load [0-9.]+|(base|product) [1-5] ((show|commit)_us p50 [0-9.]+ p95 [0-9.]+|visible [0-9]+ hz [0-9.]+ first [0-9.]+ worst -?[0-9]+ [0-9]+))$' "$log"
 else

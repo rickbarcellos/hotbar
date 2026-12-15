@@ -3,6 +3,7 @@ import HotbarCore
 import QuartzCore
 
 enum MotionCheck {
+  static var fixed = false
   static let control = CommandLine.arguments.contains("--motion-control")
   static var reduceGrip: Bool {
     !control && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -28,7 +29,11 @@ enum MotionCheck {
     let delay = Int(((now - event.timestamp) * 1000).rounded())
     let state: String
     let shift = abs(grip.layer?.presentation()?.transform.m41 ?? 0)
-    if reduceGrip && grip.layer?.animation(forKey: "dragGrip") == nil {
+    if fixed {
+      state =
+        !grip.isHidden && grip.layer != nil && grip.layer?.animationKeys()?.isEmpty != false
+          && shift == 0 ? "fixed" : "installed"
+    } else if reduceGrip && grip.layer?.animation(forKey: "dragGrip") == nil {
       state = "reduced"
     } else if grip.layer?.animation(forKey: "dragGrip") == nil {
       state = "absent"
