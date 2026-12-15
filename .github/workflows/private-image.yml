@@ -1,0 +1,245 @@
+name: Private disk image
+run-name: Hotbar 0.1.0 (4) · 306f2aa · encrypted handoff only
+
+on:
+  push:
+    branches: [private-beta-installer-6]
+    paths: [.github/workflows/private-image.yml]
+
+permissions: {}
+
+env:
+  CANDIDATE: 306f2aa0ae21e612f7e218a14958ac79da7ff52e
+  DELIVERY_CERTIFICATE: 'MIIENDCCApygAwIBAgIUIMBuwFeyTmUPo7riVwWN3m39fqIwDQYJKoZIhvcNAQELBQAwIzEhMB8GA1UEAwwYSG90YmFyIG9uZS10aW1lIHRyYW5zZmVyMB4XDTI2MTIxNTIxMDM1NFoXDTI2MTIyMjIxMDM1NFowIzEhMB8GA1UEAwwYSG90YmFyIG9uZS10aW1lIHRyYW5zZmVyMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsmQjdy7NqcMxNCToR0JUKIV9mmSrhfmRNgURzx4D72G6xY7AkLKlVHmJV0YnZn/zZXtM6x75hUtDtbYOJpELSMGZ3sVQls9avDOEqyLbLSAOinM6XL9HNDzNhHAuNqx+tZjysiwlHEDFaCdXZSXOkmGCFR5b7FIVfVSCM49UEI0UnISuq5jzhVUR1tLgK5OwZvs4DRr5mAOaiYLdbgJSjgH++qN3mS/uxId20eHpBsoPSs62FMmsVrxR/WMaHvXZcHiipodIjnwoGXgukgdOQC8STzbe0L8Y7AksU+lYEvOHMh3PgkoEqXw7Kx3UOFcPaaxkEux+GAH+nn9QoqDX0KQSs//VyGbEhbkZwCLfBTaHc56D7a0FKA6hVQh/j5Bw9PE2dL6bdy5JxFbGpEXBSU/g8DPeQrh66z8N+shs9I1h5WL+/feXuxVzopWAPrCZ95qq7R1DsP2O9j0yh1nDOppDhqDCMSQZsvv8rHiJ8KD7qXgZH4EQ/0q7PrLDFcLFAgMBAAGjYDBeMB0GA1UdDgQWBBTIfwaTLIhPDStiQ5Yfes7M5SyFVjAfBgNVHSMEGDAWgBTIfwaTLIhPDStiQ5Yfes7M5SyFVjAOBgNVHQ8BAf8EBAMCBSAwDAYDVR0TAQH/BAIwADANBgkqhkiG9w0BAQsFAAOCAYEARTr5Nvz+z75vMTr6L2HaGrAnzfkcr94svs85z5ZSnRawJFTiPtjY0tDn8EhKNSVXm1mQejkscDZHXkZZusYUU2Hj4QpSN5yq9N4+DSjc9/4miSmkuRciF/zAgpv3rIOWt7PaZMmEOzePotwOLHWmSZ9COaERo90cI/13xe66E1fQy2p+vi676GJkylzcIrQRZhjczYEwX/xppCQjBhSrbNLocv8Bq4e3y3pUhxS6Sg3Nu9QEJz0QqbYqD+ycTTEP34z7J/WVSLCO0xj0SD/piLHkKGfpDrx3sl6s3MSj7hX/eUOqYQOa1Wy+1j53LR/LhAvK09oZYPK06C3gogrmqrt38Ym/pM+cAUldpHtbg0AQHtYT2PJf3AdSEvGPtkL7qGinediNCgYTOUIIKOeaxy5Sfm7Q18W+s88A/tzceJvvYR6h0uCA4emZhVPzkkgPGNUaUP8eHn8GXFXqoBaYcQF0FfXpY9o9DIBNGJrt8obzK8krFXlfdli4LQ4xzZHQ'
+
+jobs:
+  revision:
+    if: >-
+      github.event_name == 'push' && github.repository_id == '1486946646' &&
+      github.ref == 'refs/heads/private-beta-installer-6' && github.run_attempt == '1' &&
+      !github.event.created && !github.event.deleted && !github.event.forced &&
+      github.event.before == '306f2aa0ae21e612f7e218a14958ac79da7ff52e' && github.event.after == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require one commit adding only this workflow to the tested revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$DELIVERY_CERTIFICATE" =~ ^[A-Za-z0-9+/]+={0,2}$ ]]
+          git init -q
+          git fetch -q --depth=2 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          [[ "$(git rev-list --parents -1 "$GITHUB_SHA")" == "$GITHUB_SHA $CANDIDATE" ]]
+          [[ "$(git diff --name-status "$CANDIDATE" "$GITHUB_SHA")" == $'A\t.github/workflows/private-image.yml' ]]
+
+  image:
+    name: Sign and notarize 306f2aa for encrypted delivery only
+    needs: revision
+    if: github.run_attempt == '1'
+    environment: release
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require approval by the repository owner on this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --arg owner "$GITHUB_REPOSITORY_OWNER_ID" \
+              'any(.[]; .state == "approved" and (.user.id | tostring) == $owner and any(.environments[]; .name == "release"))' >/dev/null
+
+      - name: Check the recipient and build only the tested revision
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$(uname -m)" == arm64 ]]
+          spctl --status 2>&1 | grep -F 'assessments enabled'
+          git init -q
+          git fetch -q --depth=1 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$CANDIDATE"
+          git checkout -q --detach "$CANDIDATE"
+          [[ "$(git rev-parse HEAD)" == "$CANDIDATE" ]]
+          [[ "$(git rev-parse 'HEAD^{tree}')" == 1962f4674167b3ef7378bc41b6ead40805a1bf5c ]]
+          [[ "$(git rev-parse HEAD:Tools/Distribution)" == ab140837f1c84b94ad12e68f20e3eb1d250f86ed ]]
+          [[ "$(git rev-parse HEAD:Hotbar/AppIcon.icon)" == 62679824d8f603a1308308feeeb22fa5e67a87cb ]]
+          mkdir "$RUNNER_TEMP/out"
+          printf '%s' "$DELIVERY_CERTIFICATE" | openssl base64 -d -A > "$RUNNER_TEMP/recipient.der"
+          openssl x509 -inform DER -in "$RUNNER_TEMP/recipient.der" -out "$RUNNER_TEMP/recipient.pem"
+          openssl x509 -in "$RUNNER_TEMP/recipient.pem" -checkend 3600 -noout
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in /dev/null -out /dev/null \
+            -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          xcodebuild -version
+          xcodebuild -quiet -project Hotbar.xcodeproj -scheme Hotbar -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/build" build >/dev/null 2>&1
+          python3 -I - "$RUNNER_TEMP/verify4" <<'PREPARE'
+          from pathlib import Path
+          import shutil, sys
+
+          src = Path("Tools/Distribution")
+          dst = Path(sys.argv[1]) / src
+          dst.mkdir(parents=True)
+          for file in ("verify-image.sh", "FinderLayout", "finder-layout.py"):
+              shutil.copyfile(src / file, dst / file)
+
+          def replace(text, old, new):
+              if text.count(old) != 1:
+                  sys.exit(1)
+              return text.replace(old, new)
+
+          app = (src / "verify-app.sh").read_text()
+          app = replace(app, '$(value CFBundleVersion)" == 3', '$(value CFBundleVersion)" == 4')
+          app = replace(app, 'len(en) != 240', 'len(en) != 251')
+          app = replace(app, '\nPY\n', '''
+          import hashlib, json
+          for values, digest in [(en, "6bb4e7ee02559a479eada44be904bb887c5c96f67d6bcfb2fad83c95fa41b040"),
+                                 (pt, "c2a027c5a6a5d880e862a444493f186fbc3844815f31b2e6bbef83bdeb84e816")]:
+              data = json.dumps(values, sort_keys=True, separators=(",", ":")).encode()
+              if hashlib.sha256(data).hexdigest() != digest:
+                  sys.exit(1)
+          PY
+          LC_ALL=C grep -aFq 'NSFilePromiseProvider' "$binary"
+          LC_ALL=C grep -aFq 'FileTrayPanel' "$binary"
+          ''')
+          (dst / "verify-app.sh").write_text(app)
+
+          smoke = (src / "smoke.swift").read_text()
+          smoke = replace(smoke, '\nlet pid:', r''' else { config.arguments = ["-AppleLanguages", "(\"en-US\", \"pt-BR\")"] }
+          let expectedTitle = portuguese ? "Boas-vindas ao Hotbar" : "Welcome to Hotbar"
+          let pid:''')
+          smoke = replace(smoke, '        if portuguese {\n', '        do {\n')
+          smoke = replace(smoke, 'title as? String == "Boas-vindas ao Hotbar"', 'title as? String == expectedTitle')
+          smoke = replace(smoke, '        } else {\n            visible = true\n        }', '        }')
+          (dst / "smoke.swift").write_text(smoke)
+          PREPARE
+          bash "$RUNNER_TEMP/verify4/Tools/Distribution/verify-app.sh" "$RUNNER_TEMP/build/Build/Products/Release/Hotbar.app" >/dev/null 2>&1
+
+      - name: Sign, notarize and staple the app and disk image
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          exec 3>&1 >/dev/null 2>&1
+          stage="protected inputs"
+          private=$(mktemp -d)
+          keychain="$private/signing.keychain-db"
+          cleanup() {
+            result=$?
+            security delete-keychain "$keychain" || true
+            rm -rf "$private"
+            if [[ "$result" != 0 ]]; then echo "Stopped during $stage" >&3; fi
+          }
+          trap cleanup EXIT
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ && -n "$ASC_ISSUER_ID" && -n "$ASC_KEY_ID" ]]
+          [[ -n "$ASC_KEY_P8" && -n "$DEVELOPER_ID_P12" && -n "$DEVELOPER_ID_P12_PASSWORD" ]]
+          team=$APPLE_TEAM_ID
+          keyid=$ASC_KEY_ID
+          issuer=$ASC_ISSUER_ID
+          pass=$DEVELOPER_ID_P12_PASSWORD
+          p12=$DEVELOPER_ID_P12
+          p8=$ASC_KEY_P8
+          unset APPLE_TEAM_ID ASC_ISSUER_ID ASC_KEY_ID ASC_KEY_P8 DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD
+          printf '%s' "$p12" | base64 -D > "$private/certificate.p12"
+          if [[ "$p8" == '-----BEGIN PRIVATE KEY-----'* ]]; then
+            printf '%s\n' "$p8" > "$private/notary.p8"
+          else
+            printf '%s' "$p8" | base64 -D > "$private/notary.p8"
+          fi
+          unset p8 p12
+          openssl pkey -in "$private/notary.p8" -noout -check
+
+          stage="temporary signing identity"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3300 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$private/certificate.p12" -k "$keychain" -P "$pass" -T /usr/bin/codesign
+          unset pass
+          rm "$private/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+          unset password
+          identity=$(security find-identity -v -p codesigning "$keychain" |
+            awk -v team="$team" '/Developer ID Application:/ && index($0,"(" team ")\"") {print $2}')
+          [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]]
+          requirement="=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\""
+          app="$RUNNER_TEMP/build/Build/Products/Release/Hotbar.app"
+          image="$RUNNER_TEMP/Hotbar.dmg"
+
+          notarize() {
+            xcrun notarytool submit "$1" --key "$private/notary.p8" --key-id "$keyid" --issuer "$issuer" \
+              --wait --timeout 20m --output-format json | jq -e '.status == "Accepted"'
+            xcrun stapler staple "$2"
+            xcrun stapler validate "$2"
+            codesign --verify --strict -R "$requirement" "$2"
+          }
+          stage="app signing"
+          codesign --force --keychain "$keychain" --sign "$identity" --options runtime --timestamp "$app"
+          codesign --verify --deep --strict -R "$requirement" "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -E 'flags=.*runtime'
+          ditto -c -k --keepParent "$app" "$private/Hotbar.zip"
+          stage="app notarization"
+          notarize "$private/Hotbar.zip" "$app"
+          stage="disk image signing"
+          bash Tools/Distribution/make-image.sh "$app" "$image"
+          codesign --keychain "$keychain" --sign "$identity" --timestamp "$image"
+          codesign --verify --strict -R "$requirement" "$image"
+          stage="disk image notarization"
+          notarize "$image" "$image"
+          security delete-keychain "$keychain"
+          rm -rf "$private"
+          trap - EXIT
+
+      - name: Verify Gatekeeper, copy off the image, eject, open and quit
+        run: |
+          set -euo pipefail
+          image="$RUNNER_TEMP/Hotbar.dmg"
+          app="$RUNNER_TEMP/build/Build/Products/Release/Hotbar.app"
+          copy="$RUNNER_TEMP/installed/Hotbar.app"
+          {
+            spctl --status 2>&1 | grep -F 'assessments enabled'
+            spctl --assess --type open --context context:primary-signature "$image"
+            (cd "$RUNNER_TEMP/verify4" && bash Tools/Distribution/verify-image.sh "$image" "$app" "$copy")
+            xcrun stapler validate "$copy"
+            syspolicy_check distribution "$copy"
+            spctl --assess --type execute "$copy"
+            swift Tools/Distribution/check-icon.swift "$copy"
+            swift "$RUNNER_TEMP/verify4/Tools/Distribution/smoke.swift" "$copy" en-US
+            swift "$RUNNER_TEMP/verify4/Tools/Distribution/smoke.swift" "$copy" pt-BR
+          } >/dev/null 2>&1
+
+      - name: Encrypt only the verified disk image for the one-time recipient
+        run: |
+          set -euo pipefail
+          umask 077
+          image="$RUNNER_TEMP/Hotbar.dmg"
+          bytes=$(stat -f %z "$image")
+          [[ "$bytes" =~ ^[1-9][0-9]*$ ]]
+          (( bytes < 4500000 ))
+          echo "Verified image bytes $bytes"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$image" \
+            -out "$RUNNER_TEMP/out/Hotbar.cms" -recip "$RUNNER_TEMP/recipient.pem" \
+            -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          test -s "$RUNNER_TEMP/out/Hotbar.cms"
+          shasum -a 256 "$image" | cut -d' ' -f1
+
+      - name: Retain ciphertext only for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: encrypted-image-${{ github.run_id }}
+          path: ${{ runner.temp }}/out/Hotbar.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
