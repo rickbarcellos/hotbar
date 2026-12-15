@@ -108,9 +108,19 @@ def inputs(work, download=True):
 def run_build(command, root):
     result = subprocess.run(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.returncode:
+        component = "observer" if command[0] == "xcrun" else command[command.index("-configuration") + 1]
+        announce(f"FAIL {component} compile {result.returncode}")
+        for token, category in [(b"build input file cannot be found", "input"),
+                                (b"bridging header", "bridge"), (b"module not found", "module"),
+                                (b"undefined symbols", "link"), (b"cannot find", "resolution"),
+                                (b"cannot convert", "conversion"), (b"no member", "member"),
+                                (b"cannot infer", "inference"), (b"actor-isolated", "isolation")]:
+            if token in result.stdout.lower():
+                announce(f"FAIL {component} {category}")
         for file in ["Exercise", "Probe", "TrayTrial", "Transfer", "FileTray", "FileTrayView", "HotbarUpdates",
                      "UpdateSettings", "AppDelegate", "AX", "Fixture"]:
-            numbers = re.findall(rb"/" + file.encode() + rb"\.(?:swift|m|h):(\d+):\d+: error:", result.stdout)
+            numbers = re.findall(rb"(?<!\w)" + file.encode() + rb"\.(?:swift|m|h):(\d+)(?::\d+)?:\s*(?:fatal )?error:",
+                                 result.stdout)
             for n in sorted(set(numbers))[:5]:
                 announce(f"FAIL {file} {int(n)}")
     result.check_returncode()
@@ -123,7 +133,6 @@ def compile_app(root, out, mode):
                "REGISTER_APP_WITH_LAUNCH_SERVICES=NO", "COMPILER_INDEX_STORE_ENABLE=NO"]
     if mode == "Debug":
         command += ["SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG HOTBAR_UPDATE_REHEARSAL",
-                    "SWIFT_OBJC_BRIDGING_HEADER=$(SRCROOT)/Hotbar/Transfer.h",
                     "ENABLE_DEBUG_DYLIB=NO", "CURRENT_PROJECT_VERSION=19"]
     run_build(command + ["build"], root)
     return out / "Build/Products" / mode / "Hotbar.app"
@@ -362,6 +371,9 @@ def prepare(host):
         shutil.copytree(repo / path, host / path, ignore=shutil.ignore_patterns(".build", "xcuserdata"))
     for name in ["Probe.swift", "Transfer.h", "Transfer.m", "TrayTrial.swift"]:
         shutil.copyfile(here / name, host / "Hotbar" / name)
+    identity = "PRODUCT_BUNDLE_IDENTIFIER = app.hotbar.Hotbar.debug;"
+    replace(host / "Hotbar.xcodeproj/project.pbxproj", identity,
+            identity + '\n\t\t\t\tSWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/Hotbar/Transfer.h";')
     replace(host / "Hotbar/main.swift", "let delegate = AppDelegate()", """let environment = ProcessInfo.processInfo.environment
 guard environment["HOTBAR_TEST_HOST"] == "local",
       let path = environment["HOTBAR_LIBRARY"], path.hasSuffix("/library.json"),
@@ -392,7 +404,9 @@ def debug(work):
     run_build(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-enable-bare-slash-regex",
                "AX.swift", "Fixture.swift",
                here / "Exercise.swift", "-o", work / "exercise"], host)
+    announce("PASS observer")
     app = compile_app(host, work / "debug", "Debug")
+    announce("PASS Debug")
     dependencies(app / "Contents/MacOS/Hotbar", False)
     check(not list(app.rglob("Sparkle*")) and not list(app.rglob("*.framework")), "fake only")
     for locale in visits:
