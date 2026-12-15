@@ -1,6 +1,5 @@
 import AppKit
 import HotbarCore
-import QuartzCore
 
 final class FileTrayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
@@ -33,22 +32,6 @@ final class FileTrayPanel: NSPanel {
 }
 
 private final class TrayGrip: NSView {
-    func show(_ visible: Bool) {
-        let entering = visible && isHidden
-        isHidden = !visible
-        guard visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            layer?.removeAnimation(forKey: "dragGrip")
-            return
-        }
-        guard entering else { return }
-        let reveal = CABasicAnimation(keyPath: "transform.translation.x")
-        reveal.fromValue = 6
-        reveal.toValue = 0
-        reveal.duration = 0.15
-        reveal.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
-        layer?.add(reveal, forKey: "dragGrip")
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         NSColor.secondaryLabelColor.setFill()
         for x in [CGFloat(14), 20] {
@@ -68,7 +51,6 @@ private final class FileTrayRow: NSView, NSDraggingSource {
     private let hint = NSTextField(labelWithString: hotbarText("Drag to copy"))
     private let clear = ShelfView.pillButton(hotbarText("Clear"), height: 28)
     private let hide = ShelfButton(frame: .zero)
-    private var glass: NSGlassEffectView?
     private var press: TrayLayout.Press?
     private(set) var session: NSDraggingSession?
     private var targeted = false {
@@ -85,6 +67,7 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         autoresizingMask = [.width, .height]
         face.autoresizingMask = [.width, .height]
         face.frame = bounds
+        face.appearance = NSAppearance(named: .darkAqua)
         addSubview(face)
         grip.wantsLayer = true
         grip.isHidden = true
@@ -119,8 +102,6 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         }
         registerForDraggedTypes([.fileURL])
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeAlways], owner: self))
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(displayOptionsChanged(_:)), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -146,8 +127,8 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         let empty = filename == nil
         if !empty || window?.isVisible != true { targeted = false }
         if !tray.canPress || window?.isVisible != true { press = nil }
-        updateMaterial()
-        grip.show(compact)
+        face.frame = bounds
+        grip.isHidden = !compact
         hide.isHidden = !compact
         hide.setFrameOrigin(NSPoint(x: bounds.width - hide.frame.width - 6, y: 10))
         clear.isHidden = compact || empty
@@ -173,39 +154,6 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         needsDisplay = true
     }
 
-    @objc private func displayOptionsChanged(_ notification: Notification) {
-        if tray.compact {
-            updateMaterial()
-            grip.show(true)
-        }
-    }
-
-    private func updateMaterial() {
-        let useGlass = tray.compact && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        if useGlass, glass == nil {
-            face.removeFromSuperview()
-            face.appearance = nil
-            let glass = NSGlassEffectView(frame: bounds)
-            glass.style = .regular
-            glass.cornerRadius = 15
-            if #available(macOS 27.0, *) { glass.effectIsInteractive = false }
-            glass.autoresizingMask = [.width, .height]
-            glass.contentView = face
-            addSubview(glass)
-            self.glass = glass
-        } else if !useGlass {
-            if let glass {
-                glass.contentView = nil
-                glass.removeFromSuperview()
-                self.glass = nil
-                addSubview(face)
-            }
-            face.appearance = NSAppearance(named: .darkAqua)
-        }
-        face.frame = bounds
-        needsDisplay = true
-    }
-
     @objc private func closeRow(_ sender: NSButton) {
         tray.close(clear: sender === clear)
         tray.recheckPointer()
@@ -219,7 +167,6 @@ private final class FileTrayRow: NSView, NSDraggingSource {
 
     override func draw(_ dirtyRect: NSRect) {
         dirtyRect.fill(using: .clear)
-        guard glass == nil else { return }
         let radius: CGFloat = tray.compact ? 15 : 13
         let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
         NSColor(white: 0.09, alpha: 1).setFill()
