@@ -6,6 +6,7 @@ Drag one file from Finder and open the shelf with its shortcut. Move across the 
 
 - `TrayFileTests` covers local files, identity, metadata, collisions and receipt verification.
 - `TrayTransferTests` covers dismissal, cancellation, callback order, expiry and confirmation.
+- `TrayLayoutTests` covers the file position across dismissal, releases near the Dock, and reattaching while a button is down.
 - A1, A3, A4, A5 and K7 exercise ordinary shelf and Companion behavior. They do not prove Finder transfers.
 
 ## How to get to it (user POV)
@@ -24,4 +25,6 @@ Use a disposable hosted Mac and generated fixtures only. Run the baseline cases 
 
 - No shortcut is registered in mouse-only mode. A Dock preopen works with **Click Hotbar**, but an outside press can close an auto-dismissing shelf before pickup.
 - Check English and Brazilian Portuguese, especially **Arraste para copiar**, **Ocultar**, and **Limpar**. Check long names, both Finder appearances and the solid card under Reduce Transparency.
+- Drop near each end of the tray and in the middle. The file and name should stay put as the shelf disappears. The hint and **Clear** sit on the side away from the drop. Try grabbing the file again as the grip appears. The grip moves the card. The name and icon drag a copy. Reduce Motion should leave the grip still.
+- Press the file, reopen the shelf by shortcut without releasing, and move one point. The window moving should not start a drag. Move more than five points and check that the drag starts at the pointer. Cancel, then drag again without waiting for a return animation.
 - Only eligible ordinary local files up to 16 MiB qualify. Links, unsupported metadata, packages and cloud placeholders are not a fallback route. If completion is uncertain, check the destination before clearing. A held reference lasts only for the running session.

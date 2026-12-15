@@ -16,7 +16,7 @@ final class FileTray {
     unowned let shelf: ShelfController
     private var item = Item.empty
     private lazy var panel = FileTrayPanel(tray: self)
-    private var anchor = CGPoint.zero
+    private(set) var dropX: CGFloat = 0
     private(set) var compact = false
 
     init(shelf: ShelfController) {
@@ -51,6 +51,11 @@ final class FileTray {
     var canDrag: Bool {
         if case .held = item { return true }
         return false
+    }
+
+    var canPress: Bool {
+        if case .checking = item { return true }
+        return canDrag
     }
 
     var holdsPointer: Bool {
@@ -93,7 +98,7 @@ final class FileTray {
     func park(_ info: NSDraggingInfo) -> Bool {
         guard accepts(info), case let .offer(_, url) = item, shelf.state.isShown, !shelf.view.showsResults,
               Self.candidate(info) == url else { return false }
-        anchor = NSEvent.mouseLocation
+        dropX = info.draggingLocation.x
         let id = UUID()
         item = .checking(id, url)
         panel.refresh()
@@ -109,11 +114,8 @@ final class FileTray {
     func showRow() {
         if case .empty = item { return }
         guard !panel.dragging, let area = shelf.panel.screen?.visibleFrame else { return }
-        let parent = shelf.panel.frame
-        let y = parent.minY - 52 >= area.minY ? parent.minY - 52 : parent.maxY
-        let x = min(max(parent.midX - 272, area.minX), area.maxX - 544)
         compact = false
-        panel.setFrame(CGRect(x: x, y: y, width: 544, height: 52), display: false)
+        panel.setFrame(TrayLayout.rowFrame(attachedTo: shelf.panel.frame, in: area), display: false)
         panel.refresh()
         panel.orderFrontRegardless()
     }
@@ -131,10 +133,8 @@ final class FileTray {
             close(clear: false)
             return
         }
-        let x = min(max(anchor.x - 120, area.minX), area.maxX - 240)
-        let y = min(max(panel.frame.minY, area.minY), area.maxY - 52)
         compact = true
-        panel.setFrame(CGRect(x: x, y: y, width: 240, height: 52), display: false)
+        panel.setFrame(panel.cardFrame(in: area), display: false)
         panel.refresh()
         panel.orderFrontRegardless()
     }

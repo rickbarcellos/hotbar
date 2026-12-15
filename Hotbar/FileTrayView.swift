@@ -1,5 +1,6 @@
 import AppKit
 import HotbarCore
+import QuartzCore
 
 final class FileTrayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
@@ -25,9 +26,29 @@ final class FileTrayPanel: NSPanel {
         level = row.tray.shelf.panel.level
         row.refresh()
     }
+
+    func cardFrame(in area: CGRect) -> CGRect {
+        row.trayLayout.cardFrame(from: frame, in: area)
+    }
 }
 
 private final class TrayGrip: NSView {
+    func show(_ visible: Bool) {
+        let entering = visible && isHidden
+        isHidden = !visible
+        guard visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            layer?.removeAnimation(forKey: "dragGrip")
+            return
+        }
+        guard entering else { return }
+        let reveal = CABasicAnimation(keyPath: "transform.translation.x")
+        reveal.fromValue = 6
+        reveal.toValue = 0
+        reveal.duration = 0.15
+        reveal.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+        layer?.add(reveal, forKey: "dragGrip")
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         NSColor.secondaryLabelColor.setFill()
         for x in [CGFloat(14), 20] {
@@ -48,7 +69,7 @@ private final class FileTrayRow: NSView, NSDraggingSource {
     private let clear = ShelfView.pillButton(hotbarText("Clear"), height: 28)
     private let hide = ShelfButton(frame: .zero)
     private var glass: NSGlassEffectView?
-    private var press: NSPoint?
+    private var press: TrayLayout.Press?
     private(set) var session: NSDraggingSession?
     private var targeted = false {
         didSet {
@@ -60,11 +81,13 @@ private final class FileTrayRow: NSView, NSDraggingSource {
 
     init(tray: FileTray) {
         self.tray = tray
-        super.init(frame: NSRect(x: 0, y: 0, width: 544, height: 52))
+        super.init(frame: NSRect(origin: .zero, size: TrayLayout.rowSize))
         autoresizingMask = [.width, .height]
         face.autoresizingMask = [.width, .height]
         face.frame = bounds
         addSubview(face)
+        grip.wantsLayer = true
+        grip.isHidden = true
         grip.setAccessibilityElement(true)
         grip.setAccessibilityRole(.image)
         grip.setAccessibilityLabel(hotbarText("Drag to move"))
@@ -112,34 +135,38 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         return self
     }
 
+    var trayLayout: TrayLayout {
+        TrayLayout(dropX: tray.dropX, clearWidth: clear.frame.width, hintWidth: hint.frame.width)
+    }
+
     func refresh() {
         let compact = tray.compact
         let filename = tray.filename
         let status = tray.status
         let empty = filename == nil
         if !empty || window?.isVisible != true { targeted = false }
-        if !tray.canDrag || window?.isVisible != true { press = nil }
+        if !tray.canPress || window?.isVisible != true { press = nil }
         updateMaterial()
-        grip.isHidden = !compact
+        grip.show(compact)
         hide.isHidden = !compact
         hide.setFrameOrigin(NSPoint(x: bounds.width - hide.frame.width - 6, y: 10))
         clear.isHidden = compact || empty
         clear.isEnabled = tray.canClear
-        clear.setFrameOrigin(NSPoint(x: bounds.width - clear.frame.width - 12, y: 12))
+        let placement = trayLayout
+        clear.setFrameOrigin(NSPoint(x: placement.clearX, y: 12))
         hint.isHidden = compact || !tray.canDrag
-        hint.setFrameOrigin(NSPoint(x: clear.frame.minX - hint.frame.width - 16, y: 18))
+        hint.setFrameOrigin(NSPoint(x: placement.hintX, y: 18))
         icon.isHidden = empty
-        icon.frame = NSRect(x: compact ? 42 : 21, y: 12, width: 22, height: 28)
+        icon.frame = compact ? TrayLayout.cardIcon : placement.icon
         label.stringValue = status ?? filename?.components(separatedBy: .newlines).joined(separator: " ") ?? hotbarText("Drop in Tray")
         label.setAccessibilityHelp(compact && tray.canDrag ? hint.stringValue : nil)
-        label.font = compact ? .systemFont(ofSize: status == nil ? 14 : 13, weight: .semibold) : .systemFont(ofSize: 13)
+        label.font = empty ? .systemFont(ofSize: 13) : .systemFont(ofSize: status == nil ? 14 : 13, weight: .semibold)
         label.alignment = empty ? .center : .left
         if empty && !compact {
             label.frame = bounds.insetBy(dx: 12, dy: 17)
         } else {
-            let start = icon.frame.maxX + (compact ? 15 : 16)
-            let trailing = hint.isHidden ? clear.frame.minX : hint.frame.minX
-            let end = compact ? hide.frame.minX - 3 : trailing - 12
+            let start = icon.frame.maxX + TrayLayout.titleGap
+            let end = compact ? hide.frame.minX - 3 : placement.titleEnd
             label.frame = NSRect(x: start, y: 17, width: max(0, end - start), height: 18)
         }
         updatePromptColor()
@@ -147,7 +174,10 @@ private final class FileTrayRow: NSView, NSDraggingSource {
     }
 
     @objc private func displayOptionsChanged(_ notification: Notification) {
-        if tray.compact { updateMaterial() }
+        if tray.compact {
+            updateMaterial()
+            grip.show(true)
+        }
     }
 
     private func updateMaterial() {
@@ -228,8 +258,8 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         let point = convert(event.locationInWindow, from: nil)
         if tray.compact && grip.frame.contains(point) {
             window?.performDrag(with: event)
-        } else if tray.canDrag {
-            press = point
+        } else if tray.canPress, let window {
+            press = TrayLayout.Press(icon: icon.frame, point: point, screenPoint: window.convertPoint(toScreen: event.locationInWindow))
         }
     }
 
@@ -237,12 +267,14 @@ private final class FileTrayRow: NSView, NSDraggingSource {
 
     override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard let press, hypot(point.x - press.x, point.y - press.y) > ShelfView.dragThreshold else { return }
+        guard let press, let window, session == nil, tray.canDrag,
+              let frame = press.lift(at: point, screenPoint: window.convertPoint(toScreen: event.locationInWindow), threshold: ShelfView.dragThreshold),
+              let image = icon.image, let promise = tray.begin() else { return }
         self.press = nil
-        guard session == nil, tray.canDrag, let image = icon.image, let promise = tray.begin() else { return }
         let item = NSDraggingItem(pasteboardWriter: promise)
-        item.setDraggingFrame(icon.frame, contents: image)
+        item.setDraggingFrame(frame, contents: image)
         session = beginDraggingSession(with: [item], event: event, source: self)
+        session?.animatesToStartingPositionsOnCancelOrFail = false
         refresh()
     }
 
