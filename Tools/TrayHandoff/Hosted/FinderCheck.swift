@@ -10,6 +10,7 @@ final class FinderCheck {
   private let conflict: Bool
   private let catchAt: Int?
   private let idle: String?
+  private let motionControl: Bool
   private var folder = "Deliverables"
   private let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
   private var root: URL {
@@ -43,12 +44,15 @@ final class FinderCheck {
     conflict = options.has("conflict")
     catchAt = options.has("early") ? 45 : options.has("late") ? 105 : nil
     idle = options.flags["hidden"]
+    motionControl = options.has("motion-control")
   }
 
   static func run(_ options: Options) throws {
     let hidden = options.flags["hidden"]
     guard hostedCI, options.has("immediate"), !options.dryRun, AXIsProcessTrusted(),
       hidden.map({ ["base", "product", "held"].contains($0) }) ?? true,
+      !options.has("motion-control")
+        || (hidden == nil && (options.has("early") || options.has("late"))),
       CGPreflightPostEventAccess(), Store.load() == nil, World.displays().count == 1,
       !NSWorkspace.shared.runningApplications.contains(where: {
         ($0.bundleIdentifier ?? "").hasPrefix("app.hotbar")
@@ -110,6 +114,26 @@ final class FinderCheck {
       CFEqual(active, window), (AX.get(active, kAXTitleAttribute) as String?) == title
     else { return false }
     return AX.find(active, depth: 3) { AX.role($0) == kAXSheetRole } == nil
+  }
+
+  private func verifyFolder(_ folder: CGPoint, window: AXUIElement) throws {
+    guard let main = World.mainWindow(pid: finder), CFEqual(main, window),
+      (AX.get(window, kAXTitleAttribute) as String?) == root.lastPathComponent,
+      AX.find(window, depth: 3, { AX.role($0) == kAXSheetRole }) == nil,
+      let frame = AX.frame(window), frame.contains(folder), World.frontmost()?.pid == finder
+    else { throw DriveError.refused("generated window inactive or blocked") }
+    let owner = World.focusedPID()
+    let shelfKey = owner == child.processIdentifier && motion.contains("shelfKey")
+    try expect(shelfKey || owner == finder, "unexpected focus owner")
+    let confirmed = try item([destination.lastPathComponent], in: window)
+    guard confirmed == folder, World.topWindow(at: folder)?.pid == finder,
+      let hit = AX.element(at: folder), AX.pid(hit) == finder,
+      let target: AXUIElement = AX.get(hit, kAXWindowAttribute), CFEqual(target, window)
+    else { throw DriveError.refused("folder not exposed in the generated Finder window") }
+    print(
+      focused(window, title: root.lastPathComponent)
+        ? "OBSERVED Finder already focused" : "OBSERVED exposed Finder target before focus returned"
+    )
   }
 
   private func item(_ names: Set<String>, in window: AXUIElement) throws -> CGPoint {
@@ -263,9 +287,7 @@ final class FinderCheck {
     let point = CGPoint(x: row.minX + releaseX, y: row.midY)
     let folder = try item([destination.lastPathComponent], in: window)
     try input.move(to: folder)
-    try expect(
-      focused(window, title: root.lastPathComponent) && World.topWindow(at: folder)?.pid == finder,
-      "folder not exposed")
+    try verifyFolder(folder, window: window)
     let beginning = events.count
     let trace = motion.count
     try input.mouseDown(at: folder)
@@ -292,6 +314,7 @@ final class FinderCheck {
     if remaining > 0 { try input.hold(remaining) }
     let mark = events.count
     try input.mouseDown(at: point)
+    try input.hold(0.021)
     try input.drag(to: CGPoint(x: point.x, y: point.y - 14), duration: 0.01)
     try cancelPickup(since: mark)
     let frame = try compact(since: beginning)
@@ -304,7 +327,13 @@ final class FinderCheck {
     try cancelPickup(since: second)
     try checkFiles(original: original)
     let samples = motion.dropFirst(trace).compactMap(Probe.Timing.init)
-    let caught = Probe.Timing.caught(samples)
+    let progress = motion.dropFirst(trace).compactMap { line -> Int? in
+      guard line.hasPrefix("remaining ") else { return nil }
+      return Int(line.dropFirst(10))
+    }
+    let caught =
+      Probe.Timing.caught(samples) && progress.count >= 2
+      && progress[0] > progress[1] && progress[1] > 0
     print(caught ? "PASS caught visibly moving grip" : "OBSERVED moving grip not proven")
     print("PASS two actual rapid drags and cancellations without output")
     try expect(focused(window, title: root.lastPathComponent), "focus lost on rapid drag")
@@ -332,7 +361,14 @@ final class FinderCheck {
     try cancelPickup(since: dragMark)
     try checkFiles(original: original)
     print("PASS press across reattachment and cancellation")
-    try expect(caught, "gesture did not prove motion overlap")
+    if !motionControl && motion.contains("reduceMotion") {
+      try expect(
+        Probe.Timing.stationary(samples) && progress.prefix(2).elementsEqual([0, 0]),
+        "reduced motion pickup not verified")
+      print("PASS static grip with reduced motion during rapid pickup")
+    } else {
+      try expect(caught, "gesture did not prove motion overlap")
+    }
   }
 
   private func cancelPickup(since mark: Int) throws {
@@ -508,6 +544,7 @@ final class FinderCheck {
     try JSONSerialization.data(withJSONObject: file).write(
       to: library, options: .withoutOverwriting)
     child.arguments = ["-AppleLanguages", catchAt == 105 ? "(en)" : "(pt-BR)"]
+    if motionControl { child.arguments?.append("--motion-control") }
     child.environment = ProcessInfo.processInfo.environment.merging(["HOTBAR_LIBRARY": library.path]
     ) { _, new in new }
   }

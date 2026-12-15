@@ -34,12 +34,14 @@ sample = sample[sample.index("  static let png ="):sample.index("  let root:")]
 observe(app / "AppDelegate.swift", "        hotKeys.reconcile(shelf.library)", """
         if hotbarText("Hide") == "Ocultar" { Probe.portuguese.send() }
         if hotbarText("Hide") == "Hide" { Probe.english.send() }
+        MotionCheck.write(MotionCheck.control ? "positiveControl" : "systemPreference")
         MotionCheck.write(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? "reduceMotion" : "motionEnabled")
         MotionCheck.write(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? "reduceTransparency" : "transparencyEnabled")
         Probe.ready.send()""", after=True)
 
 controller = app / "ShelfController.swift"
 observe(controller, "        fileTray?.showRow()", "        DragWitness.show(above: panel)", after=True)
+observe(controller, "        fileTray?.showRow()", '        if panel.isKeyWindow { MotionCheck.write("shelfKey") }', after=True)
 observe(controller, "        panel.orderOut(nil)\n        endSession()", "        DragWitness.panel.orderOut(nil)")
 observe(controller, "        fileTray?.showRow()", "        if fileTray?.filename != nil { Probe.restored.send() }", after=True)
 drag = app / "ShelfDragging.swift"
@@ -102,8 +104,12 @@ observe(view, "\n        updateMaterial()", """
             if glass != nil { Probe.glass.send() }
             else if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { Probe.solid.send() }
         }""", after=True)
-observe(view, "        guard visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {",
-        "        if entering && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { MotionCheck.begin() }")
+preference = "guard visible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {"
+if view.read_text().count(preference) != 1:
+    raise SystemExit("Review the grip preference input")
+view.write_text(view.read_text().replace(preference, "guard visible, !MotionCheck.reduceGrip else {"))
+observe(view, "        guard visible, !MotionCheck.reduceGrip else {",
+        "        if entering && MotionCheck.reduceGrip { MotionCheck.begin() }")
 observe(view, '        layer?.add(reveal, forKey: "dragGrip")', '        MotionCheck.begin()', after=True)
 observe(view, "        updatePromptColor()\n        needsDisplay = true\n    }", """
         MotionCheck.layout(compact: compact, icon: icon, label: label, hint: hint, hide: hide,

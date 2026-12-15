@@ -3,6 +3,10 @@ import HotbarCore
 import QuartzCore
 
 enum MotionCheck {
+  static let control = CommandLine.arguments.contains("--motion-control")
+  static var reduceGrip: Bool {
+    !control && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  }
   static var document: CGRect?
   static var title: CGPoint?
   static var start: TimeInterval?
@@ -23,16 +27,18 @@ enum MotionCheck {
     let elapsed = Int(((now - start) * 1000).rounded(.down))
     let delay = Int(((now - event.timestamp) * 1000).rounded())
     let state: String
-    if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    let shift = abs(grip.layer?.presentation()?.transform.m41 ?? 0)
+    if reduceGrip && grip.layer?.animation(forKey: "dragGrip") == nil {
       state = "reduced"
     } else if grip.layer?.animation(forKey: "dragGrip") == nil {
       state = "absent"
-    } else if let frame = grip.layer?.presentation(), abs(frame.transform.m41) > 0.00001 {
+    } else if shift > 0.00001 {
       state = "moving"
     } else {
       state = "installed"
     }
     write("\(phase) \(elapsed) \(state) \(delay)")
+    write("remaining \(Int((shift * 1_000_000).rounded()))")
   }
 
   static func layout(

@@ -23,10 +23,12 @@ git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$c
 mkdir "$work/product"
 git archive "$candidate" | tar -x -C "$work/product"
 status=0
-check 'Product build' xcodebuild -quiet -project "$work/product/Hotbar.xcodeproj" -scheme Hotbar \
-    -configuration Debug -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build || status=1
-check 'Product tests' swift test --package-path "$work/product/HotbarCore" || status=1
-grep -oE 'Test run with [0-9]+ tests in [0-9]+ suites passed' "$log" || true
+if [[ "${1:-}" != motion ]]; then
+    check 'Product build' xcodebuild -quiet -project "$work/product/Hotbar.xcodeproj" -scheme Hotbar \
+        -configuration Debug -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build || status=1
+    check 'Product tests' swift test --package-path "$work/product/HotbarCore" || status=1
+    grep -oE 'Test run with [0-9]+ tests in [0-9]+ suites passed' "$log" || true
+fi
 prepared="$work/observed"
 check 'Prepare' python3 -I Tools/TrayHandoff/Hosted/observe.py "$work/product" "$prepared"
 check 'Contracts' swift test --package-path Tools/TrayHandoff --scratch-path "$work/tests"
@@ -46,19 +48,28 @@ trial() {
     fi
     "$driver" tray-finder --immediate --app "$target" "$@" >"$log" 2>&1 || code=$?
     grep -E '^((PASS|OBSERVED) [a-zA-Z ,;_]+|rejection point [0-9]+|\{"signals":\["[a-zA-Z",]*\]\}|hotbar-drive: (setup|refused): [a-zA-Z ,;]+)$' "$log" || true
-    grep -E '^MOTION ((press|lift) -?[0-9]+ (reduced|absent|installed|moving) -?[0-9]+|(card|row) (name|status|failure) (fits|clipped) (aligned|shifted)|reduceMotion|motionEnabled|reduceTransparency|transparencyEnabled|belowThreshold)$' "$log" | uniq || true
+    grep -E '^MOTION ((press|lift) -?[0-9]+ (reduced|absent|installed|moving) -?[0-9]+|remaining [0-9]+|(card|row) (name|status|failure) (fits|clipped) (aligned|shifted)|reduceMotion|motionEnabled|reduceTransparency|transparencyEnabled|belowThreshold|systemPreference|positiveControl|shelfKey)$' "$log" | uniq || true
     grep -E '^IDLE (base|product|held) seconds [0-9.]+ cpu [0-9.]+ interrupts [0-9.]+ package [0-9.]+ mb [0-9.]+$' "$log" || true
     echo "Finder driver exit $code"
     return "$code"
 }
-echo 'Same-session repeat'
-trial || status=1
-echo 'Independent different-content conflict'
-trial --conflict yes || status=1
+if [[ "${1:-}" != motion ]]; then
+    echo 'Same-session repeat'
+    trial || status=1
+    echo 'Independent different-content conflict'
+    trial --conflict yes || status=1
+fi
 echo 'Quick re-grab at the left edge, 45 ms target'
 trial --early yes || status=1
 echo 'Quick re-grab at the right edge, 105 ms target'
 trial --late yes || status=1
+if [[ "${1:-}" == motion ]]; then
+    echo 'Separate motion-enabled grip control, 45 ms target'
+    trial --early yes --motion-control yes || status=1
+    echo 'Separate motion-enabled grip control, 105 ms target'
+    trial --late yes --motion-control yes || status=1
+    exit "$status"
+fi
 app="$work/product-build/Build/Products/Debug/Hotbar.app"
 if [[ -d "$app" ]]; then
     trap '"$driver" cleanup >/dev/null 2>&1' EXIT

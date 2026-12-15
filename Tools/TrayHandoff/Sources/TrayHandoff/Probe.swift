@@ -39,6 +39,12 @@ nonisolated enum Probe: String {
       else { return false }
       return samples.prefix(2).allSatisfy { (0..<150).contains($0.elapsed) && $0.state == "moving" }
     }
+
+    static func stationary(_ samples: [Self]) -> Bool {
+      samples.count >= 2 && samples[0].phase == "press" && samples[1].phase == "lift"
+        && samples[0].elapsed <= samples[1].elapsed
+        && samples.prefix(2).allSatisfy { (0..<150).contains($0.elapsed) && $0.state == "reduced" }
+    }
   }
 
   enum Miss: String {

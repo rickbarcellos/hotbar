@@ -4,6 +4,18 @@ import Testing
 @testable import TrayHandoff
 
 struct ProbeTests {
+  @Test func reducedMotionIsNotMovingEvidence() {
+    let reduced = ["press 44 reduced 0", "lift 69 reduced 1"].compactMap(Probe.Timing.init)
+    #expect(Probe.Timing.stationary(reduced))
+    #expect(!Probe.Timing.caught(reduced))
+    #expect(
+      !Probe.Timing.stationary(
+        ["press 90 moving 1", "lift 110 moving 2"].compactMap(Probe.Timing.init)))
+    #expect(
+      !Probe.Timing.stationary(
+        ["press 92 reduced 1", "lift 160 reduced 2"].compactMap(Probe.Timing.init)))
+  }
+
   @Test func onlyAnObservedMovingGripCounts() {
     func caught(_ lines: [String]) -> Bool {
       Probe.Timing.caught(lines.compactMap(Probe.Timing.init))
