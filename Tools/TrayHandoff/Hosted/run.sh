@@ -19,7 +19,7 @@ check() {
 }
 candidate=3f55b814e10a9ad390b6fb312805c06cd14fbe0c
 tree=ae87d747911c1c38a2b6f60d4e530854e5e1b1df
-if [[ "${1:-}" == static ]]; then
+if [[ "${1:-}" == static || "${1:-}" == static-edges ]]; then
     candidate=306f2aa0ae21e612f7e218a14958ac79da7ff52e
     tree=1962f4674167b3ef7378bc41b6ead40805a1bf5c
 fi
@@ -28,7 +28,7 @@ git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$c
 mkdir "$work/product"
 git archive "$candidate" | tar -x -C "$work/product"
 status=0
-if [[ "${1:-}" != motion ]]; then
+if [[ "${1:-}" != motion && "${1:-}" != static-edges ]]; then
     check 'Product build' xcodebuild -quiet -project "$work/product/Hotbar.xcodeproj" -scheme Hotbar \
         -configuration Debug -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build || status=1
     check 'Product tests' swift test --package-path "$work/product/HotbarCore" || status=1
@@ -58,7 +58,7 @@ trial() {
     echo "Finder driver exit $code"
     return "$code"
 }
-if [[ "${1:-}" != motion ]]; then
+if [[ "${1:-}" != motion && "${1:-}" != static-edges ]]; then
     echo 'Same-session repeat'
     trial || status=1
     echo 'Independent different-content conflict'
@@ -77,18 +77,29 @@ if [[ "${1:-}" == motion ]]; then
 fi
 app="$work/product-build/Build/Products/Debug/Hotbar.app"
 cases=(K7 A1 A2 A3 A4 A5 A8 A9 H2 H3 K3 K6)
-if [[ "${1:-}" == static ]]; then
+if [[ "${1:-}" == static || "${1:-}" == static-edges ]]; then
     cases+=(R4)
     release="$work/product-build/Build/Products/Release/Hotbar.app"
     if check 'Release build' xcodebuild -quiet -project "$work/product/Hotbar.xcodeproj" -scheme Hotbar \
         -configuration Release -derivedDataPath "$work/product-build" -disableAutomaticPackageResolution build; then
         check 'Release version and languages' python3 -I Tools/TrayHandoff/Hosted/bundle.py "$release" || status=1
-        check 'Release welcome and quit' swift "$work/product/Tools/Distribution/smoke.swift" "$release" || status=1
-        check 'Release Portuguese welcome and quit' swift "$work/product/Tools/Distribution/smoke.swift" "$release" pt-BR || status=1
+        for marker in NSFilePromiseProvider FileTrayPanel; do
+            if LC_ALL=C grep -aFq "$marker" "$release/Contents/MacOS/Hotbar"; then
+                echo "$marker passed"
+            else
+                echo "$marker failed"
+                status=1
+            fi
+        done
+        if [[ "${1:-}" == static ]]; then
+            check 'Release welcome and quit' swift "$work/product/Tools/Distribution/smoke.swift" "$release" || status=1
+            check 'Release Portuguese welcome and quit' swift "$work/product/Tools/Distribution/smoke.swift" "$release" pt-BR || status=1
+        fi
     else
         status=1
     fi
 fi
+if [[ "${1:-}" == static-edges ]]; then exit "$status"; fi
 if [[ -d "$app" ]]; then
     trap '"$driver" cleanup >/dev/null 2>&1' EXIT
     check 'Isolated launch' "$driver" launch --app "$app" --out "$work/evidence"

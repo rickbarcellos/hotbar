@@ -224,6 +224,13 @@ final class FinderCheck {
     try input.move(to: start)
     let confirmed = try item(["Cover", "Cover.png"], in: window)
     try expect(start == confirmed, "source moved before mouse down")
+    let fixed = catchAt != nil && motion.contains("staticGrip")
+    if fixed {
+      guard focused(window, title: root.lastPathComponent),
+        let hit = AX.element(at: start), AX.pid(hit) == finder,
+        let target: AXUIElement = AX.get(hit, kAXWindowAttribute), CFEqual(target, window)
+      else { throw DriveError.refused("source not in the generated Finder window") }
+    }
     let drag = NSPasteboard(name: .drag)
     let generation = drag.changeCount
     try input.mouseDown(at: start)
@@ -237,6 +244,9 @@ final class FinderCheck {
     try input.hold(0.2)
     try input.drag(to: CGPoint(x: start.x + 30, y: start.y))
     try input.hold(0.2)
+    if fixed {
+      try wait("Finder did not initiate the source drag") { drag.changeCount != generation }
+    }
     let dragChanged = drag.changeCount != generation
     print(dragChanged ? "OBSERVED new drag generation" : "OBSERVED unchanged drag generation")
     try input.press("opt+shift+space")
@@ -320,12 +330,13 @@ final class FinderCheck {
       return top.pid == child.processIdentifier && top.bounds.width == 240
         && top.bounds.height == 52
     }
+    let fixed = motion.contains("staticGrip")
+    let mark = events.count
     let target = origin + Double(milliseconds) / 1000
     let remaining = target - ProcessInfo.processInfo.systemUptime
     if remaining > 0 { try input.hold(remaining) }
-    let mark = events.count
     try input.mouseDown(at: point)
-    try input.hold(0.021)
+    if !fixed { try input.hold(0.021) }
     try input.drag(to: CGPoint(x: point.x, y: point.y - 14), duration: 0.01)
     try cancelPickup(since: mark)
     let frame = try compact(since: beginning)
