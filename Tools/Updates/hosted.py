@@ -145,12 +145,12 @@ def dependencies(binary, enabled, expect=check, read=evaluate):
                for dep in paths), "dependencyOrigin")
 
 
-def measure(contents, label):
+def measure(contents, label, status="PASS"):
     files = sorted(p for p in contents.rglob("*") if not p.is_symlink() and p.is_file())
     data = b"".join(p.read_bytes() for p in files)
     sizes = [sum(len(zlib.compress(data[i:i + block], 6)) for i in range(0, len(data), block))
              for block in (len(data), 1048576, 131072)]
-    announce(f"PASS {label} files {len(files)} bytes {len(data)} zlib " + " ".join(map(str, sizes)))
+    announce(f"{status} {label} files {len(files)} bytes {len(data)} zlib " + " ".join(map(str, sizes)))
 
 
 def localization(contents, enabled, expect=check, read=evaluate):
@@ -174,6 +174,93 @@ def localization(contents, enabled, expect=check, read=evaluate):
             keys.append(set(raw))
         if len(keys) == 2:
             expect(keys[0] == keys[1], "translationKeys")
+
+
+def inspect_names(data):
+    check(struct.unpack_from("<II", data) == (0xfeedfacf, 0x100000c), "arm64 image")
+    count, size = struct.unpack_from("<II", data, 16)
+    end = 32 + size
+    cursor = 32
+    sections = []
+    strings = None
+    for _ in range(count):
+        kind, length = struct.unpack_from("<II", data, cursor)
+        check(8 <= length <= end - cursor and end <= len(data), "load command")
+        if kind == 0x19:
+            number, = struct.unpack_from("<I", data, cursor + 64)
+            check(length == 72 + number * 80, "section count")
+            for i in range(number):
+                pos = cursor + 72 + i * 80
+                name, segment, _, nbytes, start = struct.unpack_from("<16s16sQQI", data, pos)
+                if start and nbytes:
+                    sections.append((start, start + nbytes, name.rstrip(b"\0"), segment.rstrip(b"\0")))
+        elif kind == 2:
+            strings = struct.unpack_from("<4I", data, cursor + 8)
+        cursor += length
+    check(cursor == end and strings is not None, "symbol table")
+    symbols, nsyms, start, length = strings
+    limit = start + length
+    check(symbols + 16 * nsyms <= len(data) and limit <= len(data), "symbol bounds")
+    names = {}
+    imports = 0
+    for i in range(nsyms):
+        index, kind = struct.unpack_from("<IB", data, symbols + i * 16)
+        if not index:
+            continue
+        offset = start + index
+        stop = data.find(b"\0", offset, limit)
+        check(stop >= offset, "symbol terminator")
+        symbol = data[offset:stop]
+        if kind & 0xee == 0 and symbol == b"_OBJC_CLASS_$_SPUUpdater":
+            imports += 1
+        if b"HotbarUpdates" in symbol:
+            category = {0x66: "linkDebugObject", 0x64: "linkDebugSource"}.get(kind)
+            if category is None:
+                category = "linkDebugRecord" if kind & 0xe0 else (
+                    "linkDefined" if kind & 0x0e == 0x0e else "linkOtherSymbol")
+            names[offset + symbol.index(b"HotbarUpdates")] = category
+    result = {}
+    for hit in re.finditer(b"HotbarUpdates", data):
+        pos = hit.start()
+        category = names.get(pos, "linkString" if start <= pos < limit else "outsideSections")
+        for low, high, section, segment in sections:
+            if not low <= pos < high:
+                continue
+            category = "otherSection"
+            if section == b"__cstring":
+                category = "cstringSource" if data.startswith(b".swift\0", hit.end()) else "cstringLiteral"
+            elif section == b"__text":
+                category = "instructions"
+            elif section.startswith(b"__swift5"):
+                category = "swiftMetadata"
+            elif section.startswith(b"__objc"):
+                category = "objcMetadata"
+            elif segment == b"__DWARF":
+                category = "debugSection"
+            elif section == b"__const":
+                category = "constantData"
+            break
+        result[category] = result.get(category, 0) + 1
+    return result, imports
+
+
+def describe_image(data, label):
+    hits, imports = inspect_names(data)
+    announce(f"OBS {label} driverHits {sum(hits.values())} clientImports {imports}")
+    for category, count in sorted(hits.items()):
+        announce(f"OBS {label} {category} {count}")
+    return imports
+
+
+def driver_symbols(binary, label):
+    symbols = stage.run("xcrun", "nm", "-n", binary)
+    names = [line.split()[-1] for line in symbols.splitlines() if line.strip() and "$s" in line]
+    check(names, "Swift symbols")
+    text = subprocess.check_output(["xcrun", "swift-demangle", "--compact"],
+                                   input="\n".join(names) + "\n", text=True)
+    count = sum("Hotbar.HotbarUpdates" in name for name in text.splitlines())
+    announce(f"OBS {label} swiftDriverSymbols {count}")
+    return count
 
 
 def normal(work):
@@ -208,12 +295,31 @@ def normal(work):
         for token, label in [(b"SPUUpdater", "clientSymbol"), (b"127.0.0.1:41738", "loopback"),
                              (b"HotbarUpdates", "driverName"), (b"UpdateSettings", "viewName")]:
             expect(token not in data, label)
+        imports = read("imageRead", lambda: describe_image(data, "control"))
+        if imports is not None:
+            expect(imports == 0, "clientImport")
     expect(not list(contents.rglob("Sparkle*")), "framework")
     expect(not list(contents.rglob("Updates.strings")), "updateTables")
     localization(contents, False, expect, read)
-    if not failures:
-        measure(contents, "ordinary")
+    if not failures or failures == ["driverName"]:
+        measure(contents, "ordinary", "OBS" if failures else "PASS")
     return not failures
+
+
+def disabled_sources():
+    result = stage.run("xcrun", "swiftc", "-parse-as-library", "-emit-sil", "-whole-module-optimization",
+                       "-swift-version", "6", "-O", "-module-name", "Disabled",
+                       repo / "Hotbar/HotbarUpdates.swift", repo / "Hotbar/UpdateSettings.swift", "-o", "-")
+    check("sil_stage canonical" in result, "compiler output")
+    check(not re.search(r"^sil(?: |_(?:global|vtable|witness_table) )", result, re.M), "compiled implementation")
+
+
+def compare_symbols(work):
+    normal = work / "normal/Build/Products/Release/Hotbar.app/Contents/MacOS/Hotbar"
+    enabled = work / "pair/19/Hotbar.app/Contents/MacOS/Hotbar"
+    control_count = driver_symbols(normal, "control")
+    positive_count = driver_symbols(enabled, "enabled")
+    check(control_count == 0 and positive_count > 0, "runtime symbols")
 
 
 def pair(work):
@@ -303,11 +409,33 @@ def exercise(work, locale):
     path = work / locale
     run = subprocess.run([work / "exercise", path / "Hotbar.app", path, locale], capture_output=True, timeout=130)
     lives = []
+    signals = set()
     for line in run.stdout.decode(errors="replace").splitlines():
         if re.fullmatch(r"(?:PASS|FAIL) [A-Za-z]+", line):
             announce(locale + " " + line)
-            lives.append(line)
-    return run.returncode == 0 and lives == ["PASS " + name for name in visits[locale]]
+            if " signal" in line:
+                signals.add(line)
+            else:
+                lives.append(line)
+    complete = lives == ["PASS " + name for name in visits[locale]]
+    if locale == "model":
+        return complete and not signals and run.returncode == 0
+    scoped = {"EditorForeground", "EditorElementOwner", "EditorTextArea", "EditorScopedFocus",
+              "StartupOwnership", "PassiveOwnership", "SettingsScopedFocus", "SettingsForeground",
+              "SettingsElementOwner"}
+    system = {"EditorSystemFocus", "SettingsSystemFocus"}
+    controls = {"LocalizedGeneral", "LocalizedOffer", "ClosedPending", "EnabledSwitch", "DisabledSwitch",
+                "ManualStillOff"}
+    verdicts = []
+    for label, required in [("controls", controls), ("scopedFocus", scoped), ("systemFocus", system)]:
+        passed = complete and all("PASS signal" + key in signals for key in required)
+        if label == "systemFocus":
+            passed = passed and not any("SystemAXUnavailable" in row for row in signals)
+        if label == "scopedFocus":
+            passed = passed and not any(row.startswith("FAIL signal") and "System" not in row for row in signals)
+        announce(locale + (" PASS " if passed else " FAIL ") + label)
+        verdicts.append(passed)
+    return all(verdicts) and run.returncode == 0 and not any(row.startswith("FAIL") for row in signals)
 
 
 def main(work):
@@ -316,10 +444,15 @@ def main(work):
     announce("PASS arm64")
     source = trial("pinned", lambda: inputs(work))
     control = trial("control", lambda: normal(work))
+    disabled = trial("disabledSources", disabled_sources)
     staged = source and trial("pair", lambda: pair(work))
+    positive = staged and trial("enabledImport", lambda: check(
+        describe_image((work / "pair/19/Hotbar.app/Contents/MacOS/Hotbar").read_bytes(), "enabled") > 0,
+        "positive import"))
+    symbols = staged and trial("driverSymbols", lambda: compare_symbols(work))
     built = trial("host", lambda: debug(work))
     ui = [trial("case" + name, lambda: exercise(work, name)) for name in visits] if built else []
-    return control and staged and built and all(ui)
+    return control and disabled and staged and positive and symbols and built and all(ui)
 
 
 if __name__ == "__main__":

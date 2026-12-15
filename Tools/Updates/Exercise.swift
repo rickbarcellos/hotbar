@@ -10,6 +10,17 @@ struct Failure: Error {
 @MainActor
 @main
 struct Exercise {
+    static var missingSignals: Set<String> = []
+    static var verifiedSignals: Set<String> = []
+
+    func record(_ name: String, passed: Bool) {
+        if passed {
+            if Self.verifiedSignals.insert(name).inserted { print("PASS signal\(name)") }
+        } else if Self.missingSignals.insert(name).inserted {
+            print("FAIL signal\(name)")
+        }
+    }
+
     let app: URL
     let folder: URL
     let language: String
@@ -36,6 +47,7 @@ struct Exercise {
         do {
             try await Exercise(app: URL(fileURLWithPath: args[1]), folder: URL(fileURLWithPath: args[2]),
                                language: args[3]).run()
+            if !missingSignals.isEmpty { exit(1) }
         } catch let error as Failure {
             print("FAIL \(error.check)")
             exit(1)
@@ -63,15 +75,51 @@ struct Exercise {
     }
 
     func focusFailure(_ id: pid_t, editor: Bool = false) -> String? {
+        guard AXIsProcessTrusted() else { return "AccessLost" }
         guard let front = World.frontmost() else { return "ForegroundUnavailable" }
         guard front.pid == id else { return "ForegroundMismatch" }
-        guard let active: AXUIElement = AX.get(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute)
-        else { return "AXUnavailable" }
-        guard AX.pid(active) == id else { return "AXMismatch" }
-        if editor {
-            guard let text: AXUIElement = AX.get(active, kAXFocusedUIElementAttribute),
-                  AX.pid(text) == id, AX.role(text) == "AXTextArea" else { return "TextAreaFocus" }
+        let role = editor ? "Editor" : "Settings"
+        record(role + "Foreground", passed: true)
+        let owner = AXUIElementCreateApplication(id)
+        let active: AXUIElement? = AX.get(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute)
+        if let active {
+            guard AX.pid(active) == id else { return "AXMismatch" }
+            if editor {
+                guard let text: AXUIElement = AX.get(active, kAXFocusedUIElementAttribute),
+                      AX.pid(text) == id, AX.role(text) == "AXTextArea" else { return "TextAreaFocus" }
+            }
+            record(role + "SystemFocus", passed: true)
+        } else {
+            record(role + "SystemAXUnavailable", passed: false)
         }
+        let window: AXUIElement? = AX.get(owner, kAXFocusedWindowAttribute)
+        if let window, AX.pid(window) != id { return "ScopedWindowMismatch" }
+        if editor {
+            guard let owned = World.mainWindow(pid: id), AX.pid(owned) == id,
+                  let area = World.textArea(pid: id), AX.pid(area) == id else { return "EditorOwnership" }
+            if window == nil { record("EditorWindowUnavailable", passed: false) }
+            guard let text: AXUIElement = AX.get(owner, kAXFocusedUIElementAttribute) else {
+                record("EditorElementUnavailable", passed: false)
+                return nil
+            }
+            guard AX.pid(text) == id else { return "ScopedElementMismatch" }
+            record("EditorElementOwner", passed: true)
+            guard AX.role(text) == "AXTextArea" else {
+                record("EditorNotTextArea", passed: false)
+                return nil
+            }
+            record("EditorTextArea", passed: true)
+            if window == nil { return nil }
+        } else {
+            guard let window, matches(window, general) else { return "WindowTitle" }
+            if let element: AXUIElement = AX.get(owner, kAXFocusedUIElementAttribute) {
+                guard AX.pid(element) == id else { return "ScopedElementMismatch" }
+                record("SettingsElementOwner", passed: true)
+            } else {
+                record("SettingsElementUnavailable", passed: false)
+            }
+        }
+        record(role + "ScopedFocus", passed: true)
         return nil
     }
 
@@ -121,8 +169,8 @@ struct Exercise {
 
     func controls(_ id: pid_t) -> [AXUIElement] {
         guard focusFailure(id) == nil, let window: AXUIElement = AX.get(AXUIElementCreateApplication(id), kAXFocusedWindowAttribute),
-              matches(window, general) else { return [] }
-        return AX.all(window, depth: 20) { _ in true }
+              AX.pid(window) == id, matches(window, general) else { return [] }
+        return AX.all(window, depth: 20) { AX.pid($0) == id }
     }
 
     func button(_ nodes: [AXUIElement], _ name: String) -> AXUIElement? {
@@ -161,7 +209,7 @@ struct Exercise {
     func press(_ id: pid_t, _ title: String, _ label: String) throws {
         let nodes = controls(id)
         guard let element = title == automatic ? toggle(nodes) : button(nodes, title),
-              AX.pid(element) == id, AX.press(element) else { throw Failure(label) }
+              AX.pid(element) == id, focusFailure(id) == nil, AX.press(element) else { throw Failure(label) }
     }
 
     func offer(_ id: pid_t) async throws {
@@ -241,6 +289,7 @@ struct Exercise {
         try await Task.sleep(nanoseconds: 800_000_000)
         try await command(visit)
         if let reason = focusFailure(editor, editor: true) { throw Failure("startup" + reason) }
+        record("StartupOwnership", passed: true)
         if visit == "allowed" {
             try await command("schedule")
             for _ in 0..<10 {
@@ -248,16 +297,19 @@ struct Exercise {
                 if let reason = focusFailure(editor, editor: true) { throw Failure("passive" + reason) }
             }
             try await command("passive")
+            record("PassiveOwnership", passed: true)
             print("PASS passive")
         }
         AX.set(AXUIElementCreateApplication(id), kAXFrontmostAttribute, kCFBooleanTrue)
         try await command("settings")
         try await verify(id, visit == "allowed", available: visit == "allowed")
+        record("LocalizedGeneral", passed: true)
         switch visit {
         case "fresh":
             try await command("close")
             try await command("menu")
             try await offer(id)
+            record("LocalizedOffer", passed: true)
             try press(id, decline, "decline")
             try await verify(id, false)
             try await command("dismissed")
@@ -269,21 +321,25 @@ struct Exercise {
             }
             try await command("close")
             try await command("cancelled")
+            record("ClosedPending", passed: true)
             try await command("settings")
             try await verify(id, false)
         case "declined":
             try press(id, automatic, "enable")
             try await verify(id, true)
             try await command("opted")
+            record("EnabledSwitch", passed: true)
         case "allowed":
             try press(id, automatic, "disable")
             try await verify(id, false)
             try await command("disabled")
+            record("DisabledSwitch", passed: true)
         default:
             try press(id, check, "manualAfterRevocation")
             try await offer(id)
             try await command("close")
             try await command("manualAfterOff")
+            record("ManualStillOff", passed: true)
             try await command("settings")
             try await verify(id, false)
         }
