@@ -49,6 +49,7 @@ final class ShelfController {
     /// The page menu, a context menu or an icon drag is up: Pointer leaves waits for it to end.
     private var menuOpen = false
     private var dragging = false
+    private var fileTray: FileTray?
     /// An open panel (Locate…, Add App…) is up over the shelf: it stays open whatever Closes on says (Paper 20r).
     private var openPanelUp = false
     private let menuActions = MenuActions()
@@ -198,6 +199,7 @@ final class ShelfController {
             }
         }
         if library.settings.stayOpen.closesWhenPointerLeaves { watchPointer() }
+        fileTray?.showRow()
         signposter.endInterval("finishShow", interval)
     }
 
@@ -225,6 +227,7 @@ final class ShelfController {
         case .esc, .sameTrigger, .pointerLeft, .outsideClick(inDockBand: true, _): handBack()
         }
         checkPresence()
+        fileTray?.dismissed(dismissal)
         onHide?(dismissal.reason)
     }
 
@@ -278,7 +281,7 @@ final class ShelfController {
     }
 
     private var otherWindowOpen: Bool {
-        NSApp.windows.contains { $0 !== panel && !anchors.contains($0) && $0.isVisible }
+        NSApp.windows.contains { $0 !== panel && !($0 is FileTrayPanel) && !anchors.contains($0) && $0.isVisible }
     }
 
     /// Seeds from the app in front at launch and follows every activation of another app. Nothing on the open path.
@@ -307,7 +310,10 @@ final class ShelfController {
         let placement = placement
         let frame = band(on: screen).shelfFrame(size: view.layout.size, strip: view.stripHeight, placement: placement, dockAnchor: dockAnchors[display],
                                                 freeOrigin: placement == .free ? freeOrigins[display] : nil)
-        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        if panel.frame != frame {
+            panel.setFrame(frame, display: false)
+            fileTray?.reposition()
+        }
     }
 
     /// A drag of the header let go: the shelf opens there on this display from now on.
@@ -363,9 +369,15 @@ final class ShelfController {
             recheckPointer()
         case let .contextMenu(index, event): contextMenu(index, event: event)
         case let .drag(drag): dragged(drag)
+        case let .fileOffer(url, sequence):
+            if fileTray == nil { fileTray = FileTray(shelf: self) }
+            fileTray?.offer(url, sequence: sequence)
+        case let .fileDragEnded(sequence): fileTray?.ended(sequence)
         case let .edit(edits, reason): apply(edits, reason: reason)
         case let .notice(action): closeNotice(showingFile: action == .showFile)
-        case .moved: saveFreeOrigin()
+        case .moved:
+            saveFreeOrigin()
+            fileTray?.reposition()
         case let .search(text): searchChanged(text)
         case .filterMenu: openFilterMenu()
         case let .filterPicked(filter): pickFilter(filter)
@@ -681,7 +693,7 @@ final class ShelfController {
     /// Where the pointer is decides, not which window is under it: a window that opens over the shelf under a still
     /// pointer (a launched app's) sends the tracking area an exit, but the pointer hasn't left.
     private func pointerMoved() {
-        let inside = panel.frame.contains(NSEvent.mouseLocation)
+        let inside = panel.frame.contains(NSEvent.mouseLocation) || fileTray?.holdsPointer == true
         guard inside != pointerInside else { return }
         pointerInside = inside
         pointer(inside: inside)
@@ -722,12 +734,12 @@ final class ShelfController {
             pointerInside = true
             return
         }
-        guard !menuOpen, !dragging, !openPanelUp, !popover.isShown, !session.filterMenuOpen else { return }
+        guard !menuOpen, !dragging, !openPanelUp, !popover.isShown, !session.filterMenuOpen, fileTray?.holdsPointer != true else { return }
         dismiss(.pointerLeft)
     }
 
     /// Something that held the shelf open ended: if the pointer is still away, the wait starts over.
-    private func recheckPointer() {
+    func recheckPointer() {
         guard state.isShown, pointerStay != nil, pointerCheck == nil, !panel.frame.contains(NSEvent.mouseLocation) else { return }
         pointer(inside: true)
         pointer(inside: false)
@@ -792,6 +804,7 @@ final class ShelfController {
             frame.origin.y = max(visible.minY, visible.maxY - DockBand.gap - frame.height)
         }
         panel.setFrame(frame, display: true)
+        fileTray?.reposition()
     }
 
     // MARK: Notice

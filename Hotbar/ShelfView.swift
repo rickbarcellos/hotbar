@@ -53,6 +53,8 @@ final class ShelfView: NSView, NSDraggingSource {
         /// A right-click on the plain page under the header: the icon under it, or nil for empty space (Paper 20p, 20q).
         case contextMenu(Int?, NSEvent)
         case drag(DragEvent)
+        case fileOffer(URL, sequence: Int)
+        case fileDragEnded(Int)
         /// A drop to apply; reason is the remove line's reason.
         case edit([Edit], reason: String?)
         case notice(NoticeAction)
@@ -254,7 +256,10 @@ final class ShelfView: NSView, NSDraggingSource {
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { showsResults ? [] : dragUpdated(sender) }
     override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragExited(sender) }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { performDrop(sender) }
-    override func draggingEnded(_ sender: any NSDraggingInfo) { dragEnded() }
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        onEvent?(.fileDragEnded(sender.draggingSequenceNumber))
+        dragEnded()
+    }
 
     /// The open path: only the strip's precomputed state for the page.
     func open(on page: Int) {

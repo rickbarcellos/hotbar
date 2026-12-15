@@ -24,7 +24,8 @@ struct Exercise {
     let app: URL
     let folder: URL
     let language: String
-    var portuguese: Bool { language == "pt-BR" }
+    var portuguese: Bool { language.hasSuffix("pt-BR") }
+    var transfer: Bool { language.hasPrefix("copy") || language.hasPrefix("clear") }
     var general: String { portuguese ? "Geral" : "General" }
     var check: String { portuguese ? "Buscar Atualizações…" : "Check for Updates…" }
     var automatic: String { portuguese ? "Buscar atualizações automaticamente" : "Check for updates automatically" }
@@ -41,7 +42,7 @@ struct Exercise {
 
     static func main() async {
         let args = CommandLine.arguments
-        guard args.count == 4, ["model", "en", "pt-BR"].contains(args[3]),
+        guard args.count == 4, ["model", "en", "pt-BR", "copyen", "copypt-BR", "clearen", "clearpt-BR"].contains(args[3]),
               ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted",
               AXIsProcessTrusted() else { print("FAIL preflight"); exit(1) }
         do {
@@ -246,9 +247,13 @@ struct Exercise {
         let editorPath = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
         let editor = try await NSWorkspace.shared.openApplication(at: editorPath, configuration: config)
         do {
-            for visit in ["fresh", "declined", "allowed", "revoked"] {
+            for visit in transfer ? ["interlock"] : ["fresh", "declined", "allowed", "revoked"] {
                 try await prepareEditor(editor)
-                try await session(visit, editor.processIdentifier)
+                if transfer {
+                    try await traySession(editor.processIdentifier)
+                } else {
+                    try await session(visit, editor.processIdentifier)
+                }
                 guard try Data(contentsOf: library) == original else { throw Failure("library") }
                 print("PASS \(visit)")
             }
@@ -267,7 +272,7 @@ struct Exercise {
         config.activates = false
         config.addsToRecentItems = false
         config.createsNewApplicationInstance = true
-        let locale = language == "model" ? "en" : language
+        let locale = portuguese ? "pt-BR" : "en"
         config.arguments = ["-AppleLanguages", "(\"\(locale)\")", "-ApplePersistenceIgnoreState", "YES"]
         config.environment = ["HOTBAR_LIBRARY": library.path, "HOTBAR_TEST_HOST": "local",
                               "HOTBAR_STATE_LOG": folder.appendingPathComponent("state.jsonl").path]
@@ -280,6 +285,97 @@ struct Exercise {
         try await command(step)
         guard target.terminate() else { throw Failure("terminate") }
         try await until("exit") { target.isTerminated }
+    }
+
+    func trayOffer(_ id: pid_t, blocked: Bool) async throws {
+        let instruction = portuguese
+            ? "A bandeja está em uso. Conclua a transferência ou clique em Limpar no painel e tente de novo."
+            : "File Tray is in use. Finish the transfer or choose Clear on the shelf, then try again."
+        try await waitForFocus(id)
+        try await until(blocked ? "installDisabled" : "installEnabled") {
+            let nodes = controls(id)
+            guard let install = button(nodes, accept), let enabled: NSNumber = AX.get(install, kAXEnabledAttribute),
+                  let later = button(nodes, decline), let canDecline: NSNumber = AX.get(later, kAXEnabledAttribute),
+                  canDecline.boolValue, enabled.boolValue == !blocked,
+                  nodes.contains(where: { matches($0, availability) }) else { return false }
+            return true
+        }
+        let nodes = controls(id)
+        let copy = nodes.first { AX.role($0) == kAXStaticTextRole && matches($0, instruction) }
+        if blocked {
+            guard let copy, let frame = AX.frame(copy), frame.width > 0, frame.height > 0,
+                  let window: AXUIElement = AX.get(AXUIElementCreateApplication(id), kAXFocusedWindowAttribute),
+                  let rect = AX.frame(window), rect.insetBy(dx: -1, dy: -1).contains(frame)
+            else { throw Failure("explanation") }
+        } else if copy != nil {
+            throw Failure("staleExplanation")
+        }
+    }
+
+    func traySession(_ editor: pid_t) async throws {
+        let target = try await launch()
+        defer { if !target.isTerminated { target.terminate() } }
+        let id = target.processIdentifier
+        let copying = language.hasPrefix("copy")
+        try await Task.sleep(nanoseconds: 800_000_000)
+        try await command("fresh")
+        if let reason = focusFailure(editor, editor: true) { throw Failure("startup" + reason) }
+        record("StartupOwnership", passed: true)
+        AX.set(AXUIElementCreateApplication(id), kAXFrontmostAttribute, kCFBooleanTrue)
+        try await command("settings")
+        try await verify(id, false)
+        try press(id, check, "trayManual")
+        try await offer(id)
+        try await command("trayOpen")
+        try await command("trayPark")
+        record("BlockedValidation", passed: true)
+        try await command("trayHeld")
+        try await command("settings")
+        try await trayOffer(id, blocked: true)
+        record("ParkedExplanation", passed: true)
+        try await command("trayHide")
+        try await trayOffer(id, blocked: true)
+        record("HiddenExplanation", passed: true)
+        try press(id, decline, "trayDecline")
+        try await verify(id, false)
+        try await command("trayKept")
+        try press(id, check, "trayRecheck")
+        try await trayOffer(id, blocked: true)
+        try await command("trayRestore")
+        try await command("trayCancelDrag")
+        try await command("settings")
+        try await trayOffer(id, blocked: true)
+        record("CanceledDragRetained", passed: true)
+        if copying {
+            try await command("trayCopy")
+            record("AcceptedCopyBlocked", passed: true)
+            try await command("trayWritten")
+            try await trayOffer(id, blocked: true)
+            record("PendingReceiptBlocked", passed: true)
+            try await command("trayReceipt")
+            try await command("trayCopied")
+        } else {
+            try await command("trayRestore")
+            try await command("trayClear")
+            try await command("settings")
+        }
+        try await trayOffer(id, blocked: false)
+        try await command("trayArm")
+        record(copying ? "CopyOnlyEnabled" : "ClearOnlyEnabled", passed: true)
+        try press(id, accept, "explicitRetry")
+        try await command("trayLocked")
+        record("ExplicitInstallLocked", passed: true)
+        try await command("trayRecovered")
+        try await command("settings")
+        let status = copying ? (portuguese ? "Falha na atualização. Tente de novo." : "Update failed. Try again.") : idle
+        try await until("trayRecoveryState") {
+            let nodes = controls(id)
+            return nodes.contains { matches($0, status) } && button(nodes, check) != nil && button(nodes, accept) == nil
+        }
+        record(copying ? "RecoveredError" : "RecoveredCancel", passed: true)
+        try await command("close")
+        guard target.terminate() else { throw Failure("trayTerminate") }
+        try await until("trayExit") { target.isTerminated }
     }
 
     func session(_ visit: String, _ editor: pid_t) async throws {

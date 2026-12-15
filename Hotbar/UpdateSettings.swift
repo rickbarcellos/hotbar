@@ -36,6 +36,7 @@ struct UpdateSettings: View {
                 case .offer:
                     Button(updateText("Not Now")) { updates.respond(install: false) }
                     Button(updateText("Install and Relaunch")) { updates.respond(install: true) }
+                        .disabled(updates.trayInUse)
                 case .queued, .checking, .installing:
                     ProgressView().controlSize(.small)
                 default:
@@ -44,6 +45,16 @@ struct UpdateSettings: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
+            if case .offer = updates.phase, updates.trayInUse {
+                Text(
+                    updateText("File Tray is in use. Finish the transfer or choose Clear on the shelf, then try again.")
+                )
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+            }
         }
     }
 

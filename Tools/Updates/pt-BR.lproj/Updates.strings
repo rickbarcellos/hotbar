@@ -3,6 +3,7 @@
 "Check for updates automatically" = "Buscar atualizações automaticamente";
 "Checking for updates…" = "Buscando atualizações…";
 "Contacts the local test server daily. No tracking. You choose when to install." = "Consulta o servidor de teste local uma vez por dia, sem rastreamento. Você escolhe quando instalar.";
+"File Tray is in use. Finish the transfer or choose Clear on the shelf, then try again." = "A bandeja está em uso. Conclua a transferência ou clique em Limpar no painel e tente de novo.";
 "Hotbar is up to date." = "O Hotbar está atualizado.";
 "Install and Relaunch" = "Instalar e Reabrir";
 "Installing update…" = "Instalando atualização…";

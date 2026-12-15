@@ -78,10 +78,22 @@ final class SPUUpdater {
     func deliver(_ kind: SPUUpdateCheck) {
         if kind == .updatesInBackground { Self.scheduled += 1 }
         driver.showUpdateFound(with: SUAppcastItem(), state: .init(userInitiated: kind == .updates)) { choice in
-            if choice == .install { Self.payloads += 1 }
+            if choice == .install {
+                Self.payloads += 1
+                if let trial = TrayTrial.current {
+                    trial.installReply()
+                    return
+                }
+            }
             if choice == .dismiss { Self.dismissed += 1 }
             self.finish(kind)
         }
+    }
+
+    func endInstall(failed: Bool) {
+        precondition(sessionInProgress && driver.isInstalling)
+        if failed { driver.showUpdaterError(CancellationError()) {} }
+        finish(.updates)
     }
 
     private func finish(_ kind: SPUUpdateCheck) {
@@ -95,7 +107,8 @@ enum Probe {
     static var activations = 0
     static var keys = 0
 
-    static func start(library: Library, writable: Bool) {
+    static func start(shelf: ShelfController, writable: Bool) {
+        let library = shelf.library
         let env = ProcessInfo.processInfo.environment
         guard env["HOTBAR_TEST_HOST"] == "local",
               let path = env["HOTBAR_LIBRARY"], path.hasSuffix("/library.json"),
@@ -105,6 +118,10 @@ enum Probe {
               library.settings.companionPages["com.apple.TextEdit"] == library.pages[2].id
         else { exit(2) }
         let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
+        if ["copyen", "copypt-BR", "clearen", "clearpt-BR"].contains(directory.lastPathComponent) {
+            TrayTrial.current = TrayTrial(shelf: shelf, directory: directory,
+                                          copying: directory.lastPathComponent.hasPrefix("copy"))
+        }
         let center = NotificationCenter.default
         _ = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { activations += 1 }
@@ -117,10 +134,11 @@ enum Probe {
 
     static func next(_ directory: URL) {
         let file = directory.appendingPathComponent("request")
-        if let request = try? String(contentsOf: file, encoding: .utf8) {
+        if let request = try? String(contentsOf: file, encoding: .utf8),
+           TrayTrial.current?.waiting(request) != true {
             do {
                 try FileManager.default.removeItem(at: file)
-                let answer = command(request) && SPUUpdater.payloads == 0
+                let answer = command(request) && (TrayTrial.current?.valid ?? (SPUUpdater.payloads == 0))
                 try (answer ? "ok" : "fail").write(to: directory.appendingPathComponent("reply"),
                                                   atomically: true, encoding: .utf8)
             } catch { exit(3) }
@@ -129,6 +147,7 @@ enum Probe {
     }
 
     static func command(_ name: String) -> Bool {
+        if name.hasPrefix("tray") { return TrayTrial.current?.command(name) == true }
         let updates = HotbarUpdates.shared
         let client = SPUUpdater.current
         let stored = UserDefaults.standard.string(forKey: "HotbarAutomaticUpdateChecks")

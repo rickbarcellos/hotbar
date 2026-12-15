@@ -30,6 +30,8 @@ visits = {
     "en": ("declinedOffer", "fresh", "declined", "passive", "allowed", "revoked", "library"),
 }
 visits["pt-BR"] = visits["en"]
+transfers = ("copyen", "copypt-BR", "clearen", "clearpt-BR")
+visits.update(dict.fromkeys(transfers, ("interlock", "library")))
 
 
 def announce(message):
@@ -106,8 +108,9 @@ def inputs(work, download=True):
 def run_build(command, root):
     result = subprocess.run(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.returncode:
-        for file in ["Exercise", "Probe", "HotbarUpdates", "UpdateSettings", "AppDelegate", "AX", "Fixture"]:
-            numbers = re.findall(rb"/" + file.encode() + rb"\.swift:(\d+):\d+: error:", result.stdout)
+        for file in ["Exercise", "Probe", "TrayTrial", "Transfer", "FileTray", "FileTrayView", "HotbarUpdates",
+                     "UpdateSettings", "AppDelegate", "AX", "Fixture"]:
+            numbers = re.findall(rb"/" + file.encode() + rb"\.(?:swift|m|h):(\d+):\d+: error:", result.stdout)
             for n in sorted(set(numbers))[:5]:
                 announce(f"FAIL {file} {int(n)}")
     result.check_returncode()
@@ -120,6 +123,7 @@ def compile_app(root, out, mode):
                "REGISTER_APP_WITH_LAUNCH_SERVICES=NO", "COMPILER_INDEX_STORE_ENABLE=NO"]
     if mode == "Debug":
         command += ["SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG HOTBAR_UPDATE_REHEARSAL",
+                    "SWIFT_OBJC_BRIDGING_HEADER=$(SRCROOT)/Hotbar/Transfer.h",
                     "ENABLE_DEBUG_DYLIB=NO", "CURRENT_PROJECT_VERSION=19"]
     run_build(command + ["build"], root)
     return out / "Build/Products" / mode / "Hotbar.app"
@@ -154,7 +158,7 @@ def measure(contents, label, status="PASS"):
 
 
 def localization(contents, enabled, expect=check, read=evaluate):
-    for table, size in [("Localizable", 240), ("Updates", 11)]:
+    for table, size in [("Localizable", 251), ("Updates", 12)]:
         keys = []
         for language in ["en.lproj", "pt-BR.lproj"]:
             locale = language.split(".")[0]
@@ -284,7 +288,7 @@ def normal(work):
     contents = app / "Contents"
     info = read("plistRead", lambda: plistlib.loads((contents / "Info.plist").read_bytes()))
     if info is not None:
-        expect(info.get("CFBundleVersion") == "3", "buildNumber")
+        expect(info.get("CFBundleVersion") == "4", "buildNumber")
         expect(not any(k.startswith("SU") for k in info), "updaterKeys")
         expect("HotbarUpdateRehearsal" not in info, "rehearsal")
         expect("NSAppTransportSecurity" not in info, "transport")
@@ -292,6 +296,8 @@ def normal(work):
     dependencies(binary, False, expect, read)
     data = read("binaryRead", binary.read_bytes)
     if data is not None:
+        expect(b"NSFilePromiseProvider" in data, "promiseProvider")
+        expect(b"FileTrayPanel" in data, "trayPanel")
         for token, label in [(b"SPUUpdater", "clientSymbol"), (b"127.0.0.1:41738", "loopback"),
                              (b"HotbarUpdates", "driverName"), (b"UpdateSettings", "viewName")]:
             expect(token not in data, label)
@@ -354,7 +360,8 @@ def replace(file, source, dest):
 def prepare(host):
     for path in ["Hotbar", "Hotbar.xcodeproj", "HotbarCore"]:
         shutil.copytree(repo / path, host / path, ignore=shutil.ignore_patterns(".build", "xcuserdata"))
-    shutil.copyfile(here / "Probe.swift", host / "Hotbar/Probe.swift")
+    for name in ["Probe.swift", "Transfer.h", "Transfer.m", "TrayTrial.swift"]:
+        shutil.copyfile(here / name, host / "Hotbar" / name)
     replace(host / "Hotbar/main.swift", "let delegate = AppDelegate()", """let environment = ProcessInfo.processInfo.environment
 guard environment["HOTBAR_TEST_HOST"] == "local",
       let path = environment["HOTBAR_LIBRARY"], path.hasSuffix("/library.json"),
@@ -364,7 +371,7 @@ else { exit(2) }
 let delegate = AppDelegate()""")
     replace(host / "Hotbar/HotbarUpdates.swift", "import Sparkle\n", "")
     replace(host / "Hotbar/AppDelegate.swift", "HotbarUpdates.shared.resume()",
-            "HotbarUpdates.shared.resume()\n        Probe.start(library: shelf.library, writable: writable)")
+            "HotbarUpdates.shared.resume()\n        Probe.start(shelf: shelf, writable: writable)")
     source = repo / "Tools/HotbarDrive/Sources/hotbar-drive"
     world = (source / "World.swift").read_text()
     ax = world.split("\nstruct Display {")[0]
@@ -405,8 +412,35 @@ def debug(work):
         localization(dest / "Contents", True)
 
 
+def fixtures(path):
+    (path / "received").mkdir()
+    original = {}
+    for name in ("sample.txt", "next.txt"):
+        file = path / name
+        data = (name.encode() + b"\n") * 128
+        with file.open("xb") as handle:
+            handle.write(data)
+        original[name] = file.stat().st_ino, data
+    return original
+
+
+def verify_files(path, original, copying):
+    for name, (ino, data) in original.items():
+        file = path / name
+        if file.is_symlink() or file.stat().st_ino != ino or file.read_bytes() != data:
+            return False
+    outputs = list((path / "received").iterdir())
+    if not copying:
+        return not outputs
+    ino, data = original["sample.txt"]
+    output = path / "received/sample.txt"
+    return (outputs == [output] and not output.is_symlink() and output.stat().st_ino != ino
+            and output.stat().st_nlink == 1 and output.read_bytes() == data)
+
+
 def exercise(work, locale):
     path = work / locale
+    original = fixtures(path) if locale in transfers else None
     run = subprocess.run([work / "exercise", path / "Hotbar.app", path, locale], capture_output=True, timeout=130)
     lives = []
     signals = set()
@@ -427,6 +461,16 @@ def exercise(work, locale):
     controls = {"LocalizedGeneral", "LocalizedOffer", "ClosedPending", "EnabledSwitch", "DisabledSwitch",
                 "ManualStillOff"}
     verdicts = []
+    if original is not None:
+        copying = locale.startswith("copy")
+        controls = {"BlockedValidation", "ParkedExplanation", "HiddenExplanation", "CanceledDragRetained",
+                    "ExplicitInstallLocked"}
+        controls.update({"AcceptedCopyBlocked", "PendingReceiptBlocked", "CopyOnlyEnabled", "RecoveredError"}
+                        if copying else {"ClearOnlyEnabled", "RecoveredCancel"})
+        scoped.remove("PassiveOwnership")
+        files = verify_files(path, original, copying)
+        announce(locale + (" PASS files" if files else " FAIL files"))
+        verdicts.append(files)
     for label, required in [("controls", controls), ("scopedFocus", scoped), ("systemFocus", system)]:
         passed = complete and all("PASS signal" + key in signals for key in required)
         if label == "systemFocus":

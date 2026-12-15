@@ -18,6 +18,11 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     private(set) var phase = Phase.idle
+    var trayInUse = false
+    var isInstalling: Bool {
+        if case .installing = phase { true } else { false }
+    }
+
     private var policy = UpdatePolicy(defaults: .standard)
     @ObservationIgnored private var engine: SPUUpdater?
     @ObservationIgnored private var cancel: (() -> Void)?
@@ -50,7 +55,7 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
             info["SUAllowsPackageUpdates"] as? Bool == false,
             info["SUAllowsKeyRotationBeforeExtraction"] as? Bool == false,
             let installed = info["CFBundleVersion"] as? String,
-            let build = UInt(installed), build > 3
+            let build = UInt(installed), build > 4
         else {
             phase = .failed
             return
@@ -102,7 +107,7 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     func respond(install: Bool) {
-        guard case .offer(_, let reply) = phase else { return }
+        guard case .offer(_, let reply) = phase, !install || !trayInUse else { return }
         phase = install ? .installing : .idle
         reply(install ? .install : .dismiss)
     }
@@ -201,7 +206,11 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     func showExtractionReceivedProgress(_ progress: Double) {}
 
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        guard case .installing = phase else { return reply(.skip) }
+        guard isInstalling else { return reply(.skip) }
+        guard !trayInUse else {
+            phase = .failed
+            return reply(.skip)
+        }
         reply(.install)
     }
 
@@ -215,6 +224,7 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
 
     func dismissUpdateInstallation() {
         cancel = nil
+        if isInstalling { phase = .failed }
     }
 }
 #endif

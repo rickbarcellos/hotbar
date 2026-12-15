@@ -52,7 +52,7 @@ def run(*args):
 
 
 def build_number(value):
-    require(re.fullmatch(r"[1-9][0-9]{0,3}", value) and int(value) > 3, "Expected a test build above 3")
+    require(re.fullmatch(r"[1-9][0-9]{0,3}", value) and int(value) > 4, "Expected a test build above 4")
     return value
 
 
@@ -68,6 +68,16 @@ def strings(file):
     return plistlib.loads(subprocess.check_output(["plutil", "-convert", "binary1", "-o", "-", file]))
 
 
+def check_localizations(resources):
+    for language in ["en.lproj", "pt-BR.lproj"]:
+        for table, count in [("Localizable.strings", 251), ("Updates.strings", 12)]:
+            path = resources / language / table
+            source = (HERE if table == "Updates.strings" else ROOT / "Hotbar") / language / table
+            actual = strings(path)
+            require(len(actual) == count and actual == strings(source) and all(s.strip() for s in actual.values()),
+                    f"Unexpected {language} {table}")
+
+
 def check_layout(app, build, key):
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
@@ -81,19 +91,15 @@ def check_layout(app, build, key):
     binary = contents / "MacOS/Hotbar"
     require(list(binary.parent.iterdir()) == [binary], "Unexpected app executable")
     require(run("lipo", "-archs", binary) == "arm64", "Wrong app architecture")
+    executable = binary.read_bytes()
+    require(b"NSFilePromiseProvider" in executable and b"FileTrayPanel" in executable, "Missing File Tray")
     require(re.search(r"minos 26\.0$", run("xcrun", "vtool", "-show-build", binary), re.M), "Wrong deployment floor")
     require("@rpath/Sparkle.framework/Versions/B/Sparkle " in run("otool", "-L", binary), "Sparkle not linked")
     resources = contents / "Resources"
     for name in ["Assets.car", "AppIcon.icns"]:
         require((resources / name).stat().st_size, f"Missing {name}")
     run("xcrun", "assetutil", "--info", resources / "Assets.car")
-    for language in ["en.lproj", "pt-BR.lproj"]:
-        for table, count in [("Localizable.strings", 240), ("Updates.strings", 11)]:
-            path = resources / language / table
-            source = (HERE if table == "Updates.strings" else ROOT / "Hotbar") / language / table
-            actual = strings(path)
-            require(len(actual) == count and actual == strings(source) and all(s.strip() for s in actual.values()),
-                    f"Unexpected {language} {table}")
+    check_localizations(resources)
     require(hashlib.sha256((resources / "Sparkle-LICENSE.txt").read_bytes()).hexdigest() == LICENSE_SHA256,
             "Missing Sparkle notices")
     framework = contents / "Frameworks/Sparkle.framework"
