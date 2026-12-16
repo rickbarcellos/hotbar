@@ -160,17 +160,74 @@ final class ReleaseControls {
         return observed.hasPrefix("onboarding.") && observed != id
     }
 
-    private func checkHeading(_ expected: String, in nodes: [AXUIElement], window: AXUIElement) throws {
-        let title = try identified(nodes, "onboarding.title")
-        let matches = nodes.filter { role($0) == kAXStaticTextRole && exactLabel($0, expected) }
+    private enum TitleRole: String {
+        case heading, staticText, group, button, toggle, other, unavailable, absent, duplicate, unread
+    }
+
+    private enum TitleField: String { case title, description, value, none }
+
+    private struct HeadingDetail {
+        var tagged: TitleRole = .unread
+        var field: TitleField = .none
+        var elsewhere: TitleRole = .unread
+        var otherField: TitleField = .none
+    }
+
+    private func titleRole(_ node: AXUIElement) -> TitleRole {
+        switch role(node) {
+        case NSAccessibility.Role.headingRole.rawValue: .heading
+        case kAXStaticTextRole: .staticText
+        case kAXGroupRole: .group
+        case kAXButtonRole: .button
+        case kAXCheckBoxRole, "AXSwitch": .toggle
+        case "": .unavailable
+        default: .other
+        }
+    }
+
+    private func titleField(_ node: AXUIElement, _ expected: String) -> TitleField {
+        if (get(node, kAXTitleAttribute) as String?) == expected { return .title }
+        if (get(node, kAXDescriptionAttribute) as String?) == expected { return .description }
+        if (get(node, kAXValueAttribute) as String?) == expected { return .value }
+        return .none
+    }
+
+    private func checkHeading(_ expected: String, in nodes: [AXUIElement], window: AXUIElement,
+                              detail: inout HeadingDetail) throws {
+        let title: AXUIElement?
+        do { title = try identified(nodes, "onboarding.title") }
+        catch { detail.tagged = .duplicate; throw error }
+        if let title {
+            detail.tagged = titleRole(title)
+            detail.field = titleField(title, expected)
+        } else {
+            detail.tagged = .absent
+        }
+        var matches = nodes.filter { role($0) == kAXStaticTextRole && exactLabel($0, expected) }
+        if let title, detail.tagged == .heading, detail.field != .none {
+            guard !nodes.contains(where: {
+                !CFEqual($0, title) && titleRole($0) == .heading && titleField($0, expected) != .none
+            }) else { throw Stop.ambiguous }
+            guard (get(title, kAXIdentifierAttribute) as String?) == "onboarding.title" else {
+                throw Pending.headingIdentifier
+            }
+            matches.append(title)
+        }
+        if matches.isEmpty { detail.elsewhere = .absent }
+        for node in matches.isEmpty ? nodes : matches {
+            if let title, CFEqual(title, node) { continue }
+            let field = titleField(node, expected)
+            if field == .none { continue }
+            detail.elsewhere = titleRole(node)
+            detail.otherField = field
+            break
+        }
+        if matches.isEmpty || detail.tagged == .heading, let title, let previousHeading,
+           previousHeading != expected, titleField(title, previousHeading) != .none {
+            throw Pending.previousScreen
+        }
         guard !matches.isEmpty else {
-            if let title, let previousHeading, previousHeading != expected,
-               exactLabel(title, previousHeading) || (get(title, kAXValueAttribute) as String?) == previousHeading {
-                throw Pending.previousScreen
-            }
-            if nodes.contains(where: { exactLabel($0, expected) || (get($0, kAXValueAttribute) as String?) == expected }) {
-                throw Pending.headingRole
-            }
+            if detail.field != .none || detail.otherField != .none { throw Pending.headingRole }
             if title != nil { throw Pending.headingLabel }
             throw Pending.headingAbsent
         }
@@ -206,10 +263,18 @@ final class ReleaseControls {
 
     func onboarding(_ heading: String?, _ button: String, id: String? = "onboarding.primary") async throws {
         let increment = id == "onboarding.opacity"
+        var detail = HeadingDetail()
+        defer {
+            if heading != nil {
+                print("DETAIL", stage, "tagged", detail.tagged.rawValue, detail.field.rawValue,
+                      "elsewhere", detail.elsewhere.rawValue, detail.otherField.rawValue)
+            }
+        }
         let (window, item) = try await wait {
+            detail = HeadingDetail()
             let window = try focused(text("Welcome to Hotbar", "Boas-vindas ao Hotbar"))
             let nodes = try descendants(window)
-            if let heading { try checkHeading(heading, in: nodes, window: window) }
+            if let heading { try checkHeading(heading, in: nodes, window: window, detail: &detail) }
             if heading == text("Open at login", "Abrir ao iniciar a sessão") {
                 let switches = nodes.filter {
                     [kAXCheckBoxRole, "AXSwitch"].contains(role($0)) && named($0, heading ?? "")
