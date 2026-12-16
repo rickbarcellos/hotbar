@@ -7,6 +7,13 @@ final class ReleaseControls {
         case context, identity, trust, focus, missing, ambiguous, unsupported, delivery, launch, saved, quit
     }
 
+    enum Pending: String, Error {
+        case windowAbsent, windowRole, windowTitle, windowBounds, windowList
+        case previousScreen, headingAbsent, headingRole, headingLabel, headingIdentifier, headingBounds
+        case buttonAbsent, buttonRole, buttonLabel, buttonIdentifier, buttonDisabled, enabledUnavailable
+        case loginMissing, setupStillOpen, setupNotSaved, menuList, menuItem, sliderMissing, swatchMissing
+    }
+
     let identifier = "app.hotbar.Hotbar"
     let app: NSRunningApplication
     let pid: pid_t
@@ -15,6 +22,7 @@ final class ReleaseControls {
     private let location: URL
     private let confirm: () throws -> Void
     private(set) var stage = "bind"
+    private var previousHeading: String?
 
     init(app: NSRunningApplication, location: URL, portuguese: Bool, confirm: @escaping () throws -> Void) throws {
         guard AXIsProcessTrusted() else { throw Stop.trust }
@@ -93,8 +101,10 @@ final class ReleaseControls {
     }
 
     func focused(_ title: String) throws -> AXUIElement {
-        guard let window: AXUIElement = get(root, kAXFocusedWindowAttribute), mine(window),
-              role(window) == kAXWindowRole, named(window, title) else { throw Stop.missing }
+        guard let window: AXUIElement = get(root, kAXFocusedWindowAttribute) else { throw Pending.windowAbsent }
+        guard mine(window) else { throw Stop.identity }
+        guard role(window) == kAXWindowRole else { throw Pending.windowRole }
+        guard (get(window, kAXTitleAttribute) as String?) == title else { throw Pending.windowTitle }
         if let element: AXUIElement = get(root, kAXFocusedUIElementAttribute), !mine(element) { throw Stop.focus }
         if try children(window).contains(where: { role($0) == kAXSheetRole }) { throw Stop.focus }
         return window
@@ -106,13 +116,15 @@ final class ReleaseControls {
 
     func wait<T>(_ read: () throws -> T) async throws -> T {
         let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        var last: any Error = Stop.missing
         while ContinuousClock.now < deadline {
             try owned()
-            do { return try read() } catch Stop.missing {
-                try await Task.sleep(for: .milliseconds(60))
-            }
+            do { return try read() }
+            catch let reason as Pending { last = reason }
+            catch Stop.missing { last = Stop.missing }
+            try await Task.sleep(for: .milliseconds(60))
         }
-        throw Stop.missing
+        throw last
     }
 
     func act(_ element: AXUIElement, in window: AXUIElement? = nil, action: String = kAXPressAction) throws -> UInt64 {
@@ -131,30 +143,105 @@ final class ReleaseControls {
         return DispatchTime.now().uptimeNanoseconds
     }
 
-    func onboarding(_ heading: String?, _ button: String, increment: Bool = false) async throws {
+    private func exactLabel(_ node: AXUIElement, _ label: String) -> Bool {
+        (get(node, kAXTitleAttribute) as String?) == label ||
+            (get(node, kAXDescriptionAttribute) as String?) == label ||
+            (role(node) == kAXStaticTextRole && (get(node, kAXValueAttribute) as String?) == label)
+    }
+
+    private func identified(_ nodes: [AXUIElement], _ id: String) throws -> AXUIElement? {
+        let matches = nodes.filter { (get($0, kAXIdentifierAttribute) as String?) == id }
+        guard matches.count <= 1 else { throw Stop.ambiguous }
+        return matches.first
+    }
+
+    private func conflicts(_ node: AXUIElement, _ id: String) -> Bool {
+        guard let observed: String = get(node, kAXIdentifierAttribute) else { return false }
+        return observed.hasPrefix("onboarding.") && observed != id
+    }
+
+    private func checkHeading(_ expected: String, in nodes: [AXUIElement], window: AXUIElement) throws {
+        let title = try identified(nodes, "onboarding.title")
+        let matches = nodes.filter { role($0) == kAXStaticTextRole && exactLabel($0, expected) }
+        guard !matches.isEmpty else {
+            if let title, let previousHeading, previousHeading != expected,
+               exactLabel(title, previousHeading) || (get(title, kAXValueAttribute) as String?) == previousHeading {
+                throw Pending.previousScreen
+            }
+            if nodes.contains(where: { exactLabel($0, expected) || (get($0, kAXValueAttribute) as String?) == expected }) {
+                throw Pending.headingRole
+            }
+            if title != nil { throw Pending.headingLabel }
+            throw Pending.headingAbsent
+        }
+        let match = try one(matches)
+        if conflicts(match, "onboarding.title") { throw Pending.headingIdentifier }
+        if let title, !CFEqual(title, match) { throw Pending.headingIdentifier }
+        guard let bounds = frame(window) else { throw Pending.windowBounds }
+        guard let rect = frame(match), bounds.insetBy(dx: -1, dy: -1).contains(rect) else { throw Pending.headingBounds }
+    }
+
+    func reportStepRecord() {
+        let expected: String
+        switch stage {
+        case "shortcuts": expected = "shortcut"
+        case "page": expected = "firstPage"
+        case "icon", "icon-next": expected = "icon"
+        case "opacity", "opacity-next": expected = "look"
+        case "placement", "close-policy", "placement-next": expected = "placement"
+        case "login-off": expected = "login"
+        case "done": expected = "done"
+        case "setup-saved": expected = "finished"
+        default: return
+        }
+        do { try owned() } catch { return }
+        guard let step = CFPreferencesCopyValue("onboarding" as CFString, identifier as CFString,
+                                                kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? String
+        else {
+            print("DETAIL step-record-unavailable")
+            return
+        }
+        print(step == expected ? "DETAIL step-record-expected" : "DETAIL step-record-different")
+    }
+
+    func onboarding(_ heading: String?, _ button: String, id: String? = "onboarding.primary") async throws {
+        let increment = id == "onboarding.opacity"
         let (window, item) = try await wait {
             let window = try focused(text("Welcome to Hotbar", "Boas-vindas ao Hotbar"))
             let nodes = try descendants(window)
-            if let heading, !nodes.contains(where: { role($0) == kAXStaticTextRole && named($0, heading) }) {
-                throw Stop.missing
-            }
+            if let heading { try checkHeading(heading, in: nodes, window: window) }
             if heading == text("Open at login", "Abrir ao iniciar a sessão") {
-                let login = try one(nodes.filter {
+                let switches = nodes.filter {
                     [kAXCheckBoxRole, "AXSwitch"].contains(role($0)) && named($0, heading ?? "")
-                })
+                }
+                guard !switches.isEmpty else { throw Pending.loginMissing }
+                let login = try one(switches)
                 guard (get(login, kAXValueAttribute) as NSNumber?)?.intValue == 0 else { throw Stop.context }
             }
-            let match = try one(nodes.filter { element in
+            let target = try id.flatMap { try identified(nodes, $0) }
+            let matches = nodes.filter { element in
                 if increment {
                     return (get(element, kAXIdentifierAttribute) as String?) == "onboarding.opacity"
-                        && named(element, button)
+                        && exactLabel(element, button)
                 }
-                return role(element) == kAXButtonRole && named(element, button)
-            })
-            guard enabled(match) else { throw Stop.missing }
+                return role(element) == kAXButtonRole && exactLabel(element, button)
+            }
+            guard !matches.isEmpty else {
+                if let target, !increment, role(target) != kAXButtonRole { throw Pending.buttonRole }
+                if target != nil { throw Pending.buttonLabel }
+                if !increment, nodes.contains(where: { exactLabel($0, button) }) { throw Pending.buttonRole }
+                throw Pending.buttonAbsent
+            }
+            let match = try one(matches)
+            if let id, conflicts(match, id) { throw Pending.buttonIdentifier }
+            if let target, !CFEqual(target, match) { throw Pending.buttonIdentifier }
+            guard let available: Bool = get(match, kAXEnabledAttribute) else { throw Pending.enabledUnavailable }
+            guard available else { throw Pending.buttonDisabled }
             return (window, match)
         }
         _ = try act(item, in: window, action: increment ? kAXIncrementAction : kAXPressAction)
+        previousHeading = heading ?? "hotbar"
+        print("PASS", stage, "action-delivered")
     }
 
     func setup() async throws {
@@ -166,21 +253,22 @@ final class ReleaseControls {
         stage = "welcome"
         try await onboarding(nil, text("Get started", "Começar"))
         stage = "shortcuts"
-        try await onboarding(text("Shortcuts", "Atalhos"), skip)
+        try await onboarding(text("Shortcuts", "Atalhos"), skip, id: "onboarding.skip")
         stage = "page"
-        try await onboarding(text("First page", "Primeira página"), skip)
+        try await onboarding(text("First page", "Primeira página"), skip, id: "onboarding.skip")
         stage = "icon"
-        try await onboarding(icon, text("Tide", "Maré"))
+        try await onboarding(icon, text("Tide", "Maré"), id: nil)
         stage = "icon-next"
         try await onboarding(icon, next)
         stage = "opacity"
-        try await onboarding(look, text("Opacity", "Opacidade"), increment: true)
+        try await onboarding(look, text("Opacity", "Opacidade"), id: "onboarding.opacity")
         stage = "opacity-next"
         try await onboarding(look, next)
         stage = "placement"
-        try await onboarding(placement, text("Screen center", "Centro da tela"))
+        try await onboarding(placement, text("Screen center", "Centro da tela"), id: "onboarding.placement.screen_centre")
         stage = "close-policy"
-        try await onboarding(placement, text("Closes on, Click away, recommended", "Fechar ao Clicar fora, sugerido"))
+        try await onboarding(placement, text("Closes on, Click away, recommended", "Fechar ao Clicar fora, sugerido"),
+                             id: "onboarding.stayOpen.standard")
         stage = "placement-next"
         try await onboarding(placement, next)
         stage = "login-off"
@@ -189,12 +277,13 @@ final class ReleaseControls {
         try await onboarding(text("All set", "Tudo pronto"), text("Done", "Concluído"))
         stage = "setup-saved"
         try await wait {
-            guard let windows: [AXUIElement] = get(root, kAXWindowsAttribute),
-                  windows.allSatisfy({ mine($0) }),
-                  !windows.contains(where: { named($0, text("Welcome to Hotbar", "Boas-vindas ao Hotbar")) }),
-                  CFPreferencesCopyValue("onboarding" as CFString, identifier as CFString,
+            guard let windows: [AXUIElement] = get(root, kAXWindowsAttribute) else { throw Pending.windowList }
+            guard windows.allSatisfy({ mine($0) }) else { throw Stop.identity }
+            guard !windows.contains(where: { named($0, text("Welcome to Hotbar", "Boas-vindas ao Hotbar")) })
+            else { throw Pending.setupStillOpen }
+            guard CFPreferencesCopyValue("onboarding" as CFString, identifier as CFString,
                                          kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? String == "finished"
-            else { throw Stop.missing }
+            else { throw Pending.setupNotSaved }
         }
     }
 
@@ -206,10 +295,14 @@ final class ReleaseControls {
         _ = try act(menu)
         stage = "menu-settings"
         let settings = try await wait {
-            let list = try one(children(menu).filter { role($0) == kAXMenuRole })
-            return try one(children(list).filter {
+            let lists = try children(menu).filter { role($0) == kAXMenuRole }
+            guard !lists.isEmpty else { throw Pending.menuList }
+            let list = try one(lists)
+            let items = try children(list).filter {
                 role($0) == kAXMenuItemRole && named($0, text("Settings…", "Ajustes…"))
-            })
+            }
+            guard !items.isEmpty else { throw Pending.menuItem }
+            return try one(items)
         }
         _ = try act(settings)
         stage = "general"
@@ -220,13 +313,15 @@ final class ReleaseControls {
         try await wait {
             let window = try focused(text("General", "Geral"))
             let nodes = try descendants(window)
-            let login = try one(nodes.filter {
+            let switches = nodes.filter {
                 [kAXCheckBoxRole, "AXSwitch"].contains(role($0)) && named($0, text("Open at login", "Abrir ao iniciar a sessão"))
-            })
+            }
+            guard !switches.isEmpty else { throw Pending.loginMissing }
+            let login = try one(switches)
             guard (get(login, kAXValueAttribute) as NSNumber?)?.intValue == 0 else { throw Stop.context }
-            guard nodes.contains(where: { role($0) == kAXSliderRole && frame($0) != nil }),
-                  nodes.contains(where: { role($0) == kAXButtonRole && named($0, text("Tide", "Maré")) })
-            else { throw Stop.missing }
+            guard nodes.contains(where: { role($0) == kAXSliderRole && frame($0) != nil }) else { throw Pending.sliderMissing }
+            guard nodes.contains(where: { role($0) == kAXButtonRole && named($0, text("Tide", "Maré")) })
+            else { throw Pending.swatchMissing }
         }
         try owned()
     }

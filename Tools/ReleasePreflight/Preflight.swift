@@ -24,7 +24,7 @@ struct Preflight {
         let env = ProcessInfo.processInfo.environment
         guard env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted",
               env["GITHUB_REPOSITORY"] == "rickbarcellos/hotbar", env["GITHUB_EVENT_NAME"] == "workflow_dispatch",
-              env["GITHUB_REF"] == "refs/heads/native-release-preflight", env["GITHUB_RUN_ATTEMPT"] == "1",
+              env["GITHUB_REF"] == "refs/heads/native-shortcuts-preflight", env["GITHUB_RUN_ATTEMPT"] == "1",
               env.keys.allSatisfy({ !$0.hasPrefix("HOTBAR_") }), geteuid() != 0,
               let temp = env["RUNNER_TEMP"], temp.hasPrefix("/"), CommandLine.arguments.count == 2
         else { throw Stop.context }
@@ -90,7 +90,9 @@ struct Preflight {
             try checkSaved()
             print("PASS quit-and-saved-settings")
         } catch {
-            print("FAIL", controls?.stage ?? stage, (error as? Stop)?.rawValue ?? "unavailable")
+            if error is ReleaseControls.Pending { controls?.reportStepRecord() }
+            let reason = (error as? ReleaseControls.Pending)?.rawValue ?? (error as? Stop)?.rawValue ?? "unavailable"
+            print("FAIL", controls?.stage ?? stage, reason)
             exit(1)
         }
     }

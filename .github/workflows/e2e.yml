@@ -31,7 +31,7 @@ jobs:
   preflight:
     if: >-
       github.event_name == 'workflow_dispatch' && github.repository == 'rickbarcellos/hotbar' &&
-      github.ref == 'refs/heads/native-release-preflight' && github.actor == 'rickbarcellos' &&
+      github.ref == 'refs/heads/native-shortcuts-preflight' && github.actor == 'rickbarcellos' &&
       github.run_attempt == '1' && inputs.cases == format('preflight-{0}', github.sha) &&
       !inputs.screenshots && !inputs.bench
     name: Check local Release onboarding and Settings
@@ -53,11 +53,11 @@ jobs:
           git init -q
           GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --depth=2 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = 306f2aa0ae21e612f7e218a14958ac79da7ff52e
+          test "$(git show -s --format=%P HEAD)" = 4b81fad045e342c492650e8f7297835ed889d748
           test "$(git rev-parse HEAD:site)" = 2bdacc235e63f7e948f3bc16df4e1f42e55a19d8
           test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/e2e.yml Tools/ReleasePreflight/{Preflight,ReleaseControls}.swift)"
-          test "$(shasum -a 256 Tools/ReleasePreflight/Preflight.swift | cut -d' ' -f1)" = b581ba44823f9f2907a4738ceddb1f02d663bce329203664a5b5b5bbceb9d5fc
-          test "$(shasum -a 256 Tools/ReleasePreflight/ReleaseControls.swift | cut -d' ' -f1)" = 3b7369fdeb5ca664c7165558e54cfb6cadbdfd867f84943b1a225461ab71b602
+          test "$(shasum -a 256 Tools/ReleasePreflight/Preflight.swift | cut -d' ' -f1)" = ed295af686e860b3d0a186c4a2f064514a84243a723243f01cfb02965cd77595
+          test "$(shasum -a 256 Tools/ReleasePreflight/ReleaseControls.swift | cut -d' ' -f1)" = 338fa9ae1d62fc833e742c21e01bb11cca7f07e877470a288d064460e3ef6e84
       - name: Build and exercise the local Release copy
         shell: bash
         run: |
