@@ -14,7 +14,18 @@ final class FileTray {
     }
 
     unowned let shelf: ShelfController
+    #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+    private var item = Item.empty {
+        didSet {
+            switch item {
+            case .empty: HotbarUpdates.shared.trayInUse = false
+            default: HotbarUpdates.shared.trayInUse = true
+            }
+        }
+    }
+    #else
     private var item = Item.empty
+    #endif
     private lazy var panel = FileTrayPanel(tray: self)
     private(set) var dropX: CGFloat = 0
     private(set) var compact = false
@@ -44,6 +55,9 @@ final class FileTray {
     }
 
     var canClear: Bool {
+        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+        if case .checking = item { return false }
+        #endif
         if case .exporting = item { return false }
         return filename != nil
     }
@@ -78,6 +92,9 @@ final class FileTray {
     }
 
     func offer(_ url: URL, sequence: Int) {
+        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+        guard !HotbarUpdates.shared.isInstalling else { return }
+        #endif
         guard filename == nil, shelf.state.isShown else { return }
         item = .offer(sequence, url)
         showRow()

@@ -147,7 +147,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    private func select(_ tab: SettingsModel.Tab) {
+    func select(_ tab: SettingsModel.Tab) {
         model.recorder.stop()
         model.tab = tab
         window.title = tab.title
@@ -160,6 +160,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+        HotbarUpdates.shared.closeSettings()
+        #endif
         model.recorder.stop()
         onClose?()
     }
