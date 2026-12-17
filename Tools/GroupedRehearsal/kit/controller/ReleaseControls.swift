@@ -1,6 +1,11 @@
 import AppKit
 import ApplicationServices
 
+func print(_ items: Any..., separator: String = " ", terminator: String = "\n") {
+    let text = items.map { "\($0)" }.joined(separator: separator) + terminator
+    try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
+}
+
 @MainActor
 final class ReleaseControls {
     enum Stop: String, Error {

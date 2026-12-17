@@ -402,13 +402,13 @@ class Native:
         response = subprocess.run(
             [self.executable_path(), mode],
             input=self.authority + message,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             timeout=8,
             check=True,
         )
-        check(0 < len(response.stderr) < 1024 and response.stderr.count(b"\n") == 1, "probe message")
-        return response.stderr
+        check(0 < len(response.stdout) < 1024 and response.stdout.count(b"\n") == 1, "probe message")
+        return response.stdout
 
     def probe(self, text):
         return self.inspect("probe", text.encode() + b"\n")
@@ -428,18 +428,18 @@ class Native:
         with subprocess.Popen(
             [self.executable_path(), scenario],
             stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             bufsize=0,
         ) as proc:
             self.process = proc
             try:
-                assert proc.stdin is not None and proc.stderr is not None
+                assert proc.stdin is not None and proc.stdout is not None
                 preamble = self.authority + extra
                 check(proc.stdin.write(preamble) == len(preamble), "native preamble")
                 yield
                 proc.stdin.close()
-                check(proc.wait(5) == 0 and proc.stderr.read(1) == b"", "controller exit")
+                check(proc.wait(5) == 0 and proc.stdout.read(1) == b"", "controller exit")
             finally:
                 if proc.poll() is None:
                     if proc.stdin is not None:
@@ -452,9 +452,9 @@ class Native:
 
     def exchange(self, name):
         proc = self.process
-        assert proc is not None and proc.stdin is not None and proc.stderr is not None
+        assert proc is not None and proc.stdin is not None and proc.stdout is not None
         check(proc.poll() is None, "native controller ended")
-        return self.dialogue(proc.stdin, proc.stderr, name)
+        return self.dialogue(proc.stdin, proc.stdout, name)
 
     @staticmethod
     def dialogue(commands, responses, name):
@@ -686,7 +686,8 @@ class Session:
             self.meter.quiet(0)
         before = self.offer(approved, saved, read_library, a)
         if self.scenario == "populated":
-            check(tray is not None, "tray fixture")
+            if tray is None:
+                raise Stop("tray fixture")
             tray.waiting()
             self.step("park")
             self.meter.quiet(2)
@@ -861,7 +862,7 @@ def run(temp, document, pins, payload):
             approved, authority = boundary.native_input(document, pins, team)
             native = compile_controller(root, authority, document["controller_sha256"])
             check(boundary.host(document) == temp, "fresh runner")
-            results = {"result": "grouped-19-20"}
+            results: dict[str, object] = {"result": "grouped-19-20"}
             for scenario in SCENARIOS:
                 if scenario != "portuguese":
                     reset_account()

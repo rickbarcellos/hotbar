@@ -143,11 +143,11 @@ struct Functional {
     static func send(_ value: some Encodable) throws {
         var line = try JSONEncoder().encode(value)
         line.append(10)
-        try FileHandle.standardError.write(contentsOf: line)
+        try FileHandle.standardOutput.write(contentsOf: line)
     }
 
     static func context() throws -> Authority {
-        guard geteuid() != 0, isatty(STDIN_FILENO) == 0, isatty(STDERR_FILENO) == 0,
+        guard geteuid() != 0, isatty(STDIN_FILENO) == 0, isatty(STDOUT_FILENO) == 0,
               let binding = readLine(), binding.utf8.count <= 2048, let line = readLine(), line.utf8.count <= 2048,
               digest(Data((binding + "\n" + line).utf8)) == authorityDigest
         else { throw Stop.context }

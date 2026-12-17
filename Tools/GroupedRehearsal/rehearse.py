@@ -246,7 +246,7 @@ def controller_output():
 
 
 class Process:
-    """Sends only the controller's stdout diagnostics to a terminal the harness reads. Everything else is unchanged."""
+    """Sends only the controller's stderr diagnostics to a terminal the harness reads. Everything else is unchanged."""
 
     def __init__(self, slave):
         self.slave = slave
@@ -255,8 +255,8 @@ class Process:
         return getattr(subprocess, name)
 
     def redirect(self, args, kwargs):
-        if Path(str(args[0])).name == "ManagedController" and kwargs.get("stdout") == subprocess.DEVNULL:
-            kwargs["stdout"] = self.slave
+        if Path(str(args[0])).name == "ManagedController" and kwargs.get("stderr") == subprocess.DEVNULL:
+            kwargs["stderr"] = self.slave
         return kwargs
 
     def Popen(self, args, **kwargs):
