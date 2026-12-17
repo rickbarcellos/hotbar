@@ -34,6 +34,8 @@ SOURCE_TREES = {
     "Hotbar.xcodeproj": "6fe776b36af0341c782047c273e57f37d70b706b",
     "Tools/Updates": "d2283050c1db758641a79751b1ddb2e627f81780",
 }
+SHIPPED_TRAY = "752f698fc96b80de5f9ff255a11578c18acce8f47890ed525393fd2cf8c1350f"
+FIXED_TRAY = "9d128e3ccca1a1b58b9782c4dfa98cbbb33db28f60059e162fc07c0a18c3567a"
 FAILURES: list[dict] = []
 
 
@@ -124,6 +126,16 @@ def adhoc_rule():
     assert text.count("func codeRule(") == 1 and "anchor apple generic" in text[start:end], "signed rule"
     rule = 'func codeRule(_ expected: Expected) -> String {\n    "identifier \\"\\(identifier)\\" and cdhash H\\"\\(expected.cdhash)\\""\n}\n'
     identity.write_text(text[:start] + rule + text[end:])
+
+
+def fixed_tray_pin(consumer):
+    path = KIT / "consumer.py"
+    text = path.read_text()
+    old = f'"Hotbar/FileTray.swift": "{SHIPPED_TRAY}",'
+    assert text.count(old) == 1 and consumer.SOURCE["Hotbar/FileTray.swift"] == SHIPPED_TRAY, "shipped tray pin"
+    assert sha((REPO / "Hotbar/FileTray.swift").read_bytes()) == FIXED_TRAY, "fixed tray source"
+    path.write_text(text.replace(old, f'"Hotbar/FileTray.swift": "{FIXED_TRAY}",'))
+    consumer.SOURCE["Hotbar/FileTray.swift"] = FIXED_TRAY
 
 
 def typecheck():
@@ -330,6 +342,8 @@ def main():
 
     shipped = push.controller_digest()
     note("shipped controller digest", shipped)
+    fixed_tray_pin(consumer)
+    note("rehearsal pins the fixed FileTray.swift", FIXED_TRAY)
     tools = REPO / "Tools/Updates"
     consumer.tool_pins(tools)
     labels = {language: consumer.strings(tools, language) for language in ("en", "pt-BR")}
@@ -385,7 +399,10 @@ def main():
         "failures": FAILURES,
         "shipped_controller_sha256": shipped,
         "rehearsal_controller_sha256": rehearsed,
-        "rehearsal_differences": ["controller/Identity.swift codeRule: ad hoc identifier and cdhash only"],
+        "rehearsal_differences": [
+            "controller/Identity.swift codeRule: ad hoc identifier and cdhash only",
+            "consumer.py SOURCE pins the fixed Hotbar/FileTray.swift from 6488031",
+        ],
         "synthetic_identity": substituted,
         "real_actor": REAL.get("GITHUB_ACTOR"),
         "cdhashes": cdhashes,
