@@ -57,7 +57,7 @@ describe('POST /api/subscribe', () => {
 
   it('emails the download link once, without a list, for the launch-state mobile form', async () => {
     const resend = fakeResend();
-    const res = await handler()(post(url, { email: 'ada@example.com', intent: 'link' }), { RESEND_API_KEY: 're_test' }, '1.1.1.1');
+    const res = await handler()(post(url, { email: 'ada@example.com', intent: 'link' }), { RESEND_API_KEY: 're_test', HOTBAR_LAUNCHED: '1' }, '1.1.1.1');
     expect(res.status).toBe(200);
     expect(resend.contacts.size).toBe(0);
     expect(resend.sent).toHaveLength(1);
@@ -68,6 +68,13 @@ describe('POST /api/subscribe', () => {
       expect(part).toContain('brew install --cask rickbarcellos/tap/hotbar');
       expect(part).not.toContain('Unsubscribe');
     }
+  });
+
+  it('refuses the download link before launch and sends nothing', async () => {
+    const resend = fakeResend();
+    const res = await handler()(post(url, { email: 'ada@example.com', intent: 'link' }), { ...env, POSTAL_ADDRESS: '1 Main St' }, '1.1.1.1');
+    expect(res.status).toBe(400);
+    expect(resend.requests).toBe(0);
   });
 
   it('returns 502 when Resend fails', async () => {
@@ -100,7 +107,7 @@ describe('POST /api/subscribe', () => {
   it('returns 503 for the download link without RESEND_API_KEY', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const resend = fakeResend();
-    const res = await handler()(post(url, { email: 'ada@example.com', intent: 'link' }), {}, '1.1.1.1');
+    const res = await handler()(post(url, { email: 'ada@example.com', intent: 'link' }), { HOTBAR_LAUNCHED: '1' }, '1.1.1.1');
     expect(res.status).toBe(503);
     expect(resend.requests).toBe(0);
   });

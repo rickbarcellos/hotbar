@@ -27,6 +27,9 @@ const followUp = Boolean(POSTAL_ADDRESS?.trim());
     {LAUNCHED && !followUp && <p><strong>Email me the link.</strong> The address is used only to send that link, once. It isn’t added to a list.</p>}
     {LAUNCHED && followUp && <p><strong>Email me the link.</strong> We email the link once. Two days later Rick sends one follow-up, which Resend holds until then. The first email has a link to skip it. Neither email has tracking, and the address isn’t added to a list. If you unsubscribe from the follow-up, we keep the address only so we don’t email it again.</p>}
 
+    <h2>Children</h2>
+    <p>Hotbar and this site aren’t meant for children under 13, and we don’t knowingly collect their email addresses.</p>
+
     <h2>Contact</h2>
     <p>To ask a question or have your data deleted, write to <a href="mailto:hello@gethotbar.app">hello@gethotbar.app</a>.</p>
   </main>

@@ -4,7 +4,7 @@ import { confirmEmail, downloadLinkEmail, followUpEmail, onTheListEmail } from '
 import { signToken, verifyToken, type Claims, type Purpose } from './token';
 import { SITE_URL } from '../config';
 
-export type ListEnv = { RESEND_API_KEY?: string; RESEND_SEGMENT_ID?: string; CONFIRM_SECRET?: string; POSTAL_ADDRESS?: string };
+export type ListEnv = { RESEND_API_KEY?: string; RESEND_SEGMENT_ID?: string; CONFIRM_SECRET?: string; POSTAL_ADDRESS?: string; HOTBAR_LAUNCHED?: string };
 type Intent = 'launch' | 'link';
 type Configured = Required<ListEnv>;
 type Actions<P extends Purpose> = { [K in P]: (env: Configured, token: Claims<K>) => Promise<'done' | 'gone'> };
@@ -13,11 +13,11 @@ const FROM = 'Hotbar <hello@gethotbar.app>';
 const MAX_TOKEN_CHARS = 512;
 const FOLLOW_UP_DELAY_MS = 48 * 3600_000;
 
-export function parseSubscribe(body: unknown): { email: string; intent: Intent } | null {
+export function parseSubscribe(body: unknown, launched: boolean): { email: string; intent: Intent } | null {
   if (!body || typeof body !== 'object') return null;
   const { email, intent = 'launch' } = body as Record<string, unknown>;
   const address = typeof email === 'string' ? email.trim() : email;
-  if (!isEmail(address) || (intent !== 'launch' && intent !== 'link')) return null;
+  if (!isEmail(address) || (intent !== 'launch' && !(launched && intent === 'link'))) return null;
   return { email: address, intent };
 }
 
@@ -62,7 +62,7 @@ export function subscribeHandler(limiter = new RateLimiter(10, 10 * 60_000), now
     } catch (e) {
       return json(e instanceof BodyError ? e.status : 400, { error: (e as Error).message });
     }
-    const input = parseSubscribe(body);
+    const input = parseSubscribe(body, env.HOTBAR_LAUNCHED === '1');
     if (!input) return json(400, { error: 'Invalid email' });
     if (!env.RESEND_API_KEY || (input.intent === 'launch' && (!env.RESEND_SEGMENT_ID || !env.CONFIRM_SECRET))) {
       console.error('subscribe: not configured');

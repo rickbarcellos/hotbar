@@ -18,6 +18,7 @@ export default defineConfig({
       LINEAR_API_KEY: secret(),
       CONFIRM_SECRET: secret(),
       POSTAL_ADDRESS: envField.string({ context: 'server', access: 'public', optional: true }),
+      HOTBAR_LAUNCHED: envField.string({ context: 'server', access: 'public', optional: true }),
     },
   },
 });
