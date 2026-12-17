@@ -107,8 +107,22 @@ def check_localizations(resources, mode=REHEARSAL):
                     f"Unexpected {language} {table}")
 
 
+def project_version():
+    project = (ROOT / "Hotbar.xcodeproj/project.pbxproj").read_text()
+    release = r"(?s)isa = XCBuildConfiguration;\n\t+buildSettings = \{\n(.*?)\n\t+\};\n\t+name = Release;"
+    found = []
+    for body in re.findall(release, project):
+        settings = dict(re.findall(r"(?m)^\t+([A-Z_]+) = ([^;\n]+);$", body))
+        if settings.get("PRODUCT_BUNDLE_IDENTIFIER") == "app.hotbar.Hotbar":
+            found.append((settings.get("MARKETING_VERSION", ""), settings.get("CURRENT_PROJECT_VERSION", "")))
+    require(len(found) == 1 and re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){1,2}", found[0][0])
+            and re.fullmatch("[1-9][0-9]{0,3}", found[0][1]), "Expected one Release version and build")
+    return found[0]
+
+
 def check_info(info, build, key, mode):
-    expected = dict(mode.config, SUPublicEDKey=key, CFBundleVersion=build, CFBundleShortVersionString="0.1.0",
+    version, _ = project_version()
+    expected = dict(mode.config, SUPublicEDKey=key, CFBundleVersion=build, CFBundleShortVersionString=version,
                     CFBundleIdentifier="app.hotbar.Hotbar", CFBundlePackageType="APPL", CFBundleExecutable="Hotbar",
                     LSMinimumSystemVersion="26.0", CFBundleDevelopmentRegion="en", CFBundleIconName="AppIcon")
     for name, value in expected.items():
@@ -159,7 +173,11 @@ def check_layout(app, build, key, mode=REHEARSAL):
 
 
 def stage(args, mode=REHEARSAL):
-    require(int(args.first) < int(args.second), "The second build must be newer")
+    if mode == REHEARSAL:
+        require(int(args.first) < int(args.second), "The second build must be newer")
+        builds = [args.first, args.second]
+    else:
+        builds = [args.build]
     require(hashlib.sha256(args.package.read_bytes()).hexdigest() == PACKAGE_SHA256, "Wrong Sparkle SPM archive")
     key = public_key(args.public_key, mode)
     require(os.uname().sysname == "Darwin" and os.uname().machine == "arm64", "Requires an Apple silicon Mac")
@@ -170,7 +188,7 @@ def stage(args, mode=REHEARSAL):
         package = root / "package"
         subprocess.run(["ditto", "-x", "-k", args.package, package], check=True)
         source = package / FRAMEWORK
-        for build in [args.first, args.second]:
+        for build in builds:
             derived = root / "derived"
             subprocess.run([
                 "xcodebuild", "-project", "Hotbar.xcodeproj", "-scheme", "Hotbar", "-configuration", "Release",
@@ -205,7 +223,7 @@ def stage(args, mode=REHEARSAL):
                 shutil.rmtree(framework / "Versions/B" / name)
             check_layout(app, build, key, mode)
         (root / "pair").rename(destination)
-    print("Unsigned pair only. Both builds require separate signing and verification.")
+    print("Unsigned builds only. Each requires separate signing and verification.")
 
 
 def verify(args, mode=REHEARSAL):
@@ -240,15 +258,16 @@ def verify_signature(content, signature, key):
 
 
 def appcast(build, size, signature, mode=REHEARSAL):
+    version, _ = project_version()
     return f'''<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
 <channel>
 <title>Hotbar</title>
 <sparkle:bundleIdentifier>app.hotbar.Hotbar</sparkle:bundleIdentifier>
 <item>
-<title>Hotbar 0.1.0 ({build})</title>
+<title>Hotbar {version} ({build})</title>
 <sparkle:version>{build}</sparkle:version>
-<sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+<sparkle:shortVersionString>{version}</sparkle:shortVersionString>
 <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
 <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
 <enclosure url="{mode.enclosure.format(build=build)}" length="{size}" type="application/octet-stream" sparkle:edSignature="{signature}"/>

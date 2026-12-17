@@ -18,7 +18,7 @@ from release import updates
 
 
 FEED = "https://updates.gethotbar.app/appcast.xml"
-ZIP = "https://updates.gethotbar.app/Hotbar-20.zip"
+ZIP = "https://updates.gethotbar.app/Hotbar-21.zip"
 
 
 class ReleaseTests(unittest.TestCase):
@@ -26,17 +26,20 @@ class ReleaseTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        project = patch.object(updates, "project_version", return_value=("1.0", "21"))
+        project.start()
+        self.addCleanup(project.stop)
         self.key = bytes(range(32))
         self.fingerprint = hashlib.sha256(self.key).hexdigest()
         self.mode = release.release_mode(FEED, self.fingerprint)
-        self.args = SimpleNamespace(first="19", second="20", command="prepare", public_key=self.root / "public",
-                                    archive=self.root / "Hotbar-20.zip", appcast=self.root / "appcast.xml",
+        self.args = SimpleNamespace(first="4", second="21", command="prepare", public_key=self.root / "public",
+                                    archive=self.root / "Hotbar-21.zip", appcast=self.root / "appcast.xml",
                                     signature=self.root / "fixture.sig", receipt=self.root / "receipt.json")
         self.args.public_key.write_bytes(base64.b64encode(self.key))
         self.args.signature.write_bytes(base64.b64encode(bytes(range(64))))
-        self.info = dict(self.mode.config, CFBundleIdentifier="app.hotbar.Hotbar", CFBundleVersion="20",
+        self.info = dict(self.mode.config, CFBundleIdentifier="app.hotbar.Hotbar", CFBundleVersion="21",
                          CFBundlePackageType="APPL", CFBundleExecutable="Hotbar", LSMinimumSystemVersion="26.0",
-                         CFBundleDevelopmentRegion="en", CFBundleIconName="AppIcon", CFBundleShortVersionString="0.1.0",
+                         CFBundleDevelopmentRegion="en", CFBundleIconName="AppIcon", CFBundleShortVersionString="1.0",
                          SUPublicEDKey=updates.public_key(self.args.public_key, self.mode))
 
     def archive(self, info, missing=None):
@@ -71,14 +74,14 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("NSAppTransportSecurity", self.info)
         self.assertNotIn("HotbarUpdateRehearsal", self.info)
         key = self.info["SUPublicEDKey"]
-        updates.check_info(self.info, "20", key, self.mode)
+        updates.check_info(self.info, "21", key, self.mode)
         with self.assertRaises(SystemExit):
-            updates.check_info(self.info, "20", key, updates.REHEARSAL)
+            updates.check_info(self.info, "21", key, updates.REHEARSAL)
         for name in self.info:
             changed = self.info.copy()
             del changed[name]
             with self.subTest(removed=name), self.assertRaises(SystemExit):
-                updates.check_info(changed, "20", key, self.mode)
+                updates.check_info(changed, "21", key, self.mode)
         for name, value in [("NSAppTransportSecurity", {}), ("HotbarUpdateRehearsal", False),
                             ("SUPublicEDKey", "another"), ("SUFeedURL", updates.CONFIG["SUFeedURL"]),
                             ("SUSignedFeedFailureExpirationInterval", 1), ("SUVerifyUpdateBeforeExtraction", 1),
@@ -86,7 +89,7 @@ class ReleaseTests(unittest.TestCase):
                             ("SUEnableAutomaticChecks", True), ("SUAllowsPackageUpdates", True),
                             ("SUAllowsKeyRotationBeforeExtraction", True), ("_SUEnableDebugUpdateCheckIntervals", True)]:
             with self.subTest(changed=name), self.assertRaises(SystemExit):
-                updates.check_info({**self.info, name: value}, "20", key, self.mode)
+                updates.check_info({**self.info, name: value}, "21", key, self.mode)
 
     def test_public_disclosure_replaces_the_trial_only_line(self):
         def strings(path):
@@ -118,7 +121,9 @@ class ReleaseTests(unittest.TestCase):
         channel = XML.fromstring(unsigned).find("channel")
         self.assertEqual(channel.findtext("{*}bundleIdentifier"), "app.hotbar.Hotbar")
         item, = channel.findall("item")
-        self.assertEqual(item.findtext("{*}version"), "20")
+        self.assertEqual(item.findtext("{*}version"), "21")
+        self.assertEqual(item.findtext("{*}shortVersionString"), "1.0")
+        self.assertEqual(item.findtext("title"), "Hotbar 1.0 (21)")
         self.assertEqual(item.find("enclosure").attrib["url"], ZIP)
         self.assertNotIn(b"127.0.0.1", unsigned)
         signature = self.args.signature.read_text()
@@ -128,7 +133,7 @@ class ReleaseTests(unittest.TestCase):
         self.args.command = "verify-feed"
         updates.feed(self.args, self.mode)
         self.assertEqual([c.args[0] for c in verifier.call_args_list[-2:]], [self.args.archive.read_bytes(), unsigned])
-        for changed in [unsigned, signed.replace(ZIP.encode(), ZIP.replace("20", "21").encode()),
+        for changed in [unsigned, signed.replace(ZIP.encode(), ZIP.replace("21", "22").encode()),
                         signed.replace(b"https", b"htTps"), signed.replace(b"arm64", b"x8664")]:
             self.args.appcast.write_bytes(changed)
             with self.assertRaises(SystemExit):
@@ -155,22 +160,77 @@ class ReleaseTests(unittest.TestCase):
             self.archive(self.info, missing)
             with self.assertRaises(SystemExit):
                 updates.feed(self.args, self.mode)
-        for changed in [dict(CFBundleVersion="21"), dict(SUFeedURL="https://example.invalid/"),
+        for changed in [dict(CFBundleVersion="22"), dict(CFBundleShortVersionString="0.1.0"),
+                        dict(SUFeedURL="https://example.invalid/"),
                         dict(SURequireSignedFeed=False), dict(HotbarUpdateRehearsal=True),
                         dict(SUPublicEDKey="wrong"), dict(CFBundleIdentifier="other")]:
             self.archive({**self.info, **changed})
             with self.assertRaises(SystemExit):
                 updates.feed(self.args, self.mode)
         self.archive(self.info)
-        for first in ["20", "21"]:
+        for first in ["21", "22"]:
             self.args.first = first
             with self.assertRaises(SystemExit):
                 updates.feed(self.args, self.mode)
-        self.args.first = "19"
+        self.args.first = "4"
         self.args.archive.write_bytes(self.args.archive.read_bytes() + b"!")
         with self.assertRaises(SystemExit):
             updates.feed(self.args, self.mode)
         self.assertFalse(self.args.appcast.exists())
+
+    def test_public_builds_follow_the_beta_and_match_the_project(self):
+        for value in ["21", "22", "9999"]:
+            self.assertEqual(release.public_build(value), value)
+        for value in ["", "4", "19", "20", "021", "10000", "21.0", "-21"]:
+            with self.subTest(build=value), self.assertRaises(SystemExit):
+                release.public_build(value)
+        for value in ["4", "21"]:
+            self.assertEqual(release.previous_build(value), value)
+        for value in ["", "3", "04", "10000"]:
+            with self.subTest(previous=value), self.assertRaises(SystemExit):
+                release.previous_build(value)
+        release.project_build("21")
+        with self.assertRaises(SystemExit):
+            release.project_build("22")
+        with patch.object(updates, "project_version", return_value=("0.1.0", "21")), self.assertRaises(SystemExit):
+            release.project_build("21")
+
+
+class ProjectVersionTests(unittest.TestCase):
+    def read(self, project):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "Hotbar.xcodeproj").mkdir()
+            (root / "Hotbar.xcodeproj/project.pbxproj").write_text(project)
+            with patch.object(updates, "ROOT", root):
+                return updates.project_version()
+
+    def test_reads_the_release_app_configuration_only(self):
+        source = (updates.ROOT / "Hotbar.xcodeproj/project.pbxproj").read_text()
+        blocks = list(re.finditer(r"(?s)buildSettings = \{\n(.*?)\n\t+\};\n\t+name = (\w+);", source))
+        app = [b for b in blocks if "PRODUCT_BUNDLE_IDENTIFIER = app.hotbar.Hotbar;" in b[1]]
+        self.assertEqual([b[2] for b in app], ["Release"])
+        debug = [b for b in blocks if "PRODUCT_BUNDLE_IDENTIFIER = app.hotbar.Hotbar.debug;" in b[1]]
+        self.assertEqual([b[2] for b in debug], ["Debug"])
+
+        def project(release, other=("7.7", "77")):
+            text = source
+            for block, (version, build) in [(app[0][1], release), (debug[0][1], other)]:
+                changed = re.sub(r"MARKETING_VERSION = [^;]+;", f"MARKETING_VERSION = {version};", block)
+                changed = re.sub(r"CURRENT_PROJECT_VERSION = [^;]+;", f"CURRENT_PROJECT_VERSION = {build};", changed)
+                text = text.replace(block, changed)
+            return text
+
+        self.assertEqual(self.read(project(("1.0", "21"))), ("1.0", "21"))
+        self.assertEqual(self.read(project(("1.0.1", "22"))), ("1.0.1", "22"))
+        for release_values in [("1.0", "021"), ("1.0", "x"), ("one", "21"), ("1", "21"), ("1.0", "")]:
+            with self.subTest(release=release_values), self.assertRaises(SystemExit):
+                self.read(project(release_values))
+        with self.assertRaises(SystemExit):
+            self.read(source.replace("= app.hotbar.Hotbar;", "= other;"))
+        with self.assertRaises(SystemExit):
+            two = source.replace("app.hotbar.Hotbar.debug;", "app.hotbar.Hotbar;")
+            self.read(two.replace("name = Debug;", "name = Release;"))
 
 
 if __name__ == "__main__":
