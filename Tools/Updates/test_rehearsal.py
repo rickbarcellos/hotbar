@@ -99,11 +99,14 @@ class RehearsalTests(unittest.TestCase):
         for number in ["-5", "3", "", "4.0", "0005", "10000"]:
             with self.assertRaises(SystemExit):
                 updates.build_number(number)
-        channel = XML.fromstring(updates.appcast("19", 42, "fixture")).find("channel")
+        with patch.object(updates, "project_version", return_value=("1.0", "21")):
+            channel = XML.fromstring(updates.appcast("19", 42, "fixture")).find("channel")
         ns = {"s": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
         self.assertEqual(channel.findtext("s:bundleIdentifier", namespaces=ns), "app.hotbar.Hotbar")
         item, = channel.findall("item")
         self.assertEqual(item.findtext("s:version", namespaces=ns), "19")
+        self.assertEqual(item.findtext("s:shortVersionString", namespaces=ns), "1.0")
+        self.assertEqual(item.findtext("title"), "Hotbar 1.0 (19)")
         self.assertEqual(item.findtext("s:minimumSystemVersion", namespaces=ns), "26.0")
         self.assertEqual(item.findtext("s:hardwareRequirements", namespaces=ns), "arm64")
         enclosure = item.find("enclosure")
