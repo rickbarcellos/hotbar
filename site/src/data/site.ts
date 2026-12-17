@@ -93,7 +93,7 @@ const allFaq: Faq[] = [
   {
     q: 'Does it collect data?',
     schemaQ: 'Does Hotbar collect data?',
-    a: 'No. The app has no tracking, analytics or identifiers. It goes online only for update checks you turn on and feedback you write and send.',
+    a: 'No tracking. The app has no analytics or identifiers. It goes online only for update checks you turn on and feedback you write and send.',
   },
   { q: 'Which Macs does it support?', schemaQ: 'Which Macs does Hotbar support?', a: 'Apple silicon Macs on macOS 26 or later.' },
   {
