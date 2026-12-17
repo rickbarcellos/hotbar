@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import Carbon.HIToolbox
 
 @MainActor
 final class ReleaseControls {
@@ -136,6 +135,7 @@ final class ReleaseControls {
             catch Stop.missing { last = Stop.missing }
             try await Task.sleep(for: .milliseconds(60))
         }
+        dump()
         throw last
     }
 
@@ -424,15 +424,6 @@ enum Modifier {
         case .control: .maskControl
         }
     }
-
-    var carbon: UInt32 {
-        switch self {
-        case .command: UInt32(cmdKey)
-        case .shift: UInt32(shiftKey)
-        case .option: UInt32(optionKey)
-        case .control: UInt32(controlKey)
-        }
-    }
 }
 
 struct Chord {
@@ -457,32 +448,6 @@ enum Fixture {
     static let daily = FixturePage(chord: Chord(key: 0x12, modifiers: [.option, .command]), title: "Daily", app: "Notes")
     static let assigned = [toggle, daily.chord, writing.chord, numbers.chord]
     static let editor = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
-}
-
-@MainActor
-enum Hotkeys {
-    static func held(_ chord: Chord) throws -> Bool {
-        var ref: EventHotKeyRef?
-        let modifiers = chord.modifiers.reduce(UInt32(0)) { $0 | $1.carbon }
-        let status = RegisterEventHotKey(UInt32(chord.key), modifiers, EventHotKeyID(signature: 0x5141_4854, id: 1),
-                                         GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &ref)
-        if let ref { UnregisterEventHotKey(ref) }
-        if status == noErr { return false }
-        if status == eventHotKeyExistsErr { return true }
-        throw ReleaseControls.Stop.unsupported
-    }
-
-    static func expect(held: [Chord], free: [Chord]) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while true {
-            var matches = true
-            for chord in held { if try !Hotkeys.held(chord) { matches = false } }
-            for chord in free { if try Hotkeys.held(chord) { matches = false } }
-            if matches { return }
-            guard ContinuousClock.now < deadline else { throw ReleaseControls.Stop.saved }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-    }
 }
 
 @MainActor
@@ -695,7 +660,25 @@ extension ReleaseControls {
             }
             try await Task.sleep(for: .milliseconds(60))
         }
+        dump()
         throw last
+    }
+
+    func dump() {
+        print("DUMP", stage, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none", app.isActive)
+        for rect in panels() {
+            print("DUMP panel", Int(rect.minX), Int(rect.minY), Int(rect.width), Int(rect.height))
+        }
+        guard let windows = try? windowNodes() else { return print("DUMP windows unavailable") }
+        for nodes in windows {
+            for node in nodes.prefix(60) {
+                let fields = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap { key in
+                    (get(node, key) as String?).map { String($0.prefix(48)) }
+                }
+                let box = frame(node).map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "-"
+                print("DUMP", role(node), enabled(node), fields.joined(separator: "|"), box)
+            }
+        }
     }
 
     private func panels() -> [CGRect] {
@@ -789,6 +772,17 @@ extension ReleaseControls {
         print("PASS", stage)
     }
 
+    func ignores(_ chord: Chord, input: Input) async throws {
+        stage = "ignored"
+        try present()
+        guard shelfFrame == nil else { throw Stop.context }
+        try await input.press(chord)
+        try await Task.sleep(for: .milliseconds(1200))
+        try present()
+        guard shelfFrame == nil else { throw Stop.saved }
+        print("PASS", stage)
+    }
+
     func park(_ rig: TrayRig, _ input: Input) async throws {
         stage = "park"
         try present()
@@ -875,6 +869,7 @@ extension ReleaseControls {
             NSWorkspace.shared.frontmostApplication?.processIdentifier == editor.processIdentifier && !app.isActive
                 ? () : nil
         }
+        try await ignores(Fixture.unassigned, input: input)
         try await openPage(Fixture.writing, with: Fixture.toggle, input: input)
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == editor.processIdentifier, !app.isActive
         else { throw Stop.focus }

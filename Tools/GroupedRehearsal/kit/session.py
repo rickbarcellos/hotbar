@@ -782,7 +782,7 @@ def evidence(scenario):
     return common | {
         "language": "en",
         "library": "identical-populated",
-        "shortcuts": "registered-before-and-after",
+        "shortcuts": "pages-opened-before-and-after",
         "companion": "paired-page-after-update",
         "tray": "blocked-until-copied",
         "copy": "identical",

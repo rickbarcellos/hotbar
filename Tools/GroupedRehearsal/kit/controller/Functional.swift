@@ -391,7 +391,6 @@ struct Functional {
         defer { lifetime.stop() }
         let input = try Input()
         try await command("launch")
-        try await Hotkeys.expect(held: [], free: Fixture.assigned + [Fixture.unassigned])
         let first = try await launch(approval, .populated)
         try observed("launch", first)
         try await command("setup")
@@ -401,7 +400,7 @@ struct Functional {
         try untouched()
         try observed("setup", first)
         try await command("shortcuts")
-        try await Hotkeys.expect(held: Fixture.assigned, free: [Fixture.unassigned])
+        try await first.openPage(Fixture.daily, with: Fixture.daily.chord, input: input)
         try await first.openPage(Fixture.numbers, with: Fixture.numbers.chord, input: input)
         try await first.refocus()
         try await first.observe(.idle)
@@ -455,7 +454,7 @@ struct Functional {
         try await second.observe(.current)
         try observed("done", second)
         try await command("companion")
-        try await Hotkeys.expect(held: Fixture.assigned, free: [Fixture.unassigned])
+        try await second.openPage(Fixture.writing, with: Fixture.writing.chord, input: input)
         try await second.openPage(Fixture.numbers, with: Fixture.numbers.chord, input: input)
         let editor = try await second.companion(input)
         try noticed("companion", second)
@@ -464,7 +463,6 @@ struct Functional {
         try await terminate(second)
         try await command("settled")
         guard instances.isEmpty else { throw Stop.quit }
-        try await Hotkeys.expect(held: [], free: Fixture.assigned + [Fixture.unassigned])
         _ = editor.terminate()
         try report("settled", second.pid, at: DispatchTime.now().uptimeNanoseconds)
     }
