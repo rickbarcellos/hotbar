@@ -1,0 +1,232 @@
+---
+import AppIcon from './AppIcon.astro';
+import ShelfHeader from './ShelfHeader.astro';
+import { designPage } from '../data/site';
+import artwork from '../assets/cover.svg?raw';
+
+const cover = `data:image/svg+xml,${encodeURIComponent(artwork)}`;
+---
+<section id="tray" data-cw="original" aria-labelledby="story">
+  <div class="intro">
+    <p class="eyebrow">File Tray · Simulation</p>
+    <h2 id="story">Two folders.<br />One Finder window.</h2>
+    <p id="cue" role="status" aria-atomic="true">Park one local file. Switch folders and drag out a copy.</p>
+    <div class="actions">
+      <button type="button" id="advance">
+        <span>Park Cover.png</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12m-5-5 5 5-5 5" /></svg>
+      </button>
+      <button type="button" id="replay" aria-label="Start over" title="Start over" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v4h4M2 6a6 6 0 1 1 .4 5" /></svg>
+      </button>
+    </div>
+  </div>
+  <div class="visual">
+    <div class="scene" role="group" aria-label="Simulated Finder and Hotbar">
+      <div class="finder">
+        <div class="sidebar">
+          <div class="lights" aria-hidden="true"></div>
+          <div class="favorites">Favorites</div>
+          {['Artwork', 'Deliverables'].map(name => (
+            <button type="button" id={name.toLowerCase()} aria-current={name === 'Artwork' ? 'true' : 'false'} disabled>
+              <svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1.5 12.5v-9a2 2 0 0 1 2-2H7l2 2h7.5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2ZM2 6h16" /></svg>
+              {name}
+            </button>
+          ))}
+        </div>
+        <div class="folder">
+          <div class="toolbar">
+            <strong id="folder-name">Artwork</strong>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" /><path d="m11 11 3.5 3.5"/></svg>
+          </div>
+          <div id="contents">
+            <button type="button" id="file" aria-label="Park Cover.png in the tray">
+              <img src={cover} alt="" draggable="false" />
+              <span>Cover.png</span>
+            </button>
+            <span id="empty" hidden>No items</span>
+          </div>
+        </div>
+      </div>
+      <div class="mini-shelf">
+        <div aria-hidden="true">
+          <ShelfHeader title={designPage.title} />
+          <div class="apps">
+            {designPage.apps.slice(0, 6).map(app => <AppIcon app={app} size={52} />)}
+          </div>
+        </div>
+        <button type="button" id="well">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1v8M7 6l3 3 3-3M5 6l-3 6v5h16v-5l-3-6M2 12h5l1.5 2h3l1.5-2h5" /></svg>
+          Drop in Tray
+        </button>
+        <div id="row" hidden>
+          <span class="thumb"></span>
+          <span>Cover.png</span>
+          <span class="hint">Drag to copy</span>
+          <button type="button" id="clear">Clear</button>
+        </div>
+      </div>
+      <div id="card" hidden>
+        <button type="button" id="grip" aria-label="Move card with arrow keys. Press to recenter." title="Drag to move, click to recenter"></button>
+        <button type="button" id="held" aria-label="Copy Cover.png into Deliverables">
+          <span class="thumb"></span>Cover.png
+        </button>
+        <button type="button" id="hide">Hide</button>
+      </div>
+      <img id="sample" src={cover} alt="" draggable="false" hidden />
+    </div>
+  </div>
+</section>
+
+<style>
+  #tray [hidden] { display: none; }
+  .actions, .sidebar, .toolbar, .apps, #contents, #row, #card, button { display: flex; align-items: center; }
+  button {
+    justify-content: center; gap: 9px; border: 0; margin: 0; padding: 0; min-height: 44px;
+    font-weight: 550; line-height: 1.25; background: none; cursor: pointer; touch-action: manipulation;
+  }
+  button:disabled { cursor: default; }
+  button:enabled:active { opacity: 0.78; }
+  @media (prefers-reduced-motion: no-preference) {
+    .actions button { transition: transform 160ms var(--ease-flip); }
+    .actions button:active:not(:focus-visible) { transform: scale(0.97); }
+  }
+  svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  #tray {
+    display: grid; grid-template-columns: 2fr 3fr; gap: clamp(40px, 6vw, 88px); align-items: center;
+    max-width: 1440px; margin: 0 auto; padding: 0 var(--gutter);
+  }
+  .visual {
+    display: grid; place-items: center; height: 452px; padding: 40px; border-radius: 32px; overflow: clip;
+    content-visibility: auto;
+    background:
+      radial-gradient(ellipse 78% 85% at 0 100% in oklab, #8e3cf733, transparent 75%),
+      radial-gradient(ellipse 65% 90% at 100% 100% in oklab, #ffc94d55, transparent 75%),
+      linear-gradient(170deg, #f5f5f7 38%, #fce3ea);
+  }
+  h2 { margin: 16px 0; font-size: clamp(34px, 3.35vw, 48px); line-height: 1.08; letter-spacing: -0.04em; font-weight: 650; }
+  #cue { max-width: 350px; min-height: 3em; color: var(--text-body); font-size: 18px; text-wrap: balance; }
+  .actions { gap: 8px; margin-top: 22px; }
+  #advance { padding: 0 18px; border-radius: 999px; border: 1px solid #0002; font-size: 15px; background: white; box-shadow: 0 1px 2px #0001; }
+  #replay { width: 44px; border-radius: 50%; }
+  .scene {
+    --icon: 44px; --head-h: 40px; --title-size: 14px; --controls-gap: 14px;
+    position: relative; width: min(100%, 544px); height: 100%; font-family: var(--font-ui);
+    font-size: 14px; user-select: none; -webkit-user-select: none;
+  }
+  .finder, .mini-shelf, #card { box-shadow: 0 16px 40px #2a0f3a26, 0 3px 10px #0001; }
+  .finder {
+    display: flex; height: 294px; border-radius: 20px; overflow: clip;
+    background: #faf9ffba; border: 1px solid #fff9; outline: 1px solid #0001;
+  }
+  .sidebar { width: 28%; min-width: 156px; flex-direction: column; align-items: stretch; padding: 0 10px; }
+  .lights { width: 12px; height: 12px; margin: 20px 10px 22px; background: #ff5f57; box-shadow: 20px 0 #ffbd2e, 40px 0 #28c840; border-radius: 50%; }
+  .favorites { margin: 0 10px 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+  .sidebar button { position: relative; justify-content: flex-start; padding-left: 10px; font-weight: 450; }
+  .sidebar button::before { content: ""; position: absolute; inset: 4px 0; border-radius: 8px; }
+  .sidebar [aria-current="true"]::before { background: #23133114; }
+  .sidebar svg { color: #007aff; }
+  .folder { flex: 1; border-left: 1px solid #0001; background: #fff; }
+  .toolbar { justify-content: space-between; padding: 0 22px; height: 52px; border-bottom: 1px solid #0001; background: linear-gradient(#fff, #fbfbfd); }
+  .toolbar strong { font-weight: 650; font-size: 16px; }
+  .toolbar svg { color: var(--text-body); }
+  #contents { justify-content: center; height: calc(100% - 52px); padding-bottom: 96px; }
+  #file { flex-direction: column; gap: 6px; border-radius: 6px; font-weight: 450; }
+  #file span { padding: 2px 7px; border-radius: 5px; }
+  #file:enabled span, #tray[data-phase="copied"] #file span { color: white; background: #0070e4; }
+  #file img, #sample { width: 88px; aspect-ratio: 4/3; border: 3px solid #fff; box-shadow: 0 0 0 1px #0001, 0 2px 5px #0003; background: white; border-radius: 2px; }
+  #empty { color: var(--text-muted); font-size: 15px; }
+  .mini-shelf, #card {
+    position: absolute; bottom: 0; left: 50%; translate: -50% 0; border-radius: 20px; border: 1px solid #ffffff18;
+    background: var(--hb-surface); color: var(--hb-label-primary);
+  }
+  .mini-shelf { width: 86%; padding: 0 6% 14px; }
+  .apps { justify-content: space-between; padding: 12px 0; }
+  .apps :global(img:not(.bleed)) { width: var(--icon); height: var(--icon); }
+  #well, #row { width: 100%; height: 52px; border-radius: 12px; }
+  #well { background: #ffc94d0d; color: var(--accent); border: 1px dashed currentColor; }
+  #well[data-over] { background: #ffc94d33; border-style: solid; }
+  #contents[data-over] { background: #007aff0d; box-shadow: inset 0 0 0 2px #007aff; }
+  #row { gap: 10px; padding: 0 8px 0 14px; background: var(--hb-raised); border: 1px solid #ffffff1a; font-weight: 550; }
+  .thumb { display: block; width: 36px; height: 27px; flex: none; }
+  .hint { margin-left: auto; color: var(--hb-label-secondary); font-size: 13px; font-weight: 400; }
+  #clear, #hide { position: relative; margin-left: auto; padding: 0 12px; font-size: 13px; font-weight: 500; border-radius: 8px; }
+  #clear { margin-left: 4px; }
+  #clear::before { content: ""; position: absolute; inset: 7px 0; background: #ffffff12; border-radius: inherit; }
+  #card { bottom: 52px; width: 240px; height: 52px; border-radius: 15px; padding: 0 4px 0 0; }
+  #grip { width: 44px; cursor: move; }
+  #grip::before { content: ""; width: 12px; height: 18px; background: radial-gradient(circle, #fffa 1px, transparent 1.5px) 0 0 / 6px 6px; }
+  #sample { position: absolute; top: 0; left: 0; transform-origin: top left; pointer-events: none; }
+  #sample.glide { transition: transform 250ms var(--ease-flip); }
+  #sample.moving { z-index: 1; }
+  #file:enabled, #held, #grip, #sample.moving { touch-action: none; -webkit-touch-callout: none; }
+  #file:enabled, #held, #sample.moving { cursor: grab; }
+  #sample.moving { pointer-events: auto; }
+  @media (prefers-reduced-motion: reduce) {
+    #sample.glide { transition: none; }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    #advance:hover { background: var(--hb-white); }
+    #replay:hover, .sidebar button:enabled:hover::before { background: #0001; }
+    #well:hover { background: #ffc94d1a; }
+    #held:hover, #hide:hover, #clear:hover { color: var(--accent); }
+  }
+  @media (max-width: 1100px) {
+    #tray { gap: 32px; }
+    .visual { padding-inline: 24px; }
+    .scene { --icon: 40px; }
+  }
+  @media (max-width: 929px) {
+    #tray { grid-template-columns: 1fr; }
+    .intro { display: grid; grid-template-columns: 1fr auto; align-items: end; }
+    .eyebrow, h2 { grid-column: 1 / -1; }
+    .actions { margin: 0; }
+  }
+  @media (max-width: 719px) {
+    #tray { margin-top: 88px; padding: 0 16px; gap: 24px; }
+    .intro { display: block; padding: 0 4px; }
+    h2 { margin: 12px 0; font-size: clamp(28px, 8.25vw, 36px); }
+    .visual { height: 378px; padding: 24px 12px; border-radius: 26px; }
+    #cue { min-height: 3em; font-size: 16px; }
+    .actions { margin-top: 14px; }
+    #advance { padding: 0 16px; height: 44px; font-size: 14px; }
+    .scene {
+      font-size: 12px; --icon: min(8.5vw, 42px);
+      --head-h: 36px; --title-size: 13px; --controls-gap: 12px; --m-controls: block; --d-controls: none;
+    }
+    .finder { height: 266px; border-radius: 15px; }
+    .lights { width: 10px; height: 10px; margin: 16px 7px; box-shadow: 16px 0 #ffbd2e, 32px 0 #28c840; }
+    .sidebar { min-width: 116px; padding: 0 6px; }
+    .favorites { margin: 0 6px; font-size: 10px; }
+    .sidebar button { padding-left: 6px; gap: 5px; }
+    .sidebar svg { width: 14px; }
+    .toolbar { padding: 0 12px; height: 42px; }
+    .toolbar strong { font-size: 13px; }
+    .toolbar svg { width: 14px; }
+    #contents { height: calc(100% - 42px); padding-bottom: 90px; }
+    #file img, #sample { width: 76px; border-width: 2px; }
+    .mini-shelf { width: 94%; padding: 0 4% 12px; border-radius: 16px; }
+    .apps { padding: 12px 0; }
+    #well, #row { height: 44px; border-radius: 9px; }
+    #row { padding: 0 4px 0 9px; gap: 6px; }
+    .hint { font-size: 11px; }
+    #clear { font-size: 12px; padding: 0 9px; }
+    #card { bottom: 38px; font-size: 14px; }
+  }
+  @media (max-width: 360px) {
+    .hint, .toolbar svg { display: none; }
+    #clear { margin-left: auto; }
+    #cue { font-size: 15px; }
+  }
+  @media (max-width: 719px) and (max-height: 640px) {
+    #tray { gap: 16px; }
+    .visual { height: 334px; padding-block: 16px; }
+    h2 { margin: 8px 0; font-size: 25px; }
+    #cue { font-size: 14px; }
+    .actions { margin-top: 8px; }
+    .scene { --icon: 28px; }
+    .apps { padding-block: 8px; }
+    #contents { padding-bottom: 110px; }
+    #card { bottom: 18px; }
+  }
+</style>

@@ -127,6 +127,8 @@ const label = flip ? 'Hotbar shelf. Scroll or use the arrow keys to flip pages.'
   @media (max-width: 719px) {
     .stage {
       --wash-top: linear-gradient(transparent, transparent);
+      --px: min(1px, (100cqi - 28px) / 328);
+      container-type: inline-size;
       height: auto;
       gap: 12px;
       padding: 56px 0 18px;
@@ -139,7 +141,7 @@ const label = flip ? 'Hotbar shelf. Scroll or use the arrow keys to flip pages.'
         linear-gradient(in oklab 180deg, #fff 0%, var(--wash-end) 100%);
     }
     .shelf {
-      --icon: 38px;
+      --icon: calc(38 * var(--px));
       --head-h: 42px;
       --head-line: #ffffff14;
       --title-size: 14px;
@@ -149,15 +151,15 @@ const label = flip ? 'Hotbar shelf. Scroll or use the arrow keys to flip pages.'
       --controls-gap: 12px;
       --m-controls: block;
       --d-controls: none;
-      width: 330px;
+      width: calc(328 * var(--px) + 2px);
       height: auto;
       padding: 0 16px 20px 18px;
       border-radius: 18px;
       box-shadow: 0 20px 50px #2a0f3a40, 0 3px 10px #00000026;
     }
     .viewport { margin: 0 -16px 0 -18px; }
-    .grid { gap: 16px 10px; padding: 18px 32px 0 18px; }
-    .dots { right: 17px; top: 141px; gap: 4px; width: 4px; }
+    .grid { gap: calc(16 * var(--px)) calc(10 * var(--px)); padding: calc(18 * var(--px)) calc(32 * var(--px)) 0 calc(18 * var(--px)); }
+    .dots { right: 17px; top: calc(23px + 118 * var(--px)); gap: 4px; width: 4px; }
     .dot { width: 4px; height: 4px; border-radius: 2px; }
     .dot.on { height: 14px; }
   }

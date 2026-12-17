@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#f15166"/>
+      <stop offset=".47" stop-color="#ffa24a"/>
+      <stop offset=".8" stop-color="#ffdb87"/>
+    </linearGradient>
+    <linearGradient id="hills" x2=".8" y2=".8">
+      <stop stop-color="#e54883"/>
+      <stop offset="1" stop-color="#803790"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".8" y2=".4">
+      <stop stop-color="#482076"/>
+      <stop offset="1" stop-color="#913d95"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h240v180H0z"/>
+  <path fill="#ff6961" d="M0 39q53-1 80-11t54-4 52 0q21-5 54-2v27L82 51 0 62z"/>
+  <path fill="#ffbf64" d="M0 86q36-8 92-11t80-11q20-6 68-5v28H0z"/>
+  <circle cx="155" cy="76" r="41" fill="#fff3b4"/>
+  <path fill="url(#hills)" d="M0 101 22 91l16-4 26-14 20 13 13 5 27 16 37 14 79 13v46H0z"/>
+  <path fill="url(#ridge)" d="M0 110q55-1 96 12 24 3 52-17l18-5q25-17 74-16v96H0z"/>
+  <path fill="#452168" d="m0 157 62-23 35-9 27-6 44 7 28 11 44-4v47H0z"/>
+  <path fill="#221441" d="M0 152q37-4 74-17t74-9 92 28v26H0z"/>
+</svg>

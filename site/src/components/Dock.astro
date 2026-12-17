@@ -56,16 +56,16 @@ const { pointer = false } = Astro.props;
 
   @media (max-width: 719px) {
     .dock {
-      height: 48px; gap: 4px; padding: 5px 7px 0; border-radius: 16px;
+      height: calc(36 * var(--px, 1px) + 12px); gap: 4px; padding: 5px 7px 0; border-radius: 16px;
       box-shadow: 0 8px 24px #4a1e5a26;
     }
-    .item { width: 36px; }
-    .item :global(img) { width: 36px; height: 36px; }
-    .hb { width: 36px; height: 36px; }
-    .hb :global(.tile) { width: 29px !important; height: 29px !important; border-radius: 6.6px !important; }
+    .item { width: calc(36 * var(--px, 1px)); }
+    .item :global(img) { width: calc(36 * var(--px, 1px)); height: calc(36 * var(--px, 1px)); }
+    .hb { width: calc(36 * var(--px, 1px)); height: calc(36 * var(--px, 1px)); }
+    .hb :global(.tile) { width: calc(29 * var(--px, 1px)) !important; height: calc(29 * var(--px, 1px)) !important; border-radius: calc(6.6 * var(--px, 1px)) !important; }
     .run { width: 3px; height: 3px; }
-    .sep { width: 9px; height: 42px; }
-    .sep span { height: 32px; }
+    .sep { width: 9px; height: calc(36 * var(--px, 1px) + 6px); }
+    .sep span { height: calc(32 * var(--px, 1px)); }
     .pointer { display: none; }
   }
 </style>

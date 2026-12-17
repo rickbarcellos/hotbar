@@ -1,3 +1,5 @@
+import { LAUNCHED } from '../config';
+
 export type ColourwayId = 'original' | 'ivory' | 'ink' | 'graphite' | 'frost' | 'tide' | 'fern' | 'ember';
 
 export const colourways: { id: ColourwayId; name: string }[] = [
@@ -79,9 +81,9 @@ export const dockApps = {
   trash: app('Trash'),
 };
 
-export type Faq = { q: string; schemaQ: string; a: string; schemaA?: string };
+export type Faq = { q: string; schemaQ: string; a: string; schemaA?: string; afterLaunch?: true };
 
-export const faq: Faq[] = [
+const allFaq: Faq[] = [
   {
     q: 'What is Hotbar for Mac?',
     schemaQ: 'What is Hotbar for Mac?',
@@ -91,7 +93,7 @@ export const faq: Faq[] = [
   {
     q: 'Does it collect data?',
     schemaQ: 'Does Hotbar collect data?',
-    a: 'No. The app has no tracking, analytics or identifiers. It goes online only for update checks you turn on and feedback you write and send.',
+    a: 'No tracking. The app has no analytics or identifiers. It goes online only for update checks you turn on and feedback you write and send.',
   },
   { q: 'Which Macs does it support?', schemaQ: 'Which Macs does Hotbar support?', a: 'Apple silicon Macs on macOS 26 or later.' },
   {
@@ -104,6 +106,7 @@ export const faq: Faq[] = [
     schemaQ: 'How do I install Hotbar?',
     a: 'Download it, or run `brew install --cask rickbarcellos/tap/hotbar`.',
     schemaA: 'Download it from gethotbar.app, or run brew install --cask rickbarcellos/tap/hotbar.',
+    afterLaunch: true,
   },
   {
     q: 'Does it need special permissions?',
@@ -112,3 +115,5 @@ export const faq: Faq[] = [
   },
   { q: 'How fast is it?', schemaQ: 'How fast is Hotbar?', a: 'It’s built to open instantly. Measured numbers ship with version 1.0.' },
 ];
+
+export const faq = allFaq.filter((item) => LAUNCHED || !item.afterLaunch);
