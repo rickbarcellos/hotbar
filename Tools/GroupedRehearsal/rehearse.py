@@ -29,7 +29,7 @@ TEAM = "REHEARSE04"
 SPARKLE = "https://github.com/sparkle-project/Sparkle/releases/download/2.11.0/Sparkle-for-Swift-Package-Manager.zip"
 PASS = "PASS functional-19-20"
 SOURCE_TREES = {
-    "Hotbar": "a982cb6ca8f275a68a061a2972ee415735a32b63",
+    "Hotbar": "ed1f85bd4c83218f2d00e7989dbe253e25b80f3d",
     "HotbarCore": "c67921c5c0dc5daad188bd0b33ab5ff0e01064f9",
     "Hotbar.xcodeproj": "6fe776b36af0341c782047c273e57f37d70b706b",
     "Tools/Updates": "d2283050c1db758641a79751b1ddb2e627f81780",
@@ -110,7 +110,7 @@ def preflight():
     assert sys.version_info >= (3, 10), "the managed kit needs Python 3.10 or later"
     for name, tree in SOURCE_TREES.items():
         found = run("/usr/bin/git", "rev-parse", f"HEAD:{name}", cwd=REPO).strip()
-        assert found == tree, f"{name} differs from 905b5b6"
+        assert found == tree, f"{name} differs from 905b5b6 plus the tray promise fix 6488031"
     EVIDENCE.mkdir(mode=0o700)
     WORK.mkdir(mode=0o700)
     shutil.copytree(HERE / "kit", KIT)
@@ -317,7 +317,7 @@ def unified_log():
 
 def main():
     preflight()
-    note("source trees match 905b5b6")
+    note("source trees match 905b5b6 plus the tray promise fix 6488031")
     sys.path.insert(0, str(KIT))
     spec = importlib.util.spec_from_file_location("rehearsal", REPO / "Tools/Updates/rehearsal.py")
     assert spec and spec.loader

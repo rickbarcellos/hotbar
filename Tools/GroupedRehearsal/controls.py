@@ -150,23 +150,20 @@ def audit(label, binary):
     readable = run(["/usr/bin/xcrun", "swift-demangle", "--simplified"], data="\n".join(names).encode()).splitlines()
     lines, flagged = [], []
     for mangled, plain in zip(names, readable):
-        if "TrayPromise" not in plain and "FileTrayRow" not in plain:
-            continue
-        lines.append(f"SYMBOL {plain}")
-        if "TrayPromise" not in plain:
+        if "TrayPromise" not in plain or not plain.startswith("@objc "):
             continue
         listing = run(
-            ["/usr/bin/xcrun", "objdump", "--macho", f"--disassemble-symbols={mangled}", "--no-show-raw-insn", binary],
+            ["/usr/bin/xcrun", "objdump", f"--disassemble-symbols={mangled}", "--no-show-raw-insn", binary],
             check=False,
-        )
-        calls = [line.strip() for line in listing.splitlines() if re.search(r"\sbl?r?\s", line)]
+        ).splitlines()
+        calls = [line.strip() for line in listing if re.search(r"\sbl?r?\s", line)]
         calls = run(["/usr/bin/xcrun", "swift-demangle", "--simplified"], data="\n".join(calls).encode(), check=False)
-        lines.append(calls)
-        if CHECKS.search(calls):
+        checked = bool(CHECKS.search(calls))
+        lines += [f"THUNK {plain} lines {len(listing)} executor-check {checked}", calls]
+        if checked:
             flagged.append(plain)
-            lines.append(f"FLAG executor check in {plain}")
     (OUT / f"isolation-{label}.txt").write_text("\n".join(lines) + "\n")
-    note("AUDIT", label, "flagged", len(flagged), *flagged)
+    note("AUDIT", label, "executor checks in", len(flagged), "TrayPromise @objc thunks:", *flagged)
     return flagged
 
 
@@ -340,7 +337,12 @@ def exercise(builds, probe, table):
             except Exception as error:  # noqa: BLE001
                 note("control failed", name, target, repr(error)[:400])
                 records.append({"label": f"{name}-{target}", "error": repr(error)[:400]})
-    summary = {"macos": platform.mac_ver()[0], "records": records}
+    hotbar = run(["/usr/bin/git", "rev-parse", "HEAD:Hotbar"], cwd=REPO, check=False).strip()
+    summary = {
+        "macos": platform.mac_ver()[0],
+        "sources": {"beta": BETA, "update_hotbar_tree": hotbar},
+        "records": records,
+    }
     (OUT / "controls.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     print(json.dumps(summary, indent=2, sort_keys=True), flush=True)
 
