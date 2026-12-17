@@ -22,6 +22,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: swift test --package-path HotbarCore
 
+  worker:
+    name: Update Worker tests (Linux)
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --test Tools/Updates/Worker/worker.test.mjs
+
   app:
     name: Hotbar build (macOS)
     runs-on: xcode-27

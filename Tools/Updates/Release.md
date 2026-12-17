@@ -50,7 +50,7 @@ python3 -IB "$tool" verify-feed "${update[@]}"
 
 ## Hosting gate
 
-The only supported enclosure is a direct HTTPS response at the feed origin, `/Hotbar-<BUILD>.zip`. Explicitly approve and test this route before any release. No public host is assumed live. No cookies, analytics, query parameters, redirects or third-party download links. No release notes, deltas, package updates or key rotation.
+The only supported enclosure is a direct HTTPS response at the feed origin, `/Hotbar-<BUILD>.zip`. Explicitly approve and test this route before any release. No public host is assumed live. No cookies, analytics, query parameters, redirects or third-party download links. No release notes, deltas, package updates or key rotation. The planned host is the Cloudflare Worker in [Worker/](./Worker/README.md), which serves the feed, ZIPs and DMGs as direct responses from a private R2 bucket.
 
 Sparkle 2.11.0 uses `item.fileURL` for the initial download. Its default URL session can follow redirects. Its delegate has no veto for every redirected request. Exact initial URLs and signatures are not a redirect firewall. Require direct responses for both assets, monitor the hosting policy and stop if that cannot be guaranteed.
 
