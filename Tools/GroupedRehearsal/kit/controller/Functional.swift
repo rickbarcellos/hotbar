@@ -280,7 +280,6 @@ struct Functional {
             DispatchQueue.global().async { continuation.resume(returning: readLine()) }
         }
         guard line == name else { throw Stop.context }
-        print("STEP", name)
         try lifetime.check()
     }
 
@@ -523,11 +522,10 @@ struct Functional {
             }
             return 0
         } catch is Contradiction {
-            print("STOP", mode, "contradiction")
+            ReleaseControls.stopped(mode, "contradiction")
             return 2
         } catch {
-            print("STOP", mode, String(describing: error),
-                  NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "no-front")
+            ReleaseControls.stopped(mode, String(describing: error))
             return lifetime.fault == nil ? 1 : 2
         }
     }
@@ -543,7 +541,8 @@ struct Functional {
         }
         if windows {
             NSApplication.shared.run()
+        } else {
+            CFRunLoopRun()
         }
-        dispatchMain()
     }
 }

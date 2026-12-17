@@ -40,6 +40,10 @@ final class ReleaseControls {
         try owned()
     }
 
+    static func stopped(_ mode: String, _ reason: String) {
+        print("STOP", mode, reason, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "no-front")
+    }
+
     func text(_ english: String, _ brazilian: String) -> String {
         portuguese ? brazilian : english
     }
