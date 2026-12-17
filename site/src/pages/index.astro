@@ -3,6 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import Nav from '../components/Nav.astro';
 import Hero from '../components/Hero.astro';
 import Features from '../components/Features.astro';
+import FileTray from '../components/FileTray.astro';
 import Colourways from '../components/Colourways.astro';
 import Faq from '../components/Faq.astro';
 import Cta from '../components/Cta.astro';
@@ -58,6 +59,7 @@ const faqPage = {
   <main>
     <Hero />
     <Features />
+    <FileTray />
     <Colourways />
     <Faq />
     <Cta />
@@ -67,4 +69,7 @@ const faqPage = {
 
 <script>
   import '../scripts/site.ts';
+  import { observeFileTray } from '../scripts/file-tray';
+
+  observeFileTray();
 </script>
