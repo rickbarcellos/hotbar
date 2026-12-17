@@ -39,4 +39,5 @@ Preconditions:
 - A pill with no shortcut draws Record and reads Record to AX (None before 20cab69). K4 and K5 accept either.
 - ⌃⌥⌘J must be free on the Mac. On one where another app holds it the verdict is `other_app` and K3 fails at that check.
 - Open at login is never touched: it changes a system setting outside the run's snapshot.
+- Pair App lists the apps in the Applications folders and `/System/Library/CoreServices/Applications`, plus Finder. K7 pairs TextEdit only. To check Finder, pair it by hand, put a Finder window in front and press Show shelf.
 - With the Dock on a side, Alignment reads Top, Center and Bottom. K1 looks for Left, Center and Right, so it fails on a side-Dock Mac; the runner and the fixture keep a bottom Dock.
