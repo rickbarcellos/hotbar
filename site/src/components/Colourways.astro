@@ -54,8 +54,10 @@ import { colourways, designPage } from '../data/site';
 
 <style>
   .colourways { display: flex; flex-direction: column; align-items: center; gap: 56px; max-width: 1440px; margin: 0 auto; padding: 120px var(--gutter); }
+  @media (min-width: 720px) { .colourways { container-type: inline-size; } }
   .head { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
-  .picker { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; margin: 0; padding: 0; border: 0; }
+  .picker { display: grid; grid-template-columns: repeat(4, auto); justify-content: center; gap: 20px; margin: 0; padding: 0; border: 0; }
+  @container (min-width: 1276px) { .picker { grid-template-columns: repeat(8, auto); } }
   .opt { display: flex; flex-direction: column; align-items: center; gap: 14px; cursor: pointer; }
   .ring { display: block; padding: 5px; border: 2px solid #16161600; border-radius: 34px; transition: border-color 200ms ease; }
   .ring :global(.tile) { border-radius: 28.7px !important; }
