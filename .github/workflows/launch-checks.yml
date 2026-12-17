@@ -57,7 +57,7 @@ jobs:
       github.ref == 'refs/heads/launch-checks-rehearsal' && github.run_attempt == '1'
     name: Opt-out clock and File Tray drop targets on macOS 26 (unsigned)
     runs-on: macos-26
-    timeout-minutes: 70
+    timeout-minutes: 100
     steps:
       - name: Fetch the rehearsal revision
         run: |
@@ -67,15 +67,25 @@ jobs:
           git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach "$GITHUB_SHA"
       - name: Fetch the builds from this run
+        id: builds
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: launch-check-apps-${{ github.run_id }}
           path: ${{ runner.temp }}/download
       - name: Run the opt-out clock and the drop matrix
+        env:
+          BUILDS: ${{ steps.builds.outcome }}
         run: |
           sw_vers
           command -v python3 && python3 --version
-          python3 -IB Tools/LaunchChecks/checks.py replay "$RUNNER_TEMP/download/launch-apps.zip"
+          if [ "$BUILDS" = success ]; then
+            python3 -IB Tools/LaunchChecks/checks.py replay "$RUNNER_TEMP/download/launch-apps.zip"
+          else
+            echo "No Xcode 27 builds from the macOS 27 job; building here with Xcode 26.6 instead"
+            export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+            python3 -IB Tools/LaunchChecks/checks.py prepare
+          fi
       - name: Keep synthetic evidence for one day
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

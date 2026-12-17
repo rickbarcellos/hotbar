@@ -894,6 +894,8 @@ def environment():
     return {
         "macos": platform.mac_ver()[0],
         "build": run(["/usr/bin/sw_vers", "-buildVersion"], check=False).strip(),
+        "xcode": " ".join(run(["/usr/bin/xcodebuild", "-version"], check=False).split()),
+        "built_here": (ROOT / "pair").is_dir(),
         "python": sys.version.split()[0],
         "resolution": re.findall(r"Resolution: (.+)", screens)[:2],
         "sudo": subprocess.run(["/usr/bin/sudo", "-n", "/usr/bin/true"], check=False).returncode == 0,
