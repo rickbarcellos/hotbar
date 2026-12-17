@@ -53,6 +53,7 @@ const inputId = `email-${id ?? intent}`;
   button[disabled] { opacity: 0.6; cursor: progress; }
   .inline { flex-shrink: 0; height: 46px; padding: 0 22px; font-size: 16px; letter-spacing: -0.01em; line-height: 22px; }
   .block { display: none; }
+  .link { container: email-form / inline-size; }
 
   @media (max-width: 719px) {
     .email-form, .sent { width: 100%; }
@@ -64,5 +65,12 @@ const inputId = `email-${id ?? intent}`;
     .link .field { padding-left: 16px; }
     .link input::placeholder { font-size: 15px; line-height: 20px; }
     .link .inline { padding: 0 18px; font-size: 15px; letter-spacing: 0; line-height: 20px; }
+  }
+
+  @container email-form (width < 300px) {
+    .link .field { height: 52px; padding: 0 18px; gap: 10px; box-shadow: 0 1px 2px #0000000d; }
+    .link input::placeholder { font-size: 16px; line-height: 22px; }
+    .link .inline { display: none; }
+    .link .block { display: block; height: 52px; box-shadow: 0 8px 24px #1616162e; font-size: 17px; line-height: 22px; }
   }
 </style>
