@@ -1,6 +1,6 @@
 # Stage a public HTTPS update
 
-This is an inactive build path, not a publication job. A normal Debug or Release build has no updater. The [loopback rehearsal](./README.md) uses a different flag, feed, disclosure and consent preference. Never distribute it. Builds 3 and 4 cannot self-update. The first updater-enabled version needs a manual installation.
+The public release workflow runs these steps. To publish, follow [Publish.md](./Publish.md). This page documents each command for review. A normal Debug or Release build has no updater. The [loopback rehearsal](./README.md) uses a different flag, feed, disclosure and consent preference. Never distribute it. Builds 3 and 4 cannot self-update. The first updater-enabled version needs a manual installation.
 
 ## Before staging
 
