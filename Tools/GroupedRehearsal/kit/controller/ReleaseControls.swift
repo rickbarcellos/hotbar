@@ -429,8 +429,6 @@ enum Modifier {
 struct Chord {
     let key: CGKeyCode
     let modifiers: [Modifier]
-
-    static let escape = Chord(key: 0x35, modifiers: [])
 }
 
 struct FixturePage {
@@ -494,6 +492,13 @@ final class Input {
     func mouse(_ type: CGEventType, at point: CGPoint) throws {
         try post(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left))
         pointer = point
+    }
+
+    func click(_ point: CGPoint) async throws {
+        try await glide(to: point, dragging: false)
+        try mouse(.leftMouseDown, at: point)
+        try await Task.sleep(for: .milliseconds(80))
+        try mouse(.leftMouseUp, at: point)
     }
 
     func glide(to point: CGPoint, dragging: Bool, seconds: Double = 0.2) async throws {
@@ -681,12 +686,24 @@ extension ReleaseControls {
         }
     }
 
-    private func panels() -> [CGRect] {
+    func holds(_ seconds: Int, _ check: () throws -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
+        while ContinuousClock.now < deadline {
+            try present()
+            if try check() { return true }
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        return false
+    }
+
+    private func panels() -> [CGRect] { onScreen(pid) { $0 > 0 } }
+
+    private func onScreen(_ owner: pid_t, _ layered: (Int) -> Bool) -> [CGRect] {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
         return list.compactMap { info in
-            guard (info[kCGWindowOwnerPID as String] as? Int32) == pid,
-                  let layer = info[kCGWindowLayer as String] as? Int, layer > 0,
+            guard (info[kCGWindowOwnerPID as String] as? Int32) == owner,
+                  let layer = info[kCGWindowLayer as String] as? Int, layered(layer),
                   ((info[kCGWindowAlpha as String] as? Double) ?? 0) > 0.01,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
@@ -737,28 +754,48 @@ extension ReleaseControls {
               preference("onboarding") as? String == "finished", shelfFrame == nil else { throw Stop.context }
     }
 
-    func refocus() async throws {
+    private func inFocus(_ title: String) -> Bool {
+        app.isActive && (try? focused(title)) != nil
+    }
+
+    func refocus(_ input: Input) async throws {
         let title = text("General", "Geral")
-        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-        while ContinuousClock.now < deadline {
-            try present()
-            if app.isActive, (try? focused(title)) != nil { return }
-            try await Task.sleep(for: .milliseconds(60))
-        }
+        let settled = try await holds(2) { inFocus(title) }
+        if settled { return }
         let windows = try children(root).filter {
             role($0) == kAXWindowRole && (get($0, kAXTitleAttribute) as String?) == title
         }
         let window = try one(windows)
-        guard AXUIElementSetAttributeValue(root, kAXFrontmostAttribute as CFString, kCFBooleanTrue) == .success,
-              AXUIElementPerformAction(window, kAXRaiseAction as CFString) == .success else { throw Stop.delivery }
-        print("DETAIL", stage, "raised")
-        let raised = ContinuousClock.now.advanced(by: .seconds(2))
-        while ContinuousClock.now < raised {
-            try present()
-            if app.isActive, (try? focused(title)) != nil { return }
-            try await Task.sleep(for: .milliseconds(60))
-        }
-        throw Stop.focus
+        let fronted = AXUIElementSetAttributeValue(root, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        let raised = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        print("DETAIL", stage, "raised", fronted.rawValue, raised.rawValue)
+        let lifted = try await holds(2) { inFocus(title) }
+        if lifted { return }
+        guard let box = frame(window) else { throw Stop.focus }
+        try await input.click(CGPoint(x: box.midX, y: box.minY + 6))
+        print("DETAIL", stage, "clicked")
+        let clicked = try await holds(3) { inFocus(title) }
+        guard clicked else { throw Stop.focus }
+    }
+
+    private func fronts(_ other: NSRunningApplication) -> Bool {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == other.processIdentifier && !app.isActive
+    }
+
+    func bringForward(_ other: NSRunningApplication, _ input: Input) async throws {
+        let launched = try await holds(4) { fronts(other) }
+        if launched { return }
+        let element = AXUIElementCreateApplication(other.processIdentifier)
+        let fronted = AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        print("DETAIL", stage, "raised", fronted.rawValue)
+        let raised = try await holds(3) { fronts(other) }
+        if raised { return }
+        let windows = onScreen(other.processIdentifier) { $0 == 0 }.filter { $0.width > 120 && $0.height > 80 }
+        guard let box = windows.first else { throw Stop.focus }
+        try await input.click(CGPoint(x: box.midX, y: box.minY + 6))
+        print("DETAIL", stage, "clicked")
+        let clicked = try await holds(4) { fronts(other) }
+        guard clicked else { throw Stop.focus }
     }
 
     func openPage(_ page: FixturePage, with chord: Chord, input: Input) async throws {
@@ -767,9 +804,13 @@ extension ReleaseControls {
         guard shelfFrame == nil else { throw Stop.context }
         try await input.press(chord)
         _ = try await until { try shelfShows(page) ? () : nil }
-        try await input.press(.escape)
-        _ = try await until { shelfFrame == nil ? () : nil }
+        try await closeShelf(input)
         print("PASS", stage)
+    }
+
+    func closeShelf(_ input: Input) async throws {
+        if shelfFrame != nil { try await input.press(Fixture.toggle) }
+        _ = try await until { shelfFrame == nil && rowFrame == nil ? () : nil }
     }
 
     func ignores(_ chord: Chord, input: Input) async throws {
@@ -815,8 +856,7 @@ extension ReleaseControls {
         _ = try await until { try trayHolds(Fixture.file) ? () : nil }
         _ = try await until { rig.sourceView.ended == .copy ? () : nil }
         stage = "park-hide"
-        try await input.press(.escape)
-        _ = try await until { shelfFrame == nil && rowFrame == nil ? () : nil }
+        try await closeShelf(input)
         rig.source.orderOut(nil)
         print("PASS", stage)
     }
@@ -853,8 +893,7 @@ extension ReleaseControls {
         guard rig.targetView.drops == 1, copied.lastPathComponent == Fixture.file else { throw Stop.saved }
         stage = "copy-cleared"
         _ = try await until { try rowFrame == nil && !trayHolds(Fixture.file) ? () : nil }
-        try await input.press(.escape)
-        _ = try await until { shelfFrame == nil ? () : nil }
+        try await closeShelf(input)
         rig.target.orderOut(nil)
         print("PASS", stage)
     }
@@ -865,14 +904,10 @@ extension ReleaseControls {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         let editor = try await NSWorkspace.shared.openApplication(at: Fixture.editor, configuration: configuration)
-        _ = try await until(10) {
-            NSWorkspace.shared.frontmostApplication?.processIdentifier == editor.processIdentifier && !app.isActive
-                ? () : nil
-        }
+        try await bringForward(editor, input)
         try await ignores(Fixture.unassigned, input: input)
         try await openPage(Fixture.writing, with: Fixture.toggle, input: input)
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == editor.processIdentifier, !app.isActive
-        else { throw Stop.focus }
+        guard fronts(editor) else { throw Stop.focus }
         return editor
     }
 }
