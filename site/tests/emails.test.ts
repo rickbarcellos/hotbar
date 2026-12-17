@@ -81,7 +81,7 @@ describe('emails', () => {
   });
 
   describe('with HOTBAR_BREW=1', () => {
-    const brew = 'brew install --cask rickbarcellos/tap/hotbar';
+    const brew = 'brew install --cask gethotbar/tap/hotbar';
     const load = async () => {
       vi.resetModules();
       vi.stubEnv('HOTBAR_BREW', '1');

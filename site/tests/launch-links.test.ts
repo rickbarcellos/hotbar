@@ -2,7 +2,7 @@ import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const DMG = 'https://updates.gethotbar.app/Hotbar.dmg';
-const BREW = 'brew install --cask rickbarcellos/tap/hotbar';
+const BREW = 'brew install --cask gethotbar/tap/hotbar';
 
 const site = async ({ launched = '', brew = '' }) => {
   vi.resetModules();
@@ -28,7 +28,7 @@ const site = async ({ launched = '', brew = '' }) => {
   };
 };
 
-const mentionsBrew = /brew install|homebrew|rickbarcellos\/tap/i;
+const mentionsBrew = /brew install|homebrew|\/tap\/hotbar/i;
 
 afterEach(() => vi.unstubAllEnvs());
 
