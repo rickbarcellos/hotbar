@@ -225,7 +225,8 @@ struct Functional {
         let pid = app.processIdentifier
         guard app.launchDate != nil, let started = processStart(pid) else { throw Stop.identity }
         return try ReleaseControls(app: app, location: location, portuguese: portuguese) {
-            guard processStart(pid) == started, validCode(pid, expected) else { throw Stop.identity }
+            guard processStart(pid) == started else { throw IdentityCheck.processStart }
+            guard validCode(pid, expected) else { throw IdentityCheck.code }
         }
     }
 
@@ -533,6 +534,9 @@ struct Functional {
             ReleaseControls.stopped(mode, "contradiction")
             return 2
         } catch {
+            if (error as? Stop) == .identity {
+                try? send(["stop": "identity", "check": (ReleaseControls.failedIdentity ?? .elsewhere).rawValue])
+            }
             ReleaseControls.stopped(mode, String(describing: error))
             return lifetime.fault == nil ? 1 : 2
         }

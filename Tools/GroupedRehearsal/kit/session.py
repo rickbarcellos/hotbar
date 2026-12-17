@@ -67,6 +67,20 @@ POPULATED = (
     "settled",
 )
 SCENARIOS = {"portuguese": PORTUGUESE, "populated": POPULATED}
+IDENTITY_CHECKS = frozenset(
+    {
+        "instances",
+        "running",
+        "launched",
+        "bundle-id",
+        "bundle-url",
+        "executable-url",
+        "ax-root",
+        "process-start",
+        "code",
+        "elsewhere",
+    }
+)
 DOMAIN = "app.hotbar.Hotbar"
 APP_DATA = (
     LIBRARY.parent,
@@ -550,6 +564,7 @@ class Session:
         self.events = {}
         self.pid = None
         self.stage = "launch"
+        self.identity: str | None = None
         self.restarts = Restarts(self.steps)
 
     def early_delivery(self, attempts):
@@ -572,6 +587,8 @@ class Session:
             "stage": self.stage,
             "connections": len(attempts),
         }
+        if self.identity is not None:
+            result["identity"] = self.identity
         if any(a.action in self.events and a.start <= self.events[a.action] for a in attempts):
             result["reason"] = "contact-before-or-at-action-return"
         elif any(a.route == "zip" and a.held and not self.meter.released for a in attempts):
@@ -591,6 +608,13 @@ class Session:
         raw = self.native.exchange(name)
         received = monotonic_ns()
         signal = json.loads(raw, object_pairs_hook=unique)
+        if type(signal) is dict and set(signal) == {"stop", "check"}:
+            label = signal["check"]
+            check(
+                signal["stop"] == "identity" and type(label) is str and label in IDENTITY_CHECKS, "wrong event"
+            )
+            self.identity = label
+            raise Stop("native identity")
         fields = {"step", "pid", "returned", "history"}
         if name == "reopen":
             fields.add("windows")

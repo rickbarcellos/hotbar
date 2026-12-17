@@ -152,6 +152,18 @@ enum TrayProbe {
             _ = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
         }
         if let app = running, !app.isTerminated { _ = app.terminate() }
+        if let ui = controls, let app = running {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while !app.isTerminated, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            do {
+                try ui.present()
+                Swift.print("IDENTITY none")
+            } catch {
+                Swift.print("IDENTITY", ReleaseControls.failedIdentity?.rawValue ?? "unset", error)
+            }
+        }
         return 0
     }
 }

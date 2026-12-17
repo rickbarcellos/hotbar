@@ -6,6 +6,19 @@ func print(_ items: Any..., separator: String = " ", terminator: String = "\n") 
     try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
 }
 
+enum IdentityCheck: String, Error {
+    case instances = "instances"
+    case running = "running"
+    case launched = "launched"
+    case bundleID = "bundle-id"
+    case bundleURL = "bundle-url"
+    case executableURL = "executable-url"
+    case axRoot = "ax-root"
+    case processStart = "process-start"
+    case code = "code"
+    case elsewhere = "elsewhere"
+}
+
 @MainActor
 final class ReleaseControls {
     enum Stop: String, Error {
@@ -31,6 +44,7 @@ final class ReleaseControls {
         didSet { print("STAGE", stage) }
     }
     private var previousHeading: String?
+    private(set) static var failedIdentity: IdentityCheck?
 
     init(app: NSRunningApplication, location: URL, portuguese: Bool, confirm: @escaping () throws -> Void) throws {
         guard AXIsProcessTrusted() else { throw Stop.trust }
@@ -66,12 +80,26 @@ final class ReleaseControls {
     func present() throws {
         guard AXIsProcessTrusted() else { throw Stop.trust }
         let matches = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
-        guard matches.count == 1, matches.first?.processIdentifier == pid, !app.isTerminated,
-              app.isFinishedLaunching, app.bundleIdentifier == identifier,
-              app.bundleURL?.resolvingSymlinksInPath().path == location.path,
-              app.executableURL?.resolvingSymlinksInPath().path == location.appending(path: "Contents/MacOS/Hotbar").path,
-              mine(root) else { throw Stop.identity }
-        try confirm()
+        let executable = location.appending(path: "Contents/MacOS/Hotbar").path
+        let checks: [(IdentityCheck, Bool)] = [
+            (.instances, matches.count == 1 && matches.first?.processIdentifier == pid),
+            (.running, !app.isTerminated),
+            (.launched, app.isFinishedLaunching),
+            (.bundleID, app.bundleIdentifier == identifier),
+            (.bundleURL, app.bundleURL?.resolvingSymlinksInPath().path == location.path),
+            (.executableURL, app.executableURL?.resolvingSymlinksInPath().path == executable),
+            (.axRoot, mine(root)),
+        ]
+        if let failed = checks.first(where: { !$0.1 }) {
+            Self.failedIdentity = failed.0
+            throw Stop.identity
+        }
+        do {
+            try confirm()
+        } catch let check as IdentityCheck {
+            Self.failedIdentity = check
+            throw Stop.identity
+        }
     }
 
     func owned() throws {
