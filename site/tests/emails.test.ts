@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { confirmEmail, downloadLinkEmail, followUpEmail, onTheListEmail } from '../src/lib/emails';
-import { BREW_COMMAND, DOWNLOAD_URL, REPO_URL, X_URL } from '../src/config';
+import { DOWNLOAD_URL, REPO_URL, X_URL } from '../src/config';
 
 const confirm = 'https://gethotbar.app/confirm#abc.123.def';
 const unsubscribe = 'https://gethotbar.app/unsubscribe#abc.def';
@@ -69,15 +69,34 @@ describe('emails', () => {
     );
   });
 
-  it('03 gives the download and Homebrew command, sent once with no unsubscribe', () => {
+  it('03 gives the download link without Homebrew, sent once with no unsubscribe', () => {
     const { subject, html, text } = downloadLinkEmail();
     expect(subject).toBe('Your Hotbar download link');
-    expect(html).toContain(BREW_COMMAND);
+    expect(html).not.toMatch(/brew/i);
     expect(html).toContain('Sent once, because you asked at gethotbar.app.');
     expect(html).not.toContain('Unsubscribe');
     expect(text).toBe(
-      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Richard Barcellos\n`,
+      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Richard Barcellos\n`,
     );
+  });
+
+  describe('with HOTBAR_BREW=1', () => {
+    const brew = 'brew install --cask gethotbar/tap/hotbar';
+    const load = async () => {
+      vi.resetModules();
+      vi.stubEnv('HOTBAR_BREW', '1');
+      return import('../src/lib/emails');
+    };
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('03 adds the Homebrew command under the download link', async () => {
+      const { html, text } = (await load()).downloadLinkEmail();
+      expect(html).toContain('Or with Homebrew');
+      expect(html).toContain(brew);
+      expect(text).toBe(
+        `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${brew}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Richard Barcellos\n`,
+      );
+    });
   });
 
   it('03 with a follow-up says Rick follows up once and links to skip it', () => {
@@ -87,7 +106,7 @@ describe('emails', () => {
     expect(html).toContain('>Skip it</a>');
     expect(html).not.toContain('Sent once');
     expect(text).toBe(
-      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked at gethotbar.app.\nRick follows up once, in two days. Skip it: ${skip}\n© 2026 Richard Barcellos\n`,
+      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked at gethotbar.app.\nRick follows up once, in two days. Skip it: ${skip}\n© 2026 Richard Barcellos\n`,
     );
   });
 

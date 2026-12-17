@@ -1,4 +1,4 @@
-import { LAUNCHED } from '../config';
+import { BREW_COMMAND, LAUNCHED } from '../config';
 
 export type ColourwayId = 'original' | 'ivory' | 'ink' | 'graphite' | 'frost' | 'tide' | 'fern' | 'ember';
 
@@ -104,8 +104,12 @@ const allFaq: Faq[] = [
   {
     q: 'How do I install it?',
     schemaQ: 'How do I install Hotbar?',
-    a: 'Download it, or run `brew install --cask rickbarcellos/tap/hotbar`.',
-    schemaA: 'Download it from gethotbar.app, or run brew install --cask rickbarcellos/tap/hotbar.',
+    ...(BREW_COMMAND
+      ? { a: `Download it, or run \`${BREW_COMMAND}\`.`, schemaA: `Download it from gethotbar.app, or run ${BREW_COMMAND}.` }
+      : {
+          a: 'Download it, open the disk image and drag Hotbar to Applications.',
+          schemaA: 'Download it from gethotbar.app, open the disk image and drag Hotbar to Applications.',
+        }),
     afterLaunch: true,
   },
   {

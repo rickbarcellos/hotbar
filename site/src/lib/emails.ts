@@ -194,13 +194,12 @@ export function downloadLinkEmail(skip?: string): Rendered {
       [
         heading('Open this on your Mac.', 24),
         button('Download for Mac', DOWNLOAD_URL, 32),
-        label('Or with Homebrew', 10),
-        code(BREW_COMMAND, 20),
+        ...(BREW_COMMAND ? [label('Or with Homebrew', 10), code(BREW_COMMAND, 20)] : []),
         text(requires, { size: 15 }),
       ],
       foot.html,
     ),
-    text: `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${BREW_COMMAND}\n\n${requires}\n\n${foot.text}`,
+    text: `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\n${BREW_COMMAND ? `Or with Homebrew:\n${BREW_COMMAND}\n\n` : ''}${requires}\n\n${foot.text}`,
   };
 }
 
