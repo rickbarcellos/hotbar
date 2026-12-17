@@ -59,7 +59,7 @@ TAIL = 60
 OVERDUE = 600
 QUIET = 45
 ARMS = ("enabled", "opt-out", "default")
-TARGETS = ("finder", "receiver", "provider", "webkit", "webkit-attach", "textedit", "mail", "messages")
+TARGETS = ("receiver", "mail", "messages", "webkit-attach", "provider", "textedit", "webkit", "finder")
 KEYS = (
     "HotbarAutomaticUpdateChecks",
     "HotbarReleaseAutomaticUpdateChecks",
@@ -866,10 +866,10 @@ def outcome(build, record):
 
 def matrix(builds, probe, table, budget):
     records = []
-    for name in ("beta", "update"):
-        if name not in builds:
-            continue
-        for target in TARGETS:
+    for target in TARGETS:
+        for name in ("beta", "update"):
+            if name not in builds:
+                continue
             if time.monotonic() - STARTED > budget:
                 records.append({"label": f"{name}-{target}", "outcome": "skipped: job time budget"})
                 continue
@@ -904,51 +904,44 @@ def environment():
     }
 
 
-def checks(builds, probes, appcast, budget):
-    table = uuids(builds)
-    summary = {"environment": environment(), "identity": identity(builds), "settings": {
-        "day": DAY, "ahead": AHEAD, "leeway": LEEWAY, "tail": TAIL, "overdue": OVERDUE, "quiet": QUIET}}
-    for path in sorted(reports()):
-        note("preexisting report", path.name)
+def optout_checks(builds, probes, appcast):
     feed = Feed(appcast)
     note("loopback feed on 127.0.0.1:41738", sha(appcast))
     arms = []
-    if probes.get("OptOut") and "update" in builds:
+    if probes.get("OptOut") and "update" in builds and appcast:
         for kind in ARMS:
             arms.append(Arm(kind, probes["OptOut"], builds["update"], feed).run())
     else:
         note("opt-out timing skipped")
-    summary["optout"] = arms
-    summary["contacts_total"] = len(feed.between(0))
+    summary = {"optout": arms, "contacts_total": len(feed.between(0))}
     summary["contacts_outside_phases"] = [
         e for e in feed.between(0)
         if not any(p["start"] <= e["mono"] < p.get("end", 0) for a in arms for p in a["phases"].values())
     ]
     feed.shutdown()
     feed.server_close()
-    summary["drops"] = matrix(builds, probes["DropProbe"], table, budget) if probes.get("DropProbe") else []
-    (OUT / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
-    report(summary)
     return summary
 
 
 def report(summary):
-    print("\n=== opt-out timing ===", flush=True)
-    for arm in summary["optout"]:
-        print(arm["arm"], json.dumps(arm["verdict"], sort_keys=True), flush=True)
-    print("contacts outside phases:", len(summary["contacts_outside_phases"]), flush=True)
-    print("\n=== drops ===", flush=True)
-    for cell in summary["drops"]:
-        reports_here = [(r["build"], r["build_version"], r["promise_isolation_trap"]) for r in cell.get("crash_reports", [])]
-        print(cell["label"], "|", cell.get("outcome"), "| tray", cell.get("tray"), "| surface", cell.get("surface"),
-              "| error", cell.get("error"), "| reports", reports_here, flush=True)
+    if "optout" in summary:
+        print("\n=== opt-out timing ===", flush=True)
+        for arm in summary["optout"]:
+            print(arm["arm"], json.dumps(arm["verdict"], sort_keys=True), flush=True)
+        print("contacts outside phases:", len(summary["contacts_outside_phases"]), flush=True)
+    if "drops" in summary:
+        print("\n=== drops ===", flush=True)
+        for cell in summary["drops"]:
+            reports_here = [(r["build"], r["build_version"], r["promise_isolation_trap"]) for r in cell.get("crash_reports", [])]
+            print(cell["label"], "|", cell.get("outcome"), "| tray", cell.get("tray"), "| surface", cell.get("surface"),
+                  "| error", cell.get("error"), "| reports", reports_here, flush=True)
 
 
-def prepare():
+def build():
     preflight()
     OUT.mkdir(parents=True, exist_ok=True)
     APPS.mkdir(parents=True)
-    note("launch checks on macOS", platform.mac_ver()[0], "python", sys.version.split()[0])
+    note("launch check builds on macOS", platform.mac_ver()[0], "python", sys.version.split()[0])
     probes = {name: compile_probe(name, f"{name}.swift") for name in ("OptOut", "DropProbe")}
     if not any(probes.values()):
         raise SystemExit("neither probe compiled")
@@ -962,32 +955,57 @@ def prepare():
         builds["beta"] = build_beta()
     except Exception as error:  # noqa: BLE001
         note("beta build failed", repr(error)[:400])
+    facts = {"environment": environment(), "identity": identity(builds), "probes": sorted(k for k, v in probes.items() if v)}
+    (APPS / "build.json").write_text(json.dumps(facts, indent=2, sort_keys=True) + "\n")
+    (OUT / "build.json").write_text(json.dumps(facts, indent=2, sort_keys=True) + "\n")
+    print(json.dumps(facts, indent=2, sort_keys=True), flush=True)
+    if not builds:
+        raise SystemExit("no builds")
     run(["/usr/bin/ditto", "-c", "-k", "--keepParent", APPS, TEMP / "launch-apps.zip"])
-    appcast = (APPS / "feed/appcast.xml").read_bytes() if (APPS / "feed/appcast.xml").exists() else b""
-    checks(builds, probes, appcast, budget=80 * 60)
 
 
-def replay(archive):
+def unpack(archive):
+    preflight()
     OUT.mkdir(parents=True, exist_ok=True)
     ROOT.mkdir(parents=True)
     note("launch checks on macOS", platform.mac_ver()[0], "python", sys.version.split()[0])
     run(["/usr/bin/ditto", "-x", "-k", archive, ROOT])
     builds = {name: APPS / name / "Hotbar.app" for name in ("beta", "update") if (APPS / name / "Hotbar.app").is_dir()}
     probes = {name: APPS / name for name in ("OptOut", "DropProbe") if (APPS / name).is_file()}
-    appcast = (APPS / "feed/appcast.xml").read_bytes()
-    checks(builds, probes, appcast, budget=50 * 60)
+    summary = {
+        "environment": environment(),
+        "built": json.loads((APPS / "build.json").read_text()) if (APPS / "build.json").exists() else None,
+        "identity": identity(builds),
+        "settings": {"day": DAY, "ahead": AHEAD, "leeway": LEEWAY, "tail": TAIL, "overdue": OVERDUE, "quiet": QUIET},
+    }
+    for path in sorted(reports()):
+        note("preexisting report", path.name)
+    return builds, probes, summary
+
+
+def finish(summary, name):
+    (OUT / name).write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+    report(summary)
 
 
 def main():
     assert sys.platform == "darwin" and platform.machine() == "arm64", "Apple silicon runner"
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "hosted runner"
     assert sys.flags.isolated and sys.flags.dont_write_bytecode, "python -IB"
-    if sys.argv[1:] == ["prepare"]:
-        prepare()
-    elif len(sys.argv) == 3 and sys.argv[1] == "replay":
-        replay(Path(sys.argv[2]))
+    if sys.argv[1:] == ["build"]:
+        build()
+    elif len(sys.argv) == 3 and sys.argv[1] == "optout":
+        builds, probes, summary = unpack(Path(sys.argv[2]))
+        appcast = (APPS / "feed/appcast.xml").read_bytes() if (APPS / "feed/appcast.xml").exists() else b""
+        summary.update(optout_checks(builds, probes, appcast))
+        finish(summary, "summary-optout.json")
+    elif len(sys.argv) == 3 and sys.argv[1] == "drops":
+        builds, probes, summary = unpack(Path(sys.argv[2]))
+        table = uuids(builds)
+        summary["drops"] = matrix(builds, probes["DropProbe"], table, 32 * 60) if probes.get("DropProbe") else []
+        finish(summary, "summary-drops.json")
     else:
-        raise SystemExit("usage: checks.py prepare | replay <archive>")
+        raise SystemExit("usage: checks.py build | optout <archive> | drops <archive>")
     return 0
 
 

@@ -11,13 +11,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  functional:
+  build:
     if: >-
       github.repository == 'rickbarcellos/hotbar' && github.ref == 'refs/heads/launch-checks-rehearsal' &&
       github.run_attempt == '1'
-    name: Opt-out clock and File Tray drop targets on macOS 27 (unsigned)
+    name: Build 377aaf5 and beta 4 with Xcode 27 (unsigned)
     runs-on: xcode-27
-    timeout-minutes: 100
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -28,36 +28,73 @@ jobs:
           git init -q
           git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach "$GITHUB_SHA"
-      - name: Build 377aaf5 and beta 4, then run the opt-out clock and the drop matrix
+      - name: Build the rehearsal app, beta 4 and the probes
         run: |
           sw_vers
-          command -v python3 && python3 --version
-          python3 -IB Tools/LaunchChecks/checks.py prepare
-      - name: Keep synthetic evidence for one day
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: launch-checks-macos-27-${{ github.run_id }}
-          path: ${{ runner.temp }}/evidence
-          retention-days: 1
-          if-no-files-found: ignore
+          python3 -IB Tools/LaunchChecks/checks.py build
       - name: Keep the unsigned builds for one day
-        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: launch-check-apps-${{ github.run_id }}
           path: ${{ runner.temp }}/launch-apps.zip
           retention-days: 1
           if-no-files-found: ignore
+      - name: Keep build evidence for one day
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-27-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 1
+          if-no-files-found: ignore
 
-  tahoe:
-    needs: functional
+  build-fallback:
+    needs: build
     if: >-
-      always() && github.repository == 'rickbarcellos/hotbar' &&
-      github.ref == 'refs/heads/launch-checks-rehearsal' && github.run_attempt == '1'
-    name: Opt-out clock and File Tray drop targets on macOS 26 (unsigned)
+      always() && needs.build.result != 'success' && github.repository == 'rickbarcellos/hotbar' && github.ref == 'refs/heads/launch-checks-rehearsal' &&
+      github.run_attempt == '1'
+    name: Build with Xcode 26.6 when the Xcode 27 build gets no runner
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Fetch the rehearsal revision
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted && test "$(uname -m)" = arm64
+          test "$GITHUB_SERVER_URL" = https://github.com
+          git init -q
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Build the rehearsal app, beta 4 and the probes
+        run: |
+          sw_vers
+          python3 -IB Tools/LaunchChecks/checks.py build
+      - name: Keep the unsigned builds for one day
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-check-apps-${{ github.run_id }}
+          path: ${{ runner.temp }}/launch-apps.zip
+          retention-days: 1
+          if-no-files-found: ignore
+      - name: Keep build evidence for one day
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-26-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 1
+          if-no-files-found: ignore
+
+  optout-27:
+    needs: [build, build-fallback]
+    if: >-
+      always() && github.repository == 'rickbarcellos/hotbar' && github.ref == 'refs/heads/launch-checks-rehearsal' &&
+      github.run_attempt == '1' &&
+      (needs.build.result == 'success' || needs.build-fallback.result == 'success')
+    name: Opt-out clock on macOS 27
+    runs-on: xcode-27
+    timeout-minutes: 35
     steps:
       - name: Fetch the rehearsal revision
         run: |
@@ -67,30 +104,124 @@ jobs:
           git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach "$GITHUB_SHA"
       - name: Fetch the builds from this run
-        id: builds
-        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: launch-check-apps-${{ github.run_id }}
           path: ${{ runner.temp }}/download
-      - name: Run the opt-out clock and the drop matrix
-        env:
-          BUILDS: ${{ steps.builds.outcome }}
+      - name: Run the checks
         run: |
           sw_vers
-          command -v python3 && python3 --version
-          if [ "$BUILDS" = success ]; then
-            python3 -IB Tools/LaunchChecks/checks.py replay "$RUNNER_TEMP/download/launch-apps.zip"
-          else
-            echo "No Xcode 27 builds from the macOS 27 job; building here with Xcode 26.6 instead"
-            export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
-            python3 -IB Tools/LaunchChecks/checks.py prepare
-          fi
+          python3 -IB Tools/LaunchChecks/checks.py optout "$RUNNER_TEMP/download/launch-apps.zip"
       - name: Keep synthetic evidence for one day
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: launch-checks-macos-26-${{ github.run_id }}
+          name: optout-27-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 1
+          if-no-files-found: ignore
+
+  drops-27:
+    needs: [build, build-fallback]
+    if: >-
+      always() && github.repository == 'rickbarcellos/hotbar' && github.ref == 'refs/heads/launch-checks-rehearsal' &&
+      github.run_attempt == '1' &&
+      (needs.build.result == 'success' || needs.build-fallback.result == 'success')
+    name: File Tray drop targets on macOS 27
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - name: Fetch the rehearsal revision
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted && test "$(uname -m)" = arm64
+          test "$GITHUB_SERVER_URL" = https://github.com
+          git init -q
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Fetch the builds from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: launch-check-apps-${{ github.run_id }}
+          path: ${{ runner.temp }}/download
+      - name: Run the checks
+        run: |
+          sw_vers
+          python3 -IB Tools/LaunchChecks/checks.py drops "$RUNNER_TEMP/download/launch-apps.zip"
+      - name: Keep synthetic evidence for one day
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drops-27-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 1
+          if-no-files-found: ignore
+
+  optout-26:
+    needs: [build, build-fallback]
+    if: >-
+      always() && github.repository == 'rickbarcellos/hotbar' && github.ref == 'refs/heads/launch-checks-rehearsal' &&
+      github.run_attempt == '1' &&
+      (needs.build.result == 'success' || needs.build-fallback.result == 'success')
+    name: Opt-out clock on macOS 26
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - name: Fetch the rehearsal revision
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted && test "$(uname -m)" = arm64
+          test "$GITHUB_SERVER_URL" = https://github.com
+          git init -q
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Fetch the builds from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: launch-check-apps-${{ github.run_id }}
+          path: ${{ runner.temp }}/download
+      - name: Run the checks
+        run: |
+          sw_vers
+          python3 -IB Tools/LaunchChecks/checks.py optout "$RUNNER_TEMP/download/launch-apps.zip"
+      - name: Keep synthetic evidence for one day
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: optout-26-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 1
+          if-no-files-found: ignore
+
+  drops-26:
+    needs: [build, build-fallback]
+    if: >-
+      always() && github.repository == 'rickbarcellos/hotbar' && github.ref == 'refs/heads/launch-checks-rehearsal' &&
+      github.run_attempt == '1' &&
+      (needs.build.result == 'success' || needs.build-fallback.result == 'success')
+    name: File Tray drop targets on macOS 26
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Fetch the rehearsal revision
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted && test "$(uname -m)" = arm64
+          test "$GITHUB_SERVER_URL" = https://github.com
+          git init -q
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+      - name: Fetch the builds from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: launch-check-apps-${{ github.run_id }}
+          path: ${{ runner.temp }}/download
+      - name: Run the checks
+        run: |
+          sw_vers
+          python3 -IB Tools/LaunchChecks/checks.py drops "$RUNNER_TEMP/download/launch-apps.zip"
+      - name: Keep synthetic evidence for one day
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drops-26-${{ github.run_id }}
           path: ${{ runner.temp }}/evidence
           retention-days: 1
           if-no-files-found: ignore
