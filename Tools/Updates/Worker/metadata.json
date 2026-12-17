@@ -1,0 +1,14 @@
+{
+  "main_module": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "bindings": [
+    { "type": "r2_bucket", "name": "UPDATES", "bucket_name": "hotbar-updates" }
+  ],
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false }
+  },
+  "logpush": false,
+  "tail_consumers": []
+}
