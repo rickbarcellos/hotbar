@@ -1,0 +1,103 @@
+{
+  "status": "MANAGED_REVIEW_ONLY",
+  "scope": {
+    "version": "hotbar-managed-functional-v1",
+    "repository": "rickbarcellos/hotbar",
+    "repository_id": "1486946646",
+    "branch": "native-upgrade-19-20-4",
+    "workflow_path": ".github/workflows/private-pair.yml",
+    "attempt": "1",
+    "signer_environment": "release",
+    "consumer_environment": "qa-hotbar-19-20-4",
+    "base": "306f2aa0ae21e612f7e218a14958ac79da7ff52e",
+    "source_bundle_sha256": "879410bd25238f2d5644cab5454a05bc20ba4a5647ddc9db1adb9b3792d78e40",
+    "candidate": "905b5b692d8643250505e87fc4e94a00e54e3376",
+    "tree": "25760524320eebf4ce44cef142909e8c8a45bb72",
+    "rehearsal_sha256": "110f4091360e7e6772ab8e1577a7413bae27e32b4b0516b12f69768c70c69c35",
+    "verifier_sha256": "9cdaf93c8b325846608188b9f6e1e370dadd64d11f5067f726a9156471b4e74c",
+    "sparkle": "2.11.0",
+    "package_sha256": "f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15",
+    "cli_sha256": "43c249771bafc3aa581228abae00731a012d324691b8292860896635050be76b",
+    "versions": [
+      "app.hotbar.Hotbar",
+      "0.1.0",
+      "19",
+      "20",
+      "arm64",
+      "26.0"
+    ],
+    "route": [
+      "HOTBAR_UPDATE_REHEARSAL",
+      "http://127.0.0.1:41738/appcast.xml",
+      "http://127.0.0.1:41738/Hotbar.zip"
+    ],
+    "trial": "supplemental-online-functional-only",
+    "runner": "xcode-27",
+    "consumer_jobs": 1,
+    "retention_days": 1
+  },
+  "unbound": {
+    "owner_id": null,
+    "release_environment_id": null,
+    "qa_environment_id": null,
+    "head": null,
+    "workflow_sha256": null,
+    "controller_sha256": null,
+    "input_sha256": null,
+    "run_id": null
+  },
+  "review_comments": [
+    "HB1 release <H(P)>",
+    "HB1 qa <H(Q)>"
+  ],
+  "marker_fields": [
+    "plan_sha256",
+    "artifact_id",
+    "archive_sha256",
+    "cms_sha256",
+    "handoff_sha256",
+    "first_archive",
+    "second_archive",
+    "xml",
+    "first_cdhash",
+    "second_cdhash"
+  ],
+  "consumer_fields": [
+    "team",
+    "key_sha256",
+    "first_cdhash",
+    "second_cdhash",
+    "first_archive",
+    "second_archive",
+    "xml"
+  ],
+  "only_artifact": {
+    "name": "sealed-pair-<run_id>",
+    "only_member": "Pair.cms",
+    "stored_handoff": [
+      "Hotbar-19.zip",
+      "Hotbar.zip",
+      "Hotbar.sig",
+      "appcast.xml",
+      "test-public.txt",
+      "receipt.json"
+    ]
+  },
+  "jobs": [
+    [
+      "revision",
+      "no environment",
+      "no permissions"
+    ],
+    [
+      "pair",
+      "release",
+      "actions:read"
+    ],
+    [
+      "functional",
+      "qa-hotbar-19-20-4",
+      "actions:read"
+    ]
+  ]
+}
