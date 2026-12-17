@@ -4,6 +4,7 @@ set -euo pipefail
 image=$1
 original=$2
 copy=$3
+kind=${4:-plain}
 mount=$(mktemp -d)
 hdiutil verify -quiet "$image"
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" "$image"
@@ -18,4 +19,4 @@ diff -qr "$original" "$mount/Hotbar.app"
 ditto "$mount/Hotbar.app" "$copy"
 hdiutil detach -quiet "$mount"
 trap - EXIT
-bash Tools/Distribution/verify-app.sh "$copy"
+bash Tools/Distribution/verify-app.sh "$copy" "$kind"
