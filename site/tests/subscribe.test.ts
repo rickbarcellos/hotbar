@@ -65,7 +65,7 @@ describe('POST /api/subscribe', () => {
     expect(email.to).toEqual(['ada@example.com']);
     expect(email.subject).toBe('Your Hotbar download link');
     for (const part of [email.html, email.text]) {
-      expect(part).toContain('brew install --cask rickbarcellos/tap/hotbar');
+      expect(part).toContain('https://updates.gethotbar.app/Hotbar.dmg');
       expect(part).not.toContain('Unsubscribe');
     }
   });
