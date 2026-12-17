@@ -138,7 +138,7 @@ describe('POST /api/subscribe for the download link, with a follow-up', () => {
   const full = { RESEND_API_KEY: 're_test', RESEND_SEGMENT_ID: 'seg_launch', CONFIRM_SECRET: 'test-secret' };
   const withAddress = { ...full, POSTAL_ADDRESS: ` ${address} ` };
   const subscribe = (e: Record<string, string>, body: unknown = { email: 'ada@example.com', intent: 'link' }, at = nowMs) =>
-    subscribeHandler(new RateLimiter(100, 600_000), () => at)(post('https://gethotbar.app/api/subscribe', body), e, '1.1.1.1');
+    subscribeHandler(new RateLimiter(100, 600_000), () => at)(post('https://gethotbar.app/api/subscribe', body), { ...e, HOTBAR_LAUNCHED: '1' }, '1.1.1.1');
   const failing = (match: (method: string, path: string, body: any) => boolean, status = 500) => (method: string, path: string, body: any) =>
     match(method, path, body) ? status : undefined;
   const isLink = (method: string, path: string, body: any) => method === 'POST' && path === '/emails' && !body.scheduled_at;
