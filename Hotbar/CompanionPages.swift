@@ -178,22 +178,28 @@ private nonisolated struct CompanionApp: Identifiable, Sendable {
 
     private static func scanApplications() -> [CompanionApp] {
         let files = FileManager.default
+        let services = files.urls(for: .coreServiceDirectory, in: .systemDomainMask)
         let roots = files.urls(for: .applicationDirectory, in: [.localDomainMask, .systemDomainMask, .userDomainMask])
+            + services.map { $0.appending(path: "Applications") }
         let options: FileManager.DirectoryEnumerationOptions = [.skipsHiddenFiles, .skipsPackageDescendants]
         let own = Bundle.main.bundleIdentifier
         var seen: Set<String> = []
         var apps: [CompanionApp] = []
+        func add(_ url: URL) {
+            guard let id = Bundle(url: url)?.bundleIdentifier, !id.isEmpty, id != own, seen.insert(id).inserted else { return }
+            let name = files.displayName(atPath: url.path)
+            apps.append(CompanionApp(id: id, name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name, path: url.path))
+        }
         for root in roots {
             guard let entries = files.enumerator(at: root, includingPropertiesForKeys: nil, options: options) else { continue }
             for case let url as URL in entries {
                 if Task.isCancelled { return [] }
                 guard url.pathExtension.lowercased() == "app" else { continue }
                 entries.skipDescendants()
-                guard let id = Bundle(url: url)?.bundleIdentifier, !id.isEmpty, id != own, seen.insert(id).inserted else { continue }
-                let name = files.displayName(atPath: url.path)
-                apps.append(CompanionApp(id: id, name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name, path: url.path))
+                add(url)
             }
         }
+        for folder in services { add(folder.appending(path: "Finder.app")) }
         return apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }
