@@ -34,7 +34,6 @@ SOURCE_TREES = {
     "Hotbar.xcodeproj": "6fe776b36af0341c782047c273e57f37d70b706b",
     "Tools/Updates": "d2283050c1db758641a79751b1ddb2e627f81780",
 }
-SHOTS = {"portuguese:available", "portuguese:done", "populated:blocked", "populated:unblocked", "populated:done"}
 FAILURES: list[dict] = []
 
 
@@ -108,6 +107,7 @@ def preflight():
     assert REAL.get("RUNNER_ENVIRONMENT") == "github-hosted", "hosted runner"
     assert REAL.get("GITHUB_REF") == "refs/heads/grouped-upgrade-rehearsal-4", "rehearsal branch"
     assert sys.flags.isolated and sys.flags.dont_write_bytecode, "python -IB"
+    assert sys.version_info >= (3, 10), "the managed kit needs Python 3.10 or later"
     for name, tree in SOURCE_TREES.items():
         found = run("/usr/bin/git", "rev-parse", f"HEAD:{name}", cwd=REPO).strip()
         assert found == tree, f"{name} differs from 905b5b6"
@@ -161,7 +161,7 @@ def build_pair(rehearsal, package):
     public.write_text(keys("generate", key_file) + "\n")
     key = rehearsal.public_key(public)
     tool = REPO / "Tools/Updates/rehearsal.py"
-    run("/usr/bin/python3", "-I", tool, "stage", package, public, "19", "20", WORK / "pair", cwd=REPO, log="stage.txt")
+    run(sys.executable, "-I", tool, "stage", package, public, "19", "20", WORK / "pair", cwd=REPO, log="stage.txt")
     out = WORK / "out"
     out.mkdir()
     cdhashes = {}
@@ -185,7 +185,7 @@ def build_pair(rehearsal, package):
     archive = (out / "Hotbar.zip").read_bytes()
     (out / "Hotbar.sig").write_text(keys("sign", key_file, data=archive) + "\n")
     pair = [public, "19", "20", out / "Hotbar.zip", sha(archive), out / "Hotbar.sig", out / "appcast.xml"]
-    run("/usr/bin/python3", "-I", tool, "prepare", *pair, cwd=REPO)
+    run(sys.executable, "-I", tool, "prepare", *pair, cwd=REPO)
     content = (out / "appcast.xml").read_bytes()
     signature = keys("sign", key_file, data=content).encode()
     block = (
@@ -193,7 +193,7 @@ def build_pair(rehearsal, package):
     )
     (out / "appcast.xml").write_bytes(content + block)
     key_file.unlink()
-    run("/usr/bin/python3", "-I", tool, "verify-feed", *pair, cwd=REPO)
+    run(sys.executable, "-I", tool, "verify-feed", *pair, cwd=REPO)
     payload = {name: (out / name).read_bytes() for name in ("appcast.xml", "Hotbar-19.zip", "Hotbar.zip", "Hotbar.sig")}
     payload["test-public.txt"] = public.read_bytes()
     return payload, cdhashes, base64.b64decode(key)
@@ -291,11 +291,7 @@ def instrument(session, boundary, rehearsal):
     step, sample = session.Session.step, session.Session.sample
 
     def traced_step(self, name):
-        label = f"{self.scenario}:{name}"
-        result = traced(label, step)(self, name)
-        if label in SHOTS:
-            screenshot(label)
-        return result
+        return traced(f"{self.scenario}:{name}", step)(self, name)
 
     def traced_sample(self, *args):
         return traced(f"{self.scenario}:sample", sample)(self, *args)
