@@ -1,0 +1,525 @@
+name: Hotbar public release
+'on':
+  workflow_dispatch: {}
+permissions: {}
+concurrency:
+  group: hotbar-public-release
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  FEED: https://updates.gethotbar.app/appcast.xml
+  SPARKLE_URL: https://github.com/sparkle-project/Sparkle/releases/download/2.11.0/Sparkle-for-Swift-Package-Manager.zip
+  SPARKLE_SHA256: f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15
+  SIGN_UPDATE_SHA256: 43c249771bafc3aa581228abae00731a012d324691b8292860896635050be76b
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  OWNER_ID: '223900509'
+  RELEASE_ENVIRONMENT_ID: '30176318395'
+  TEAM: '4GZLSRFBZ9'
+  LEAF_SHA256: '7081756e8a85bde4d45d8819920fc684b027e1a50f5335ad1bb2efb174f21613'
+  UPDATE_PUBLIC_KEY: 'IK3OHVqYp9vKe06un71C5QWFZPHCAwGi+PZm0QIyTIo='
+  KEY_SHA256: '197f353765b2dabe3a3402991d38d8fefdc0fad1529c5b5da14a73cd48b40072'
+  BUCKET: hotbar-updates
+jobs:
+  revision:
+    name: revision
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    if: github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.repository == 'rickbarcellos/hotbar' && github.repository_id == '1486946646' && github.repository_owner_id == '223900509' && github.actor_id == '223900509' && github.actor == 'rickbarcellos' && github.triggering_actor == 'rickbarcellos' && github.ref == 'refs/heads/main' && github.workflow_ref == 'rickbarcellos/hotbar/.github/workflows/public-release.yml@refs/heads/main' && github.workflow_sha == github.sha && !github.event.repository.private
+    timeout-minutes: 5
+    outputs:
+      previous: ${{ steps.commit.outputs.previous }}
+    steps:
+    - name: Verify release commit
+      id: commit
+      run: |
+        set -euo pipefail
+        umask 077
+        root="$RUNNER_TEMP/release"
+        mkdir -m 700 "$root"
+        export GIT_TERMINAL_PROMPT=0
+        git init -q "$root/source"
+        git -C "$root/source" fetch -q --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main
+        [[ "$(git -C "$root/source" rev-parse FETCH_HEAD)" == "$GITHUB_SHA" ]]
+        git -C "$root/source" checkout -q --detach FETCH_HEAD
+        gate=("python3" "-IB" "$root/source/Tools/Updates/gate.py")
+        status=$(curl --proto '=https' --tlsv1.2 -sS --max-redirs 0 -o "$root/live.xml" -w '%{http_code}' "$FEED")
+        "${gate[@]}" facts "$root/source" "$GITHUB_SHA" "$root/facts.json" live "$status" "$root/live.xml"
+        version=$(python3 -IB -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$root/facts.json")
+        if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/v$version" >/dev/null; then
+          echo "FAIL revision:tag-exists"
+          exit 1
+        fi
+        {
+          echo "Plan P for the owner release decision:"
+          echo
+          echo '~~~json'
+          "${gate[@]}" plan "$root/facts.json"
+          echo '~~~'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: build
+    runs-on: xcode-27
+    needs: revision
+    environment: release
+    if: github.run_attempt == '1' && needs.revision.result == 'success'
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 90
+    outputs:
+      marker: ${{ steps.bind.outputs.marker }}
+    steps:
+    - name: Verify signing source
+      env:
+        PREVIOUS_BUILD: ${{ needs.revision.outputs.previous }}
+      run: |
+        set -euo pipefail
+        umask 077
+        [[ "$(uname -m)" == arm64 && "$RUNNER_ENVIRONMENT" == github-hosted && "$(id -u)" != 0 ]]
+        [[ "$(xcodebuild -version | head -n 1)" == "Xcode 27.2" ]]
+        [[ "$(spctl --status)" == "assessments enabled" ]]
+        root="$RUNNER_TEMP/release"
+        mkdir -m 700 "$root" "$root/out" "$root/bin"
+        export GIT_TERMINAL_PROMPT=0
+        git init -q "$root/source"
+        git -C "$root/source" fetch -q --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+        git -C "$root/source" checkout -q --detach FETCH_HEAD
+        [[ "$(git -C "$root/source" rev-parse HEAD)" == "$GITHUB_SHA" ]]
+        python3 -IB "$root/source/Tools/Updates/gate.py" facts "$root/source" "$GITHUB_SHA" "$root/facts.json" previous "$PREVIOUS_BUILD"
+        printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$root/public.txt"
+
+    - name: Verify owner release decision
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CURRENT_CHECK: ${{ job.check_run_id }}
+      run: |
+        set -euo pipefail
+        root="$RUNNER_TEMP/release"
+        python3 -IB "$root/source/Tools/Updates/gate.py" release "$root/facts.json"
+        python3 -IB "$root/source/Tools/Updates/gate.py" plan "$root/facts.json" > "$root/plan.json"
+
+    - name: Stage the release build
+      run: |
+        set -euo pipefail
+        umask 077
+        root="$RUNNER_TEMP/release"
+        package="$root/bin/Sparkle-for-Swift-Package-Manager.zip"
+        curl --proto '=https' --tlsv1.2 -sS --fail -L --max-redirs 1 -o "$package" "$SPARKLE_URL"
+        [[ "$(shasum -a 256 "$package" | cut -d' ' -f1)" == "$SPARKLE_SHA256" ]]
+        unzip -q -p "$package" bin/sign_update > "$root/bin/sign_update"
+        chmod 500 "$root/bin/sign_update"
+        [[ "$(shasum -a 256 "$root/bin/sign_update" | cut -d' ' -f1)" == "$SIGN_UPDATE_SHA256" ]]
+        cd "$root/source"
+        python3 -IB Tools/Updates/release.py stage "$package" "$root/public.txt" "$KEY_SHA256" "$FEED" "$BUILD" "$root/stage"
+
+    - name: Sign verify and notarize
+      env:
+        DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+        DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      run: |
+        set -Eeuo pipefail
+        umask 077
+        exec 2>/dev/null
+        root="$RUNNER_TEMP/release"
+        src="$root/source"
+        private="$root/apple-private"
+        chain="$private/signing.keychain-db"
+        app="$root/stage/$BUILD/Hotbar.app"
+        out="$root/out"
+        stage=prepare
+        trap 'echo "FAIL apple:$stage"' ERR
+        sec() {
+          local word
+          for word in "$@"; do [[ "$word" =~ ^[A-Za-z0-9_.:/,+@%!=~-]{1,1024}$ ]]; done
+          printf '%s\n' "$*" | security -i >/dev/null
+        }
+        notarize() {
+          xcrun notarytool submit "$1" --keychain "$chain" --keychain-profile hotbar-release --wait --timeout 20m --output-format json > "$2"
+          python3 -IB -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])).get("status") != "Accepted")' "$2"
+        }
+        sign() {
+          codesign --force --keychain "$chain" --sign "$identity" --options runtime --timestamp "$@" >/dev/null
+        }
+        mkdir -m 700 "$private"
+        security list-keychains -d user > "$root/original-keychains"
+        printf '%s' "$DEVELOPER_ID_P12" | tr -d '\r\n' | base64 --decode > "$private/identity.p12"
+        printf '%s\n' "${ASC_KEY_P8%$'\n'}" > "$private/notary.p8"
+        unset DEVELOPER_ID_P12 ASC_KEY_P8
+        openssl pkey -in "$private/notary.p8" -noout >/dev/null
+        [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ && "$ASC_ISSUER_ID" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]
+        stage=keychain
+        password=$(openssl rand -hex 32)
+        sec create-keychain -p "$password" "$chain"
+        security set-keychain-settings -lut 3300 "$chain"
+        sec unlock-keychain -p "$password" "$chain"
+        sec import "$private/identity.p12" -k "$chain" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+        unset DEVELOPER_ID_P12_PASSWORD
+        rm -f "$private/identity.p12"
+        sec set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$chain"
+        unset password
+        security find-certificate -a -c "Developer ID Application" -Z "$chain" > "$private/identities"
+        identity=$(python3 -IB -c '
+        import re, sys
+        rows = re.findall(r"SHA-1 hash: ([0-9A-F]{40})", open(sys.argv[1]).read())
+        if len(rows) != 1:
+            sys.exit(1)
+        print(rows[0])
+        ' "$private/identities")
+        security find-certificate -a -c "Developer ID Application" -p "$chain" | openssl x509 -outform DER > "$private/leaf.der"
+        [[ "$(shasum -a 256 "$private/leaf.der" | cut -d' ' -f1)" == "$LEAF_SHA256" ]]
+        [[ "$(shasum -a 1 "$private/leaf.der" | cut -d' ' -f1 | tr '[:lower:]' '[:upper:]')" == "$identity" ]]
+        stage=profile
+        xcrun notarytool store-credentials hotbar-release --keychain "$chain" --key "$private/notary.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" >/dev/null
+        rm -f "$private/notary.p8"
+        stage=sign
+        framework="$app/Contents/Frameworks/Sparkle.framework"
+        sign "$framework/Versions/B/Autoupdate"
+        sign "$framework/Versions/B/Updater.app"
+        sign --preserve-metadata=entitlements "$framework/Versions/B/XPCServices/Downloader.xpc"
+        sign "$framework/Versions/B/XPCServices/Installer.xpc"
+        sign "$framework"
+        sign "$app"
+        stage=verify
+        codesign --verify --deep --strict "$app"
+        stage=submit
+        ditto -c -k --sequesterRsrc --keepParent "$app" "$root/submission.zip"
+        notarize "$root/submission.zip" "$root/notary-app.json"
+        stage=verify
+        xcrun stapler staple "$app" >/dev/null
+        cd "$src"
+        python3 -IB Tools/Updates/release.py verify "$app" "$root/public.txt" "$KEY_SHA256" "$FEED" "$BUILD" "$TEAM" >/dev/null
+        syspolicy_check distribution "$app" >/dev/null
+        ditto -c -k --sequesterRsrc --keepParent "$app" "$out/Hotbar-$BUILD.zip"
+        ditto -x -k "$out/Hotbar-$BUILD.zip" "$root/unpacked"
+        diff -qr "$app" "$root/unpacked/Hotbar.app" >/dev/null
+        python3 -IB Tools/Updates/release.py verify "$root/unpacked/Hotbar.app" "$root/public.txt" "$KEY_SHA256" "$FEED" "$BUILD" "$TEAM" >/dev/null
+        codesign -dv --verbose=4 "$app" 2>&1 | sed -n 's/^CDHash=\([0-9a-f]\{40\}\)$/\1/p' > "$root/cdhash"
+        stage=sign
+        bash Tools/Distribution/make-image.sh "$app" "$out/Hotbar.dmg"
+        codesign --force --keychain "$chain" --sign "$identity" --timestamp "$out/Hotbar.dmg" >/dev/null
+        stage=submit
+        notarize "$out/Hotbar.dmg" "$root/notary-dmg.json"
+        stage=verify
+        xcrun stapler staple "$out/Hotbar.dmg" >/dev/null
+        xcrun stapler validate "$out/Hotbar.dmg" >/dev/null
+        codesign --verify --strict "$out/Hotbar.dmg"
+        spctl --assess --type open --context context:primary-signature "$out/Hotbar.dmg"
+        bash Tools/Distribution/verify-image.sh "$out/Hotbar.dmg" "$app" "$root/image-copy/Hotbar.app" release
+        trap - ERR
+        echo "PASS apple"
+
+    - name: Retire Apple access
+      if: always()
+      run: |
+        set -uo pipefail
+        root="$RUNNER_TEMP/release"
+        private="$root/apple-private"
+        chain="$private/signing.keychain-db"
+        if [[ -L "$private" || -L "$chain" ]]; then echo "FAIL retire:apple"; exit 1; fi
+        if [[ -e "$chain" ]]; then security delete-keychain "$chain" 2>/dev/null; fi
+        rm -rf -- "$private"
+        if [[ -f "$root/original-keychains" ]] && ! security list-keychains -d user | cmp -s - "$root/original-keychains"; then
+          echo "FAIL retire:apple"
+          exit 1
+        fi
+        if [[ -e "$private" ]]; then echo "FAIL retire:apple"; exit 1; fi
+        echo "PASS retire:apple"
+
+    - name: Sign update archive and feed
+      env:
+        HOTBAR_UPDATE_KEY: ${{ secrets.HOTBAR_UPDATE_KEY }}
+      run: |
+        set -Eeuo pipefail
+        umask 077
+        exec 2>/dev/null
+        trap 'echo "FAIL update:sign"' ERR
+        root="$RUNNER_TEMP/release"
+        out="$root/out"
+        tool="$root/bin/sign_update"
+        [[ "$(shasum -a 256 "$tool" | cut -d' ' -f1)" == "$SIGN_UPDATE_SHA256" && ! -e "$out/-" ]]
+        seed="$HOTBAR_UPDATE_KEY"
+        unset HOTBAR_UPDATE_KEY
+        [[ "$(printf '%s' "$seed" | base64 --decode | wc -c | tr -d ' ')" == 32 ]]
+        zip="$out/Hotbar-$BUILD.zip"
+        printf '%s\n' "$seed" | "$tool" -p --ed-key-file - "$zip" > "$out/Hotbar.sig"
+        digest=$(shasum -a 256 "$zip" | cut -d' ' -f1)
+        inputs=("$root/public.txt" "$KEY_SHA256" "$FEED" "$PREVIOUS" "$BUILD" "$zip" "$digest" "$out/Hotbar.sig" "$out/appcast.xml")
+        python3 -IB "$root/source/Tools/Updates/release.py" prepare "${inputs[@]}" >/dev/null
+        printf '%s\n' "$seed" | "$tool" --disable-signing-warning --ed-key-file - "$out/appcast.xml" >/dev/null
+        unset seed
+        python3 -IB "$root/source/Tools/Updates/release.py" verify-feed "${inputs[@]}" >/dev/null
+        trap - ERR
+        echo "PASS update"
+
+    - name: Retire update signing access
+      if: always()
+      run: |
+        set -uo pipefail
+        root="$RUNNER_TEMP/release"
+        rm -f -- "$root/out/-"
+        if [[ -e "$root/out/-" ]]; then echo "FAIL retire:update"; exit 1; fi
+        echo "PASS retire:update"
+
+    - name: Write release record
+      run: |
+        set -euo pipefail
+        umask 077
+        root="$RUNNER_TEMP/release"
+        out="$root/out"
+        cd "$out"
+        shasum -a 256 Hotbar.dmg "Hotbar-$BUILD.zip" appcast.xml > SHA256SUMS
+        python3 -IB - "$root" <<'RECORD'
+        import hashlib, json, re, sys
+        from pathlib import Path
+        root = Path(sys.argv[1])
+        out = root / "out"
+        plan = json.loads((root / "plan.json").read_bytes())
+        sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        cdhash = (root / "cdhash").read_text().strip()
+        if not re.fullmatch("[0-9a-f]{40}", cdhash):
+            sys.exit("FAIL record:cdhash")
+        record = {
+            "plan_sha256": hashlib.sha256((root / "plan.json").read_bytes().strip()).hexdigest(),
+            "version": plan["version"], "build": plan["build"], "previous": plan["previous"],
+            "app_cdhash": cdhash,
+            "zip_sha256": sha(out / f"Hotbar-{plan['build']}.zip"),
+            "zip_length": (out / f"Hotbar-{plan['build']}.zip").stat().st_size,
+            "dmg_sha256": sha(out / "Hotbar.dmg"),
+            "appcast_sha256": sha(out / "appcast.xml"),
+            "app_notary_sha256": sha(root / "notary-app.json"),
+            "dmg_notary_sha256": sha(root / "notary-dmg.json"),
+        }
+        (out / "record.json").write_bytes(json.dumps(record, sort_keys=True, separators=(",", ":")).encode())
+        RECORD
+
+    - name: Upload candidate
+      id: candidate
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: hotbar-release-${{ github.run_id }}
+        path: ${{ runner.temp }}/release/out/
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+
+    - name: Bind immutable artifact
+      id: bind
+      env:
+        ARTIFACT_ID: ${{ steps.candidate.outputs.artifact-id }}
+        ARTIFACT_SHA256: ${{ steps.candidate.outputs.artifact-digest }}
+      run: |
+        set -euo pipefail
+        root="$RUNNER_TEMP/release"
+        python3 -IB "$root/source/Tools/Updates/gate.py" bind "$root/facts.json" "$root/out/record.json" "$ARTIFACT_ID" "$ARTIFACT_SHA256"
+
+    - name: Clean signer workspace
+      if: always()
+      run: |
+        set -uo pipefail
+        root="$RUNNER_TEMP/release"
+        if [[ -e "$root/apple-private" ]]; then echo "FAIL cleanup"; exit 1; fi
+        rm -rf -- "$root"
+        echo "PASS cleanup"
+
+  publish:
+    name: publish
+    runs-on: ubuntu-24.04
+    needs: [revision, build]
+    environment: release
+    if: github.run_attempt == '1' && needs.build.result == 'success'
+    permissions:
+      actions: read
+      contents: write
+    timeout-minutes: 20
+    steps:
+    - name: Verify publish source
+      env:
+        PREVIOUS_BUILD: ${{ needs.revision.outputs.previous }}
+      run: |
+        set -euo pipefail
+        umask 077
+        root="$RUNNER_TEMP/publish"
+        mkdir -m 700 "$root" "$root/candidate"
+        export GIT_TERMINAL_PROMPT=0
+        git init -q "$root/source"
+        git -C "$root/source" fetch -q --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+        git -C "$root/source" checkout -q --detach FETCH_HEAD
+        [[ "$(git -C "$root/source" rev-parse HEAD)" == "$GITHUB_SHA" ]]
+        python3 -IB "$root/source/Tools/Updates/gate.py" facts "$root/source" "$GITHUB_SHA" "$root/facts.json" previous "$PREVIOUS_BUILD"
+        printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$root/public.txt"
+
+    - name: Verify owner publish decision
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CURRENT_CHECK: ${{ job.check_run_id }}
+        MARKER: ${{ needs.build.outputs.marker }}
+      run: |
+        set -euo pipefail
+        root="$RUNNER_TEMP/publish"
+        python3 -IB "$root/source/Tools/Updates/gate.py" publish "$root/facts.json"
+
+    - name: Check candidate
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MARKER: ${{ needs.build.outputs.marker }}
+      run: |
+        set -euo pipefail
+        umask 077
+        root="$RUNNER_TEMP/publish"
+        id=$(python3 -IB -c 'import json, os; print(json.loads(os.environ["MARKER"])["artifact_id"])')
+        [[ "$id" =~ ^[1-9][0-9]{0,19}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$root/candidate.zip"
+        python3 -IB "$root/source/Tools/Updates/gate.py" candidate "$root/facts.json" "$root/candidate.zip" "$root/candidate"
+        cd "$root/candidate"
+        sha256sum --check --strict --quiet SHA256SUMS
+        zip="$root/candidate/Hotbar-$BUILD.zip"
+        digest=$(sha256sum "$zip" | cut -d' ' -f1)
+        python3 -IB "$root/source/Tools/Updates/release.py" verify-feed "$root/public.txt" "$KEY_SHA256" "$FEED" "$PREVIOUS" "$BUILD" "$zip" "$digest" "$root/candidate/Hotbar.sig" "$root/candidate/appcast.xml"
+
+    - name: Stage GitHub release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        root="$RUNNER_TEMP/publish"
+        if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "FAIL publish:release-exists"
+          exit 1
+        fi
+        gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+          --title "Hotbar $VERSION" --notes "Hotbar $VERSION for macOS 26 on Apple silicon. Checksums are in SHA256SUMS." \
+          "$root/candidate/Hotbar.dmg" "$root/candidate/SHA256SUMS" >/dev/null
+
+    - name: Publish hosted files
+      env:
+        R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+        R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      run: |
+        set -Eeuo pipefail
+        umask 077
+        exec 2>/dev/null
+        trap 'echo "FAIL publish:$stage"' ERR
+        stage=prepare
+        root="$RUNNER_TEMP/publish"
+        candidate="$root/candidate"
+        [[ "$R2_ENDPOINT" =~ ^https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com$ ]]
+        export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
+        unset R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+        export AWS_DEFAULT_REGION=auto AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null
+        export AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED
+        s3=(aws s3api --endpoint-url "$R2_ENDPOINT")
+        origin="${FEED%/appcast.xml}"
+        zipname="Hotbar-$BUILD.zip"
+        dmgname="Hotbar-$VERSION.dmg"
+        observe() {
+          curl --proto '=https' --tlsv1.2 -sS --max-redirs 0 -A "Hotbar/$VERSION Sparkle/2.11.0" -D "$2.headers" -o "$2" -w '%{http_code}' "$1"
+        }
+        stage=live
+        status=$(observe "$FEED" "$root/live.xml")
+        if [[ "$PREVIOUS" == 4 ]]; then
+          [[ "$status" == 404 && "$VERSION" == 1.0 ]]
+        else
+          [[ "$status" == 200 ]]
+          [[ "$(grep -c "<sparkle:version>$PREVIOUS</sparkle:version>" "$root/live.xml")" == 1 ]]
+          "${s3[@]}" head-object --bucket "$BUCKET" --key "appcasts/appcast-$PREVIOUS.xml" >/dev/null
+        fi
+        if "${s3[@]}" head-object --bucket "$BUCKET" --key "$zipname" >/dev/null \
+          || "${s3[@]}" head-object --bucket "$BUCKET" --key "$dmgname" >/dev/null; then
+          stage=exists
+          false
+        fi
+        restore() {
+          if [[ "$PREVIOUS" == 4 ]]; then
+            "${s3[@]}" delete-object --bucket "$BUCKET" --key appcast.xml >/dev/null
+          else
+            "${s3[@]}" copy-object --bucket "$BUCKET" --copy-source "$BUCKET/appcasts/appcast-$PREVIOUS.xml" --key appcast.xml \
+              --metadata-directive COPY >/dev/null
+          fi
+        }
+        stage=prune
+        "${s3[@]}" list-objects-v2 --bucket "$BUCKET" --query 'Contents[].Key' --output json > "$root/keys.json"
+        python3 -IB - "$root/keys.json" "$root/live.xml" "$PREVIOUS" > "$root/stale" <<'PRUNE'
+        import json, re, sys
+        from pathlib import Path
+        keys, previous = json.loads(Path(sys.argv[1]).read_text()) or [], sys.argv[3]
+        keep = {"appcast.xml", "Hotbar.dmg"}
+        if previous != "4":
+            found = re.findall(r"<sparkle:shortVersionString>([^<]*)</sparkle:shortVersionString>", Path(sys.argv[2]).read_text())
+            if len(found) != 1 or not re.fullmatch(r"[1-9][0-9]{0,2}\.[0-9]{1,3}(\.[0-9]{1,3})?", found[0]):
+                sys.exit(1)
+            keep |= {f"Hotbar-{previous}.zip", f"appcasts/appcast-{previous}.xml", f"Hotbar-{found[0]}.dmg"}
+        release = re.compile(r"Hotbar-[0-9]+\.zip|appcasts/appcast-[0-9]+\.xml|Hotbar-[0-9.]+\.dmg")
+        print("".join(key + "\n" for key in keys if release.fullmatch(key) and key not in keep), end="")
+        PRUNE
+        while IFS= read -r key; do
+          "${s3[@]}" delete-object --bucket "$BUCKET" --key "$key" >/dev/null
+        done < "$root/stale"
+        stage=upload
+        "${s3[@]}" put-object --bucket "$BUCKET" --key "$zipname" --body "$candidate/$zipname" >/dev/null
+        "${s3[@]}" put-object --bucket "$BUCKET" --key "appcasts/appcast-$BUILD.xml" --body "$candidate/appcast.xml" >/dev/null
+        "${s3[@]}" put-object --bucket "$BUCKET" --key "$dmgname" --body "$candidate/Hotbar.dmg" >/dev/null
+        trap 'echo "FAIL publish:$stage"; restore' ERR
+        "${s3[@]}" put-object --bucket "$BUCKET" --key appcast.xml --body "$candidate/appcast.xml" >/dev/null
+        stage=hosting
+        [[ "$(observe "$FEED" "$root/feed.body")" == 200 ]]
+        [[ "$(observe "$origin/$zipname" "$root/zip.body")" == 200 ]]
+        [[ "$(observe "$origin/appcasts/appcast-$BUILD.xml" "$root/private.body")" == 404 ]]
+        python3 -IB - "$root" "$FEED" "$origin/$zipname" > "$root/receipt.json" <<'RECEIPT'
+        import hashlib, json, sys
+        from pathlib import Path
+        root = Path(sys.argv[1])
+        rows = []
+        for url, name in ((sys.argv[2], "feed.body"), (sys.argv[3], "zip.body")):
+            head = (root / (name + ".headers")).read_text("latin-1").lower().splitlines()
+            rows.append({"url": url, "status": 200, "redirects": 0,
+                         "location": any(line.startswith("location:") for line in head),
+                         "setsCookie": any(line.startswith("set-cookie:") for line in head),
+                         "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()})
+        print(json.dumps(rows))
+        RECEIPT
+        digest=$(sha256sum "$candidate/$zipname" | cut -d' ' -f1)
+        python3 -IB "$root/source/Tools/Updates/release.py" check-hosting "$root/public.txt" "$KEY_SHA256" "$FEED" "$PREVIOUS" "$BUILD" \
+          "$candidate/$zipname" "$digest" "$candidate/Hotbar.sig" "$candidate/appcast.xml" "$root/receipt.json" >/dev/null
+        trap 'echo "FAIL publish:$stage"' ERR
+        stage=download
+        "${s3[@]}" copy-object --bucket "$BUCKET" --copy-source "$BUCKET/$dmgname" --key Hotbar.dmg >/dev/null
+        expected=$(sha256sum "$candidate/Hotbar.dmg" | cut -d' ' -f1)
+        for name in "$dmgname" Hotbar.dmg; do
+          [[ "$(observe "$origin/$name" "$root/dmg.body")" == 200 ]]
+          if grep -qi -E '^(location|set-cookie):' "$root/dmg.body.headers"; then false; fi
+          [[ "$(sha256sum "$root/dmg.body" | cut -d' ' -f1)" == "$expected" ]]
+        done
+        trap - ERR
+        echo "PASS publish:hosted-files"
+
+    - name: Retire publish access
+      if: always()
+      run: |
+        set -uo pipefail
+        rm -rf -- "$HOME/.aws"
+        if [[ -e "$HOME/.aws" ]]; then echo "FAIL retire:publish"; exit 1; fi
+        echo "PASS retire:publish"
+
+    - name: Publish GitHub release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest >/dev/null
+        [[ "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/v$VERSION" | cut -f1)" == "$GITHUB_SHA" ]]
+        echo "PASS publish:release"
+
+    - name: Clean publish workspace
+      if: always()
+      run: |
+        set -uo pipefail
+        rm -rf -- "$RUNNER_TEMP/publish"
+        echo "PASS cleanup"
