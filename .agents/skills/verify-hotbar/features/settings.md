@@ -15,12 +15,13 @@ The shelf's gear, or ⌘, while Hotbar is the menu-bar app, opens the Settings w
 ## How to get to it (user POV)
 
 - Open the shelf and click the gear in its header, or press ⌘, (Hotbar › Settings…) while Hotbar is in front.
+- With a Show shelf shortcut and at least two pages, select a page in **Pages**, click **Pair App…**, choose TextEdit and click **Pair**. Close Settings, bring TextEdit to the front and press the shortcut.
 
 ## Driving it with hotbar-drive
 
 Preconditions:
 
-- Baseline. K1 and K3 to K6 relaunch on their own copy of the fixture (`libraries/K1/` and so on), because Settings writes the library, and every K case relaunches on the fixture when it ends, so the cases after it get the legacy toggle, the Dock placement and the default opacity back.
+- Baseline. K1 and K3 to K7 relaunch on their own copy of the fixture (`libraries/K1/` and so on), because Settings writes the library, and every K case relaunches on the fixture when it ends, so the cases after it get the legacy toggle, the Dock placement and the default opacity back.
 
 - **Gear, Opacity, Placement.** Run `run K1`. It opens with the shortcut and clicks the AX button named Settings inside the shelf. The log gains `settings_opened` reason `gear` and a `hide`, and the shelf's window leaves the screen within 1 s; the Settings window (the AX window with the General, Pages and Shortcuts tabs) sits on screen at its AX frame and Hotbar is frontmost. AX lists the Opacity slider, the Placement segments (Dock icon, Screen center, Free), the Alignment segments (Left, Center, Right) and Send feedback. A click 80% along the slider logs one `setting_changed` `opacity=<value>` away from 0.6, then `saved`, and `settings.opacity` in the library file matches. A click on the middle of the Placement control (Screen center) logs `setting_changed` `placement=screen_centre`, the file's `settings.placement.kind` is `screenCentre`, and the Alignment segments and label leave the AX tree. The window's close button logs `settings_closed` and the window goes. The next shortcut open is centred on the visible frame of its screen, within 1 pt.
 - **⌘,.** Run `run K2`. A real Dock click opens the shelf and Hotbar takes the menu bar; ⌘, then logs `settings_opened` reason `menu` and the window appears. Whether the shelf closed is a note.
@@ -29,6 +30,7 @@ Preconditions:
 - **Clear.** Run `run K4`. On Settings › Pages the pill of Second (AX button `Second shortcut`) reads ⌥⌘2, the shortcut a schema 1 fixture keeps by position. A click logs `hotkeys` index 0 and the value reads Recording. Delete logs no `shortcut_recorded`, then `hotkeys` index 3 (Fixture, Third and the toggle) with no failures and `saved`; the file's second page has no `shortcut` and the pill reads Record. After Settings closes and TextEdit is in front, ⌥⌘2 logs no `trigger` within 1 s, and ⌥⌘1 still opens Fixture (`show` `page_shortcut`) and closes it again.
 - **Replace.** Run `run K5`. Second's recorder records ⌥⌘1: `shortcut_recorded` `hotbar` path ⌥⌘1 page `fixture-2`, the value reads `Recording, ⌥⌘1, Used by Fixture` and an AX button Replace shows. Replace logs no line of its own, then `hotkeys` index 3 with no failures and `saved`; the file's first page has no `shortcut` and its second has key code 18 with modifiers 5. Second's pill reads ⌥⌘1, Fixture's reads Record and Replace is gone. With Settings closed and TextEdit in front, ⌥⌘1 opens Second.
 - **Delete a page.** Run `run K6`. A click on Third's row turns − (AX button Remove page) on, and − puts up the confirmation (found in any of Hotbar's AX windows, Settings' own sheet included) with `Delete “Third”?`, `Its apps stay on your Mac.`, Cancel and Delete. Cancel takes it down with no `setting_changed` `page_removed` and three pages in the file. Asked again, Delete logs `setting_changed` `page_removed` page `fixture-3`, `hotkeys` index 3 and `saved`; the file holds Fixture and Second only and Third's row is gone.
+- **Companion pages.** Run `run K7`. On Settings › Pages, a click on Second's row, then Pair App…, opens the Pair sheet; TextEdit is chosen there and Pair logs `saved`. The file's `settings.companionPages` maps `com.apple.TextEdit` to Second's ID and Settings lists TextEdit. After Settings closes and TextEdit is in front, the Show shelf shortcut opens Second, TextEdit keeps the menu bar, and the same shortcut closes the shelf with TextEdit still in front. ⌥⌘1 still opens Fixture. After a relaunch on the same library, Show shelf opens Second again.
 
 ## Gotchas
 
