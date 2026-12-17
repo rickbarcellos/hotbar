@@ -102,7 +102,11 @@ enum TrayProbe {
             running = app
             let deadline = ContinuousClock.now.advanced(by: .seconds(15))
             while !app.isFinishedLaunching || !app.isActive {
-                guard !app.isTerminated, ContinuousClock.now < deadline else { throw ReleaseControls.Stop.launch }
+                guard !app.isTerminated, ContinuousClock.now < deadline else {
+                    let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+                    Swift.print("LAUNCH finished=\(app.isFinishedLaunching) active=\(app.isActive) front=\(front)")
+                    throw ReleaseControls.Stop.launch
+                }
                 try await Task.sleep(for: .milliseconds(60))
             }
             try await Task.sleep(for: .milliseconds(800))

@@ -39,6 +39,16 @@ enum Scenario: String {
     case portuguese, populated
 }
 
+func processStart(_ pid: pid_t) -> Int64? {
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    guard sysctl(&name, UInt32(name.count), &info, &size, nil, 0) == 0,
+          size == MemoryLayout<kinfo_proc>.stride, info.kp_proc.p_pid == pid else { return nil }
+    let start = info.kp_proc.p_un.__p_starttime
+    return Int64(start.tv_sec) * 1_000_000 + Int64(start.tv_usec)
+}
+
 @main @MainActor
 struct Functional {
     typealias Stop = ReleaseControls.Stop
@@ -213,9 +223,9 @@ struct Functional {
         if validCode(app.processIdentifier, other) { throw Contradiction.wrongBuild }
         try verifyDisk(expected)
         let pid = app.processIdentifier
-        guard let launched = app.launchDate else { throw Stop.identity }
+        guard app.launchDate != nil, let started = processStart(pid) else { throw Stop.identity }
         return try ReleaseControls(app: app, location: location, portuguese: portuguese) {
-            guard app.launchDate == launched, validCode(pid, expected) else { throw Stop.identity }
+            guard processStart(pid) == started, validCode(pid, expected) else { throw Stop.identity }
         }
     }
 

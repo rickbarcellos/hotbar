@@ -178,7 +178,8 @@ def sdk_annotations():
 
 
 def reset():
-    subprocess.run(["/usr/bin/pkill", "-x", "Hotbar"], check=False)
+    for name in ("Hotbar", "TextEdit", "Problem Reporter"):
+        subprocess.run(["/usr/bin/pkill", "-x", name], check=False)
     time.sleep(1)
     for path in DATA:
         if path.is_dir() and not path.is_symlink():

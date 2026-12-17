@@ -128,6 +128,58 @@ def adhoc_rule():
     identity.write_text(text[:start] + rule + text[end:])
 
 
+def identity_probe():
+    path = KIT / "controller/ReleaseControls.swift"
+    text = path.read_text()
+    start = text.index("    func present() throws {\n")
+    end = text.index("\n    }\n", start) + 7
+    assert text.count("    func present() throws {\n") == 1 and "try confirm()" in text[start:end], "present"
+    probe = """    func present() throws {
+        guard AXIsProcessTrusted() else { throw Stop.trust }
+        let matches = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+        let executable = location.appending(path: "Contents/MacOS/Hotbar").path
+        let checks: [(String, Bool)] = [
+            ("instances", matches.count == 1 && matches.first?.processIdentifier == pid),
+            ("running", !app.isTerminated),
+            ("finished", app.isFinishedLaunching),
+            ("bundle-id", app.bundleIdentifier == identifier),
+            ("bundle-url", app.bundleURL?.resolvingSymlinksInPath().path == location.path),
+            ("executable-url", app.executableURL?.resolvingSymlinksInPath().path == executable),
+            ("ax-root", mine(root)),
+        ]
+        var failed = checks.filter { !$0.1 }.map { $0.0 }
+        do { try confirm() } catch { failed.append("confirm-\\(error)") }
+        let drift = app.launchDate != probeLaunch
+        var line = ""
+        if !failed.isEmpty || drift {
+            let launch = app.launchDate?.timeIntervalSinceReferenceDate ?? 0
+            let bound = probeLaunch?.timeIntervalSinceReferenceDate ?? 0
+            let pids = matches.map { $0.processIdentifier }
+            line = "failed=\\(failed) launch-drift=\\(drift) launch=\\(launch) bound=\\(bound) pids=\\(pids)"
+            line += " bundle=\\(app.bundleURL?.path ?? "nil") executable=\\(app.executableURL?.path ?? "nil")"
+        }
+        if line != probeLast {
+            probeLast = line
+            print("DETAIL", stage, "identity-probe", line.isEmpty ? "clear" : line)
+        }
+    }
+"""
+    fields = "    private var previousHeading: String?\n"
+    root = "        self.root = AXUIElementCreateApplication(app.processIdentifier)\n"
+    assert text.count(fields) == 1 and text.count(root) == 1, "probe anchors"
+    text = text[:start] + probe + text[end:]
+    text = text.replace(fields, fields + '    private var probeLast = ""\n    private var probeLaunch: Date?\n')
+    text = text.replace(root, root + "        self.probeLaunch = app.launchDate\n")
+    path.write_text(text)
+
+
+def probe_lines():
+    controller = EVIDENCE / "controller.txt"
+    if not controller.exists():
+        return []
+    return [line for line in controller.read_text(errors="replace").splitlines() if " identity-probe " in line]
+
+
 def fixed_tray_pin(consumer):
     path = KIT / "consumer.py"
     text = path.read_text()
@@ -349,6 +401,7 @@ def main():
     labels = {language: consumer.strings(tools, language) for language in ("en", "pt-BR")}
     note("source and string pins hold", len(labels["en"]), len(labels["pt-BR"]))
     adhoc_rule()
+    identity_probe()
     rehearsed = push.controller_digest()
     note("rehearsal controller digest", rehearsed)
     traced("typecheck", typecheck)()
@@ -392,6 +445,9 @@ def main():
     os.environ.update(REAL)
     note("outcome", outcome, "in", elapsed, "s")
     unified_log()
+    probes = probe_lines()
+    failed_probes = [line for line in probes if "failed=[" in line and "failed=[]" not in line]
+    note("identity probes", len(probes), "failed", len(failed_probes))
     summary = {
         "outcome": outcome,
         "result": result,
@@ -402,7 +458,13 @@ def main():
         "rehearsal_differences": [
             "controller/Identity.swift codeRule: ad hoc identifier and cdhash only",
             "consumer.py SOURCE pins the fixed Hotbar/FileTray.swift from 6488031",
+            (
+                "ReleaseControls.present() observe mode: identity sub-checks print identity-probe lines"
+                " and do not stop; a pass counts only with no failed probe"
+            ),
         ],
+        "identity_probes": probes,
+        "clean": outcome == PASS and not failed_probes,
         "synthetic_identity": substituted,
         "real_actor": REAL.get("GITHUB_ACTOR"),
         "cdhashes": cdhashes,
@@ -416,7 +478,7 @@ def main():
     controller = EVIDENCE / "controller.txt"
     if controller.exists():
         print(controller.read_text(errors="replace")[-12000:], flush=True)
-    return 0 if outcome == PASS else 1
+    return 0 if outcome == PASS and not failed_probes else 1
 
 
 if __name__ == "__main__":
