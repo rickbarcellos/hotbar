@@ -101,6 +101,9 @@ import { colourways, designPage } from '../data/site';
     .colourways { position: sticky; top: min(-16px, calc(100vh - 800px)); align-items: stretch; gap: 28px; padding: 88px 0 0; }
     .head { align-items: flex-start; gap: 12px; padding: 0 20px; text-align: left; }
     .head .display { max-width: 260px; }
+    .item :global(.tile) { width: min(128px, 100vw * 128 / 390) !important; height: min(128px, 100vw * 128 / 390) !important; border-radius: min(28.7px, 100vw * 28.7 / 390) !important; }
+    .focus { left: min(36px, 100vw * 36 / 390); }
+    .focus-name { font-size: min(22px, 100vw * 22 / 390); }
   }
 
   @media (prefers-reduced-motion: reduce) {
