@@ -9,6 +9,9 @@ enum MainMenu {
 
         let app = submenu(in: main, "Hotbar")
         app.addItem(item(hotbarText("About Hotbar"), #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+        app.addItem(item(updateText("Check for Updates…"), #selector(AppDelegate.checkForUpdates(_:)), target: target))
+        #endif
         app.addItem(.separator())
         app.addItem(item(hotbarText("Settings…"), #selector(AppDelegate.showSettings(_:)), ",", target: target))
         app.addItem(.separator())
