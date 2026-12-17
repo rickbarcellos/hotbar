@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 enum DriveError: Error, CustomStringConvertible {
     case usage(String), setup(String), human(String), refused(String)
@@ -107,6 +108,65 @@ enum Shots {
     private(set) static var taken = 0
 
     static var allowed: Bool { CGPreflightScreenCaptureAccess() }
+
+    static func installerAppearance(_ label: String) throws {
+        guard hostedCI, AXIsProcessTrusted(), ["Dark", "Light"].contains(label) else { throw DriveError.refused("appearance check requires a hosted Mac") }
+        let url = "x-apple.systempreferences:com.apple.Appearance-Settings.extension"
+        guard shell("/usr/bin/open", [url]).status == 0 else { throw DriveError.setup("no Appearance settings") }
+        var control: AXUIElement?
+        let ready = try waitUntil(15) {
+            guard let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first else { return false }
+            let app = AXUIElementCreateApplication(settings.processIdentifier)
+            let windows: [AXUIElement] = AX.get(app, kAXWindowsAttribute) ?? []
+            for window in windows {
+                control = AX.find(window, depth: 20) { element in
+                    let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute].compactMap { AX.get(element, $0) as String? }
+                    return names.contains { $0 == label || $0.lowercased() == "\(label) appearance".lowercased() || $0 == "\(label) Mode" }
+                        && AX.actions(element).contains(kAXPressAction)
+                }
+                if control != nil { return true }
+            }
+            return false
+        }
+        guard ready, let control, AX.press(control) else { throw DriveError.setup("appearance button unavailable") }
+        try pause(2)
+        let current = shell("/usr/bin/defaults", ["read", "-g", "AppleInterfaceStyle"]).out
+        guard current.contains("Dark") == (label == "Dark") else { throw DriveError.setup("appearance did not change") }
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.terminate()
+    }
+
+    static func installerWindow(to path: String) throws {
+        guard hostedCI, allowed, AXIsProcessTrusted() else { throw DriveError.refused("installer capture needs a hosted Mac with capture and Accessibility") }
+        let title = "Hotbar"
+        var target: Win?
+        let found = try waitUntil(12) {
+            guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else { return false }
+            let windows: [AXUIElement] = AX.get(AXUIElementCreateApplication(pid), kAXWindowsAttribute) ?? []
+            guard let window = windows.first(where: { (AX.get($0, kAXTitleAttribute) as String?) == title }),
+                  let frame = AX.frame(window) else { return false }
+            target = World.windows(pid: pid).first {
+                $0.id > 0 && $0.layer == 0 && abs($0.bounds.midX - frame.midX) < 2 && abs($0.bounds.midY - frame.midY) < 2
+                    && abs($0.bounds.width - frame.width) < 2 && abs($0.bounds.height - frame.height) < 2
+            }
+            return target != nil
+        }
+        guard found, let target else { throw DriveError.setup("no mounted Hotbar window in Finder") }
+        try pause(2)
+        try captureWindow(target, to: path)
+    }
+
+    static func captureWindow(_ target: Win, to path: String) throws {
+        guard hostedCI, allowed, AXIsProcessTrusted(), target.id > 0 else { throw DriveError.refused("window capture requires hosted preflight") }
+        guard World.windows(pid: target.pid).contains(where: { $0.id == target.id && $0.bounds == target.bounds }),
+              shell("/usr/sbin/screencapture", ["-x", "-o", "-l\(target.id)", "-t", "png", path]).status == 0,
+              let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              [1, 2].contains(where: { scale in
+                  abs(Int(target.bounds.width) * scale - image.width) < 3 && abs(Int(target.bounds.height) * scale - image.height) < 3
+              })
+        else { throw DriveError.setup("could not isolate the target window") }
+        print("Window \(image.width) x \(image.height)")
+    }
 
     /// One PNG per display: base_d1.png, base_d2.png. Without wait, capture runs alongside the caller.
     @discardableResult

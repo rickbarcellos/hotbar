@@ -48,7 +48,7 @@ final class AskCardStrip: NSView {
         mark.frame = NSRect(x: inset, y: (height - 20) / 2, width: 20, height: 20)
         mark.setAccessibilityElement(false)
         addSubview(mark)
-        let title = NSTextField(labelWithString: "Enjoying Hotbar?")
+        let title = NSTextField(labelWithString: hotbarText("Enjoying Hotbar?"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         title.textColor = NSColor(white: 1, alpha: 0.95)
         title.sizeToFit()
@@ -61,14 +61,14 @@ final class AskCardStrip: NSView {
         close.image = ShelfGlyph.cross(side: 12, viewBox: 12, inset: 2.5, width: 1.5)
         close.imagePosition = .imageOnly
         close.contentTintColor = NSColor(white: 1, alpha: 0.76)
-        close.setAccessibilityLabel("Close")
+        close.setAccessibilityLabel(hotbarText("Close"))
         let star = Self.starButton()
         star.frame.origin = NSPoint(x: close.frame.minX - 16 - star.frame.width, y: (height - 24) / 2)
-        let feedback = ShelfView.pillButton("Send feedback")
+        let feedback = ShelfView.pillButton(hotbarText("Send feedback"))
         feedback.layer?.backgroundColor = NSColor(white: 1, alpha: 0.10).cgColor
         feedback.frame.origin = NSPoint(x: star.frame.minX - 8 - feedback.frame.width, y: (height - 24) / 2)
-        feedback.setAccessibilityLabel("Send feedback")
-        star.setAccessibilityLabel("Star on GitHub")
+        feedback.setAccessibilityLabel(hotbarText("Send feedback"))
+        star.setAccessibilityLabel(hotbarText("Star on GitHub"))
         for (button, action) in [(feedback, Action.feedback), (star, .star), (close, .close)] {
             button.refusesFirstResponder = true
             button.target = self
@@ -82,14 +82,14 @@ final class AskCardStrip: NSView {
         addSubview(separator)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Enjoying Hotbar?")
+        setAccessibilityLabel(hotbarText("Enjoying Hotbar?"))
     }
 
     required init?(coder: NSCoder) { nil }
 
     /// The primary pill with its star: 10 pt before the star, 6 pt to the title, 12 pt after it.
     private static func starButton() -> ShelfButton {
-        let title = "Star on GitHub"
+        let title = hotbarText("Star on GitHub")
         let button = ShelfView.pillButton(title, primary: true)
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
         let attachment = NSTextAttachment()

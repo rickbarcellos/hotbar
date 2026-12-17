@@ -307,6 +307,56 @@ private func expectPageShortcut(_ r: Run, _ n: Int, opens page: Fixture.Page) th
     try r.expectHide("same_trigger", since: m2)
 }
 
+private let companionPage = Case("K7", "settings", "Pair TextEdit with Second and open it with Show shelf, including after a relaunch", blocked: standIn) { r in
+    let pages = Fixture.pages()
+    try r.restoringFixture {
+        let tab = try pagesTab(r, "K7", pages)
+        guard try r.click(tab?.control(pages[1].title), "Second's row", in: tab, on: .window) else { return }
+        try pause(0.3)
+        let selected = r.dry ? nil : r.settingsWindow
+        guard try r.click(selected?.control("Pair App…"), "Pair App", in: selected, on: .window) else { return }
+
+        @MainActor func sheet() -> HotbarWindow? {
+            r.hotbarWindows.first { $0.has("Pair") && $0.has("Cancel") }
+        }
+        if !r.dry { _ = try waitUntil(3) { sheet() != nil } }
+        let chooser = r.dry ? nil : sheet()
+        let field = chooser?.control { $0.role == kAXTextFieldRole && ($0.placeholder == "Search apps" || $0.names("Search apps")) }
+        guard try r.click(field, "Search apps", in: chooser, on: .window) else { return }
+        try r.type("textedit")
+        if !r.dry { _ = try waitUntil(5) { sheet()?.has("TextEdit") == true } }
+        let matches = r.dry ? nil : sheet()
+        guard try r.click(matches?.control("TextEdit"), "TextEdit", in: matches, on: .window) else { return }
+        if !r.dry { _ = try waitUntil(2) { sheet()?.control("Pair")?.enabled == true } }
+        let ready = r.dry ? nil : sheet()
+        let mark = r.mark()
+        guard try r.click(ready?.control("Pair"), "Pair", in: ready, on: .window) else { return }
+        let saved = try r.next("saved", since: mark)
+        let pairs = librarySettings(r)["companionPages"] as? [String: String]
+        r.check("TextEdit and Second were saved as a pair", saved != nil && pairs == [textEditID: pages[1].id])
+        if !r.dry { _ = try waitUntil(2) { sheet() == nil } }
+        let paired = r.dry ? nil : r.settingsWindow
+        r.check("Settings lists TextEdit after pairing", paired?.has("TextEdit"))
+        try closeSettings(r, paired)
+        try r.baseline(r.env)
+
+        @MainActor func checkPair() throws {
+            try r.expectFront(textEditID, "TextEdit is frontmost")
+            let e = try openShelf(r)
+            r.check("Show shelf opens Second", e?.page == pages[1].id)
+            r.expectFrontNow(textEditID, "TextEdit keeps the menu bar")
+            let m = r.mark()
+            try r.shortcut()
+            try r.expectHide("same_trigger", since: m)
+            try r.expectFront(textEditID, "TextEdit stays in front on close")
+        }
+        try checkPair()
+        try expectPageShortcut(r, 1, opens: pages[0])
+        try r.relaunchKeeping(r.s.libraryURL)
+        try checkPair()
+    }
+}
+
 private let recorderClear = Case("K4", "settings", "Delete in a page's recorder clears its shortcut: the pill reads Record and \u{2325}\u{2318}2 opens nothing", blocked: standIn) { r in
     let pages = Fixture.pages()
     try r.restoringFixture {
@@ -1177,4 +1227,4 @@ private let spaceNeutral = Case("E3", "spaces", "Nothing in Hotbar switches Spac
     if r.dry || Spaces.current()[sw.uuid] != sw.from { try r.switchBack(sw) }
 }
 
-let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick, dockTiming, spaceNeutral]
+let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, companionPage, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick, dockTiming, spaceNeutral]

@@ -6,7 +6,7 @@ extension Library {
     /// Each app goes in through `apply`, so a repeat or a 25th app is refused like any other edit and skipped.
     /// Nothing is written until the user changes something.
     public static func firstLaunch(dockApps: [AppRef]) -> Library {
-        var library = Library(emptyPage: "Everyday")
+        var library = Library(emptyPage: hotbarText("Everyday"))
         let page = library.pages[0].id
         try? library.apply(.setToggleShortcut(.legacyToggle))
         for app in dockApps {

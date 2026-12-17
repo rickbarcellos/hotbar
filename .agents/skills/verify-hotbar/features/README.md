@@ -30,6 +30,8 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 
 ## Features
 
+- [App language](./localization.md): English and Brazilian Portuguese, per-app choice, shortcuts, and saved page names.
+- [File Tray](./file-tray.md): park one local file, navigate in Finder, then drag out a copy.
 - [Shortcut](./shortcut.md): ⌃⌥⌘H opens without stealing focus, keys go to the shelf, Esc and the same shortcut close, and keys typed during a launch stay with the front app (A1–A4, A11).
 - [Dock click](./dock-click.md): open above the clicked icon, close and hand focus back to the app in front before, reopen swallow, magnification, auto-hide, left and right Dock, another button in the Dock band (A5–A7, A10, B1–B7).
 - [Outside click and launch](./outside-click-and-launch.md): a click elsewhere closes and leaves focus there, and an icon darkens on mouse-down and launches on mouse-up (A8, A9).
@@ -41,6 +43,7 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, per-page shortcuts, and keyboard selection across pages (H2–H7).
 - [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, library recovery, and the right-click menus with Add App… (J1–J8).
 - [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, and a page with apps is deleted after a confirmation (K1–K6).
+- [Updates](./updates.md): opt-in checks and explicit installation in separately staged loopback or HTTPS builds.
 - [Search, number keys and the filter](./search-and-filter.md): typing searches every page, digits darken and open tiles and open results, ⌘F's Running filter, × and the Esc order, and the empty search field (L1–L4).
 - [Closes on](./closes-on.md): Click Hotbar floats and stays open through an outside click and a launch, Esc and the shortcut close it; Pointer leaves waits for the pointer, stays through a launch and closes as an auto-hiding Dock starts to hide, which N3 measures (N1–N3).
 - [The ask card and Feedback](./ask-card-and-feedback.md): the card on the second day only, and Feedback from the card, Help and Settings, with a failed and a sent request to a local listener, and the email check (M1–M5).

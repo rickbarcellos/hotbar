@@ -53,6 +53,8 @@ final class ShelfView: NSView, NSDraggingSource {
         /// A right-click on the plain page under the header: the icon under it, or nil for empty space (Paper 20p, 20q).
         case contextMenu(Int?, NSEvent)
         case drag(DragEvent)
+        case fileOffer(URL, sequence: Int)
+        case fileDragEnded(Int)
         /// A drop to apply; reason is the remove line's reason.
         case edit([Edit], reason: String?)
         case notice(NoticeAction)
@@ -254,7 +256,10 @@ final class ShelfView: NSView, NSDraggingSource {
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { showsResults ? [] : dragUpdated(sender) }
     override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragExited(sender) }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { performDrop(sender) }
-    override func draggingEnded(_ sender: any NSDraggingInfo) { dragEnded() }
+    override func draggingEnded(_ sender: any NSDraggingInfo) {
+        onEvent?(.fileDragEnded(sender.draggingSequenceNumber))
+        dragEnded()
+    }
 
     /// The open path: only the strip's precomputed state for the page.
     func open(on page: Int) {
@@ -716,16 +721,16 @@ final class ShelfView: NSView, NSDraggingSource {
         let inset = ShelfLayout.gridLeft + (ShelfLayout.cell - ShelfLayout.icon) / 2
         let close = ShelfButton(frame: NSRect(x: bounds.width - inset + 14 - 28, y: (height - 28) / 2, width: 28, height: 28))
         close.isBordered = false
-        close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")?
+        close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: hotbarText("Close"))?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
         close.contentTintColor = NSColor(white: 1, alpha: 0.7)
-        close.setAccessibilityTitle("Close")
+        close.setAccessibilityTitle(hotbarText("Close"))
         close.target = self
         close.action = #selector(closeNotice)
         view.addSubview(close)
         var textRight = close.frame.minX - 8
         if notice.showsFile {
-            let show = Self.pillButton("Show File")
+            let show = Self.pillButton(hotbarText("Show File"))
             show.frame.origin = NSPoint(x: close.frame.minX - 8 - show.frame.width, y: (height - show.frame.height) / 2)
             show.target = self
             show.action = #selector(showNoticeFile)

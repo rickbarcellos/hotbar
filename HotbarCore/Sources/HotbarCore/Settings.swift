@@ -10,6 +10,7 @@ public struct Settings: Hashable, Sendable {
     public var placement: Placement
     /// Off unregisters the toggle and every page shortcut (Paper 9c, Global shortcuts).
     public var globalShortcuts: Bool
+    public var companionPages: [String: PageID] = [:]
     /// 1 to 9 open the matching app on the page or in the results (Paper 9c; Settings and onboarding call it Number keys open apps). Off until asked: with no
     /// marks on the shelf, 7 to 9 are hard to place on a six-wide grid.
     public var numberKeys: Bool
@@ -31,11 +32,27 @@ public struct Settings: Hashable, Sendable {
         self.stayOpen = stayOpen
         self.icon = icon
     }
+
+    func restrictingCompanions(to pages: [Page]) -> Self {
+        guard !companionPages.isEmpty else { return self }
+        let ids = Set(pages.map(\.id))
+        var settings = self
+        settings.companionPages = companionPages.filter { !$0.key.isEmpty && ids.contains($0.value) }
+        return settings
+    }
 }
 
 extension Settings: Codable {
     private enum CodingKeys: String, CodingKey {
-        case opacity, placement, globalShortcuts, numberKeys, stayOpen, pinned, icon
+        case opacity, placement, globalShortcuts, numberKeys, stayOpen, pinned, icon, companionPages
+    }
+
+    private struct Destination: Decodable {
+        let page: PageID?
+
+        init(from decoder: any Decoder) {
+            page = try? PageID(from: decoder)
+        }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -45,6 +62,9 @@ extension Settings: Codable {
         self.opacity = min(max(opacity, Self.opacityRange.lowerBound), Self.opacityRange.upperBound)
         placement = (try? c.decodeIfPresent(Placement.self, forKey: .placement)) ?? defaults.placement
         globalShortcuts = try c.decodeIfPresent(Bool.self, forKey: .globalShortcuts) ?? defaults.globalShortcuts
+        if let pairs = try? c.decode([String: Destination].self, forKey: .companionPages) {
+            companionPages = pairs.compactMapValues(\.page)
+        }
         numberKeys = try c.decodeIfPresent(Bool.self, forKey: .numberKeys) ?? defaults.numberKeys
         if let stayOpen = try? c.decodeIfPresent(StayOpen.self, forKey: .stayOpen) {
             self.stayOpen = stayOpen
@@ -60,6 +80,7 @@ extension Settings: Codable {
         try c.encode(opacity, forKey: .opacity)
         try c.encode(placement, forKey: .placement)
         try c.encode(globalShortcuts, forKey: .globalShortcuts)
+        if !companionPages.isEmpty { try c.encode(companionPages, forKey: .companionPages) }
         try c.encode(numberKeys, forKey: .numberKeys)
         try c.encode(stayOpen, forKey: .stayOpen)
         try c.encode(pinned, forKey: .pinned)

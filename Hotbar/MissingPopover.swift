@@ -34,24 +34,24 @@ final class MissingPopover {
         offer = relink
         let inner = Self.width - 2 * Self.padding
         var rows: [NSView] = []
-        let title = NSTextField(labelWithString: relink == .locate ? "\(name) is missing" : "\(name) moved")
+        let title = NSTextField(labelWithString: relink == .locate ? hotbarText("%@ is missing", name) : hotbarText("%@ moved", name))
         title.font = Self.titleFont
         title.textColor = .white
         title.lineBreakMode = .byTruncatingTail
         title.frame.size = NSSize(width: inner, height: 16)
         rows.append(title)
         if case let .use(copy) = relink {
-            let use = ShelfView.pillButton("Use \((copy.path as NSString).abbreviatingWithTildeInPath)", primary: true)
+            let use = ShelfView.pillButton(hotbarText("Use %@", (copy.path as NSString).abbreviatingWithTildeInPath), primary: true)
             use.frame.size.width = inner
             (use.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingMiddle
             use.target = self
             use.action = #selector(pickUse)
             rows.append(use)
         }
-        let locate = ShelfView.pillButton("Locate\u{2026}", primary: relink == .locate)
+        let locate = ShelfView.pillButton(hotbarText("Locate…"), primary: relink == .locate)
         locate.target = self
         locate.action = #selector(pickLocate)
-        let remove = ShelfView.pillButton("Remove")
+        let remove = ShelfView.pillButton(hotbarText("Remove"))
         remove.target = self
         remove.action = #selector(pickRemove)
         let half = (inner - 8) / 2

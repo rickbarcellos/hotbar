@@ -57,28 +57,31 @@ public enum ShelfFilter: Hashable, Sendable {
     /// The menu item and the title's first half.
     public var name: String {
         switch self {
-        case .running: "Running"
-        case .recentlyUsed: "Recently Used"
-        case .notUsed: "Not Used in 30 Days"
+        case .running: hotbarText("Running")
+        case .recentlyUsed: hotbarText("Recently Used")
+        case .notUsed: hotbarText("Not Used in 30 Days")
         case let .category(name): name
         }
     }
 
     /// The shelf's title while it applies: "Running · 6".
     public func title(count: Int) -> String {
-        let short = self == .notUsed ? "Not Used" : name
+        let short = self == .notUsed ? hotbarText("Not Used") : name
         return "\(short) · \(count)"
     }
 
     /// The one line a filter with no results shows (Paper 15).
     public func emptyLine(_ scope: FilterScope) -> String {
-        let base = switch self {
-        case .running: "Nothing running"
-        case .recentlyUsed: "Nothing used in 7 days"
-        case .notUsed: "Everything used in 30 days"
-        case let .category(name): "No \(name) apps"
+        switch (self, scope) {
+        case (.running, .thisPage): hotbarText("Nothing running on this page")
+        case (.running, .allPages): hotbarText("Nothing running")
+        case (.recentlyUsed, .thisPage): hotbarText("Nothing used in 7 days on this page")
+        case (.recentlyUsed, .allPages): hotbarText("Nothing used in 7 days")
+        case (.notUsed, .thisPage): hotbarText("Everything used in 30 days on this page")
+        case (.notUsed, .allPages): hotbarText("Everything used in 30 days")
+        case let (.category(name), .thisPage): hotbarText("No %@ apps on this page", name)
+        case let (.category(name), .allPages): hotbarText("No %@ apps", name)
         }
-        return scope == .thisPage ? base + " on this page" : base
     }
 
     func keeps(_ facts: AppFacts, now: Date) -> Bool {
@@ -209,7 +212,7 @@ public enum ShelfResults: Hashable, Sendable {
 
 /// Apple's app categories (`LSApplicationCategoryType`) by the names the App Store shows.
 public enum AppCategory {
-    public static let other = "Other"
+    public static let other = hotbarText("Other")
 
     static let names: [String: String] = [
         "business": "Business", "developer-tools": "Developer Tools", "education": "Education",
@@ -218,7 +221,7 @@ public enum AppCategory {
         "news": "News", "photography": "Photography", "productivity": "Productivity", "reference": "Reference",
         "social-networking": "Social Networking", "sports": "Sports", "travel": "Travel", "utilities": "Utilities",
         "video": "Video", "weather": "Weather",
-    ]
+    ].mapValues { hotbarText($0) }
 
     /// "public.app-category.developer-tools" is "Developer Tools"; game subcategories are Games; anything else is nil.
     public static func name(forType type: String?) -> String? {

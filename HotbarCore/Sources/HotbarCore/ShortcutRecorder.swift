@@ -21,14 +21,22 @@ extension Shortcut {
     /// The key's name, or nil for a key the recorder doesn't take.
     public var keyName: String? { Self.keyNames[keyCode] }
 
+    var localizedKeyName: String? {
+        guard let keyName, keyName.count > 1, !Self.functionKeys.contains(keyCode) else { return keyName }
+        return hotbarText(keyName)
+    }
+
+    public var localizedDisplay: String { display(key: localizedKeyName ?? "?") }
+
     /// "⌥⌘1", "⌃⌥⌘H", "⌥ Space": modifiers in the system's order, and a space before a key named in words.
-    public var display: String {
+    public var display: String { display(key: keyName ?? "?") }
+
+    private func display(key: String) -> String {
         var text = ""
         if modifiers.contains(.control) { text += "⌃" }
         if modifiers.contains(.option) { text += "⌥" }
         if modifiers.contains(.shift) { text += "⇧" }
         if modifiers.contains(.command) { text += "⌘" }
-        let key = keyName ?? "?"
         return key.count > 1 && !text.isEmpty ? text + " " + key : text + key
     }
 }
@@ -55,11 +63,11 @@ public enum ShortcutVerdict: Hashable, Sendable {
     public func message(pageTitle: (PageID) -> String?) -> String? {
         switch self {
         case .available: nil
-        case .invalid: "Add ⌘, ⌥ or ⌃"
-        case .hotbar(.toggle): "Used by Show shelf"
-        case let .hotbar(.page(id)): "Used by \(pageTitle(id) ?? "another page")"
-        case let .system(name): "Used by \(name)"
-        case .otherApp: "Used by another app"
+        case .invalid: hotbarText("Add ⌘, ⌥ or ⌃")
+        case .hotbar(.toggle): hotbarText("Used by Show shelf")
+        case let .hotbar(.page(id)): hotbarText("Used by %@", pageTitle(id) ?? hotbarText("another page"))
+        case let .system(name): hotbarText("Used by %@", hotbarText(name))
+        case .otherApp: hotbarText("Used by another app")
         }
     }
 

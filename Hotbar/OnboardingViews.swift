@@ -81,9 +81,9 @@ struct OnboardingView: View {
 
     private var primaryTitle: String {
         switch model.step {
-        case .welcome: "Get started"
-        case .done: "Done"
-        default: "Continue"
+        case .welcome: hotbarText("Get started")
+        case .done: hotbarText("Done")
+        default: hotbarText("Continue")
         }
     }
 }
@@ -143,7 +143,7 @@ struct ShortcutStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepHeader(title: "Shortcuts", detail: "Opens the shelf from anywhere.")
+            StepHeader(title: hotbarText("Shortcuts"), detail: hotbarText("Opens the shelf from anywhere."))
             VStack(spacing: 12) {
                 field
                 line
@@ -151,7 +151,7 @@ struct ShortcutStep: View {
             }
             .padding(.top, 28)
             .background(RecorderArea(recorder: recorder, target: .toggle))
-            OffOnCard(title: "Number keys open apps", value: model.draft.numberKeys, recommended: Onboarding.recommendedNumberKeys,
+            OffOnCard(title: hotbarText("Number keys open apps"), value: model.draft.numberKeys, recommended: Onboarding.recommendedNumberKeys,
                       id: "numberKeys", pick: model.pickNumberKeys)
                 .padding(.top, 32)
         }
@@ -195,8 +195,8 @@ struct ShortcutStep: View {
     }
 
     private var fieldValue: String {
-        if recording { return recorder.attempt.map { "Recording, \($0.display)" } ?? "Recording" }
-        return model.toggleShortcut?.display ?? "None"
+        if recording { return recorder.attempt.map { hotbarText("Recording, %@", $0.localizedDisplay) } ?? hotbarText("Recording") }
+        return model.toggleShortcut?.localizedDisplay ?? hotbarText("None")
     }
 
     @ViewBuilder private var line: some View {
@@ -249,7 +249,7 @@ struct ShortcutStep: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Use \(Onboarding.recommendedShortcut.display)")
+            .accessibilityLabel(hotbarText("Use %@", Onboarding.recommendedShortcut.localizedDisplay))
             .accessibilityIdentifier("onboarding.use")
         }
         .padding(.leading, 12)
@@ -349,7 +349,7 @@ struct FirstPageStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepHeader(title: "First page", detail: "Name it, then add apps.")
+            StepHeader(title: hotbarText("First page"), detail: hotbarText("Name it, then add apps."))
             VStack(spacing: 14) {
                 TextField("", text: Binding(get: { model.draft.title }, set: { model.draft.title = $0 }),
                           prompt: Text("Page name").foregroundStyle(OnboardingStyle.grey400))
@@ -552,7 +552,7 @@ struct IconStep: View {
     var body: some View {
         VStack(spacing: 0) {
             ColorwayIcon(colorway: model.iconColorway, size: 120).padding(.bottom, 24)
-            StepHeader(title: "Icon", detail: "Pick colors for the Dock icon.")
+            StepHeader(title: hotbarText("Icon"), detail: hotbarText("Pick colors for the Dock icon."))
             VStack(spacing: 18) {
                 ForEach(rows, id: \.self) { row in
                     HStack(spacing: 6) {
@@ -586,7 +586,7 @@ struct IconStep: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(IconColorway.name(colorway) + (colorway == Onboarding.recommendedIcon ? ", recommended" : ""))
+        .accessibilityLabel(IconColorway.name(colorway) + (colorway == Onboarding.recommendedIcon ? hotbarText(", recommended") : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("onboarding.icon.\(colorway.rawValue)")
     }
@@ -615,7 +615,7 @@ struct LookStep: View {
         }
         .labelsHidden()
         .frame(width: Self.width)
-        .accessibilityValue("\(Int((model.sliderOpacity * 100).rounded())) percent")
+        .accessibilityValue(hotbarText("%@ percent", String(Int((model.sliderOpacity * 100).rounded()))))
         .accessibilityIdentifier("onboarding.opacity")
     }
 
@@ -643,7 +643,7 @@ struct LookStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepHeader(title: "Look", detail: "How much wallpaper shows through.")
+            StepHeader(title: hotbarText("Look"), detail: hotbarText("How much wallpaper shows through."))
             VStack(spacing: 10) {
                 Text(untouched ? " " : "\(Int((model.sliderOpacity * 100).rounded()))%")
                     .font(.system(size: 12, weight: .semibold))
@@ -681,13 +681,13 @@ struct PlacementStep: View {
 
     private var alignments: [(DockAlignment, String)] {
         model.dockEdge == .bottom
-            ? [(.start, "Left"), (.centre, "Center"), (.end, "Right")]
-            : [(.start, "Top"), (.centre, "Center"), (.end, "Bottom")]
+            ? [(.start, hotbarText("Left")), (.centre, hotbarText("Center")), (.end, hotbarText("Right"))]
+            : [(.start, hotbarText("Top")), (.centre, hotbarText("Center")), (.end, hotbarText("Bottom"))]
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            StepHeader(title: "Placement")
+            StepHeader(title: hotbarText("Placement"))
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
@@ -701,8 +701,8 @@ struct PlacementStep: View {
                         ForEach(alignments, id: \.1) { alignment, label in tile(.dock(alignment), label) }
                     }
                     HStack(spacing: 8) {
-                        tile(.screenCentre, "Screen center")
-                        tile(.free, "Free")
+                        tile(.screenCentre, hotbarText("Screen center"))
+                        tile(.free, hotbarText("Free"))
                     }
                 }
             }
@@ -720,7 +720,7 @@ struct PlacementStep: View {
         let selected = model.draft.placement == placement
         let recommended = placement == Onboarding.recommendedPlacement
         let spoken = { () -> String in
-            if case .dock = placement { return "Dock icon, \(label)" }
+            if case .dock = placement { return hotbarText("Dock icon, %@", label) }
             return label
         }()
         return Button { model.pickPlacement(placement) } label: {
@@ -740,7 +740,7 @@ struct PlacementStep: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(spoken + (recommended ? ", recommended" : ""))
+        .accessibilityLabel(spoken + (recommended ? hotbarText(", recommended") : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("onboarding.placement.\(placement.logName)")
     }
@@ -753,7 +753,7 @@ struct LoginStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepHeader(title: "Open at login", detail: "Starts hidden, ready for the first click.")
+            StepHeader(title: hotbarText("Open at login"), detail: hotbarText("Starts hidden, ready for the first click."))
             HStack(spacing: 12) {
                 ColorwayIcon(colorway: model.iconColorway, size: 34)
                 Text("Hotbar").font(.system(size: 13, weight: .medium))
@@ -779,7 +779,7 @@ struct DoneStep: View {
     var body: some View {
         VStack(spacing: 0) {
             ColorwayIcon(colorway: model.iconColorway, size: 72).padding(.bottom, 20)
-            StepHeader(title: "All set")
+            StepHeader(title: hotbarText("All set"))
             HStack(spacing: 6) {
                 if let shortcut = model.toggleShortcut {
                     Text("Click Hotbar in the Dock, or press")

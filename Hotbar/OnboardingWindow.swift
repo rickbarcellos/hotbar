@@ -286,7 +286,7 @@ final class OnboardingModel {
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Add"
+        panel.prompt = hotbarText("Add")
         panel.collectionBehavior = .moveToActiveSpace
         guard panel.runModal() == .OK else { return }
         add(panel.urls)
@@ -365,7 +365,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.title = "Welcome to Hotbar"
+        window.title = hotbarText("Welcome to Hotbar")
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(srgbRed: 0x1E / 255, green: 0x1E / 255, blue: 0x1E / 255, alpha: 1)
         window.standardWindowButton(.miniaturizeButton)?.isEnabled = false

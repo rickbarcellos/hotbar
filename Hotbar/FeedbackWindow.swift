@@ -115,7 +115,7 @@ final class FeedbackWindow: NSObject, NSWindowDelegate {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 340), styleMask: [.titled, .closable],
                           backing: .buffered, defer: true)
         super.init()
-        window.title = "Feedback"
+        window.title = hotbarText("Feedback")
         window.appearance = NSAppearance(named: .darkAqua)
         window.collectionBehavior = .moveToActiveSpace
         window.isReleasedWhenClosed = false
@@ -180,9 +180,9 @@ struct FeedbackView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 8)
                         .accessibilityLabel("Message")
-                        .accessibilityHint(model.form.message.isEmpty ? (model.form.kind == .bug ? "What happened?" : "What’s on your mind?") : "")
+                        .accessibilityHint(model.form.message.isEmpty ? (model.form.kind == .bug ? hotbarText("What happened?") : hotbarText("What’s on your mind?")) : "")
                     if model.form.message.isEmpty {
-                        Text(model.form.kind == .bug ? "What happened?" : "What’s on your mind?")
+                        Text(model.form.kind == .bug ? hotbarText("What happened?") : hotbarText("What’s on your mind?"))
                             .foregroundStyle(Color.white.opacity(0.35))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
@@ -242,7 +242,7 @@ struct FeedbackView: View {
                             Text("Couldn’t send.")
                         }
                         .accessibilityElement(children: .combine)
-                        Link("Email \(FeedbackModel.address) instead", destination: URL(string: "mailto:\(FeedbackModel.address)")!)
+                        Link(hotbarText("Email %@ instead", FeedbackModel.address), destination: URL(string: "mailto:\(FeedbackModel.address)")!)
                             .font(.system(size: 11))
                             .padding(.leading, 20)
                     }
@@ -257,12 +257,12 @@ struct FeedbackView: View {
                     if sending {
                         ProgressView().controlSize(.small).frame(minWidth: 44)
                     } else {
-                        Text(model.phase == .failed ? "Try Again" : "Send").frame(minWidth: 44)
+                        Text(model.phase == .failed ? hotbarText("Try Again") : hotbarText("Send")).frame(minWidth: 44)
                     }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!model.form.canSend || sending)
-                .accessibilityLabel(sending ? "Sending" : model.phase == .failed ? "Try Again" : "Send")
+                .accessibilityLabel(sending ? hotbarText("Sending") : model.phase == .failed ? hotbarText("Try Again") : hotbarText("Send"))
             }
             .padding(.top, 4)
         }

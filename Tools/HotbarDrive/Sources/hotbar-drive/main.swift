@@ -417,6 +417,12 @@ do {
         exit(report["ok"] as? Bool == true ? 0 : 1)
     case "capture-stand-in":
         try CaptureStandIn.run(options)
+    case "installer-window":
+        guard let path = options.positional.first else { throw DriveError.usage("installer-window PATH") }
+        try Shots.installerWindow(to: path)
+    case "installer-appearance":
+        guard let label = options.positional.first else { throw DriveError.usage("installer-appearance Light|Dark") }
+        try Shots.installerAppearance(label)
     case "screenshot":
         guard let path = options.positional.first else { throw DriveError.usage("screenshot PATH") }
         guard Shots.allowed else { throw DriveError.refused("screen capture is not granted to this process; nothing captured, nothing requested") }

@@ -49,6 +49,7 @@ final class ShelfController {
     /// The page menu, a context menu or an icon drag is up: Pointer leaves waits for it to end.
     private var menuOpen = false
     private var dragging = false
+    private var fileTray: FileTray?
     /// An open panel (Locate…, Add App…) is up over the shelf: it stays open whatever Closes on says (Paper 20r).
     private var openPanelUp = false
     private let menuActions = MenuActions()
@@ -118,9 +119,12 @@ final class ShelfController {
         trigger(inDockBand ? .dock : .reopenOther)
     }
 
-    /// The toggles open on the last committed page; a page shortcut names its page.
     func trigger(_ trigger: Trigger, page: Int? = nil) {
-        let page = page ?? lastPage
+        let page = page ?? library.companionPageIndex(for: trigger, shelfIsShown: state.isShown) {
+            guard let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+            return app.bundleIdentifier
+        } ?? lastPage
         let outcome = state.trigger(trigger, page: pages[page].id, at: ProcessInfo.processInfo.systemUptime)
         stateLog?.record(.trigger, trigger: trigger, reason: outcome == .swallow ? "swallowed" : nil, page: pages[page].id)
         switch outcome {
@@ -195,6 +199,7 @@ final class ShelfController {
             }
         }
         if library.settings.stayOpen.closesWhenPointerLeaves { watchPointer() }
+        fileTray?.showRow()
         signposter.endInterval("finishShow", interval)
     }
 
@@ -222,6 +227,7 @@ final class ShelfController {
         case .esc, .sameTrigger, .pointerLeft, .outsideClick(inDockBand: true, _): handBack()
         }
         checkPresence()
+        fileTray?.dismissed(dismissal)
         onHide?(dismissal.reason)
     }
 
@@ -275,7 +281,7 @@ final class ShelfController {
     }
 
     private var otherWindowOpen: Bool {
-        NSApp.windows.contains { $0 !== panel && !anchors.contains($0) && $0.isVisible }
+        NSApp.windows.contains { $0 !== panel && !($0 is FileTrayPanel) && !anchors.contains($0) && $0.isVisible }
     }
 
     /// Seeds from the app in front at launch and follows every activation of another app. Nothing on the open path.
@@ -304,7 +310,10 @@ final class ShelfController {
         let placement = placement
         let frame = band(on: screen).shelfFrame(size: view.layout.size, strip: view.stripHeight, placement: placement, dockAnchor: dockAnchors[display],
                                                 freeOrigin: placement == .free ? freeOrigins[display] : nil)
-        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        if panel.frame != frame {
+            panel.setFrame(frame, display: false)
+            fileTray?.reposition()
+        }
     }
 
     /// A drag of the header let go: the shelf opens there on this display from now on.
@@ -360,9 +369,15 @@ final class ShelfController {
             recheckPointer()
         case let .contextMenu(index, event): contextMenu(index, event: event)
         case let .drag(drag): dragged(drag)
+        case let .fileOffer(url, sequence):
+            if fileTray == nil { fileTray = FileTray(shelf: self) }
+            fileTray?.offer(url, sequence: sequence)
+        case let .fileDragEnded(sequence): fileTray?.ended(sequence)
         case let .edit(edits, reason): apply(edits, reason: reason)
         case let .notice(action): closeNotice(showingFile: action == .showFile)
-        case .moved: saveFreeOrigin()
+        case .moved:
+            saveFreeOrigin()
+            fileTray?.reposition()
         case let .search(text): searchChanged(text)
         case .filterMenu: openFilterMenu()
         case let .filterPicked(filter): pickFilter(filter)
@@ -573,7 +588,7 @@ final class ShelfController {
 
     /// An open panel above the shelf, apps only, starting in /Applications. Hotbar activates for it, so it takes keys.
     private func locate(_ app: AppRef, page: PageID) {
-        chooseApp(title: "Locate \(view.name(of: app))", prompt: nil) { [weak self] url in
+        chooseApp(title: hotbarText("Locate %@", view.name(of: app)), prompt: nil) { [weak self] url in
             let copy = AppRef(bundleID: Bundle(url: url)?.bundleIdentifier ?? app.bundleID, path: url.standardizedFileURL.path)
             self?.apply([.relinkApp(app, to: copy)], reason: "locate", page: page)
         }
@@ -581,7 +596,7 @@ final class ShelfController {
 
     /// Add App… (Paper 20r): the app goes at the end of the page.
     private func addApp(to page: PageID) {
-        chooseApp(title: "Add App", prompt: "Add") { [weak self] url in
+        chooseApp(title: hotbarText("Add App"), prompt: hotbarText("Add")) { [weak self] url in
             guard let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
             self?.apply([.addApp(AppRef(bundleID: bundleID, path: url.standardizedFileURL.path), page: page)], reason: nil)
         }
@@ -622,29 +637,29 @@ final class ShelfController {
             let app = page.items[index]
             if FileManager.default.fileExists(atPath: app.path) {
                 kind = "app"
-                menu.addItem(actions.item("Open") { [weak self] in self?.launch(app, reason: "menu") })
-                menu.addItem(actions.item("Show in Finder") {
+                menu.addItem(actions.item(hotbarText("Open")) { [weak self] in self?.launch(app, reason: "menu") })
+                menu.addItem(actions.item(hotbarText("Show in Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
                 })
                 menu.addItem(.separator())
             } else {
                 kind = "missing"
-                menu.addItem(actions.item("\(view.name(of: app)) is missing", enabled: false) {})
+                menu.addItem(actions.item(hotbarText("%@ is missing", view.name(of: app)), enabled: false) {})
                 menu.addItem(.separator())
                 if case let .use(copy) = Presence.relink(app) {
                     let path = (copy.path as NSString).abbreviatingWithTildeInPath
-                    menu.addItem(actions.item("Use \u{201C}\(path)\u{201D}", enabled: writer != nil) { [weak self] in
+                    menu.addItem(actions.item(hotbarText("Use “%@”", path), enabled: writer != nil) { [weak self] in
                         self?.apply([.relinkApp(app, to: copy)], reason: "use", page: page.id)
                     })
                 }
-                menu.addItem(actions.item("Locate\u{2026}", enabled: writer != nil) { [weak self] in self?.locate(app, page: page.id) })
+                menu.addItem(actions.item(hotbarText("Locate…"), enabled: writer != nil) { [weak self] in self?.locate(app, page: page.id) })
             }
-            menu.addItem(actions.item("Remove from \u{201C}\(page.title)\u{201D}", enabled: writer != nil) { [weak self] in
+            menu.addItem(actions.item(hotbarText("Remove from “%@”", page.title), enabled: writer != nil) { [weak self] in
                 self?.apply([.removeApp(app, page: page.id)], reason: "remove", page: page.id)
             })
         } else {
             kind = "empty"
-            menu.addItem(actions.item("Add App\u{2026}", enabled: writer != nil && page.items.count < Page.capacity) { [weak self] in
+            menu.addItem(actions.item(hotbarText("Add App…"), enabled: writer != nil && page.items.count < Page.capacity) { [weak self] in
                 self?.addApp(to: page.id)
             })
         }
@@ -678,7 +693,7 @@ final class ShelfController {
     /// Where the pointer is decides, not which window is under it: a window that opens over the shelf under a still
     /// pointer (a launched app's) sends the tracking area an exit, but the pointer hasn't left.
     private func pointerMoved() {
-        let inside = panel.frame.contains(NSEvent.mouseLocation)
+        let inside = panel.frame.contains(NSEvent.mouseLocation) || fileTray?.holdsPointer == true
         guard inside != pointerInside else { return }
         pointerInside = inside
         pointer(inside: inside)
@@ -719,12 +734,12 @@ final class ShelfController {
             pointerInside = true
             return
         }
-        guard !menuOpen, !dragging, !openPanelUp, !popover.isShown, !session.filterMenuOpen else { return }
+        guard !menuOpen, !dragging, !openPanelUp, !popover.isShown, !session.filterMenuOpen, fileTray?.holdsPointer != true else { return }
         dismiss(.pointerLeft)
     }
 
     /// Something that held the shelf open ended: if the pointer is still away, the wait starts over.
-    private func recheckPointer() {
+    func recheckPointer() {
         guard state.isShown, pointerStay != nil, pointerCheck == nil, !panel.frame.contains(NSEvent.mouseLocation) else { return }
         pointer(inside: true)
         pointer(inside: false)
@@ -789,6 +804,7 @@ final class ShelfController {
             frame.origin.y = max(visible.minY, visible.maxY - DockBand.gap - frame.height)
         }
         panel.setFrame(frame, display: true)
+        fileTray?.reposition()
     }
 
     // MARK: Notice
@@ -891,9 +907,9 @@ extension LibraryLoadPlan.Notice {
     /// The notice strip's line, with Show File when the unreadable file was kept.
     func strip(showsFile: Bool) -> ShelfView.Notice {
         switch self {
-        case .restored: ShelfView.Notice(text: "Couldn't read your library. Restored the backup.", showsFile: showsFile)
-        case .startedOver: ShelfView.Notice(text: "Couldn't read your library. Started a new one.", showsFile: showsFile)
-        case .readOnly: ShelfView.Notice(text: "This library is from a newer Hotbar. Changes won't be saved.", showsFile: false)
+        case .restored: ShelfView.Notice(text: hotbarText("Couldn't read your library. Restored the backup."), showsFile: showsFile)
+        case .startedOver: ShelfView.Notice(text: hotbarText("Couldn't read your library. Started a new one."), showsFile: showsFile)
+        case .readOnly: ShelfView.Notice(text: hotbarText("This library is from a newer Hotbar. Changes won't be saved."), showsFile: false)
         }
     }
 }
