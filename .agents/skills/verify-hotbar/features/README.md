@@ -1,6 +1,6 @@
 # Hotbar verification map
 
-This directory is the maintained source for verifying what a Hotbar user sees and feels: the shelf opening, closing, taking or leaving focus, and where it lands across the Dock, Spaces, Stage Manager and displays, plus the pages it shows, moving between them, launching from them and filling them. Case ids A to G match the S2 checklist (`hotbar_studio/03_build/spikes/s2_focus_spaces/CHECKLIST.md`), H covers the page M2 added and the pages M3 added, J covers filling and arranging pages, missing apps and library recovery (M4), K, L and M cover Settings, search, number keys, the filter, the ask card and Feedback (M5), O covers first-run onboarding, P covers another app's capture overlay and shortcut, and `.agents/skills/verify-hotbar/scripts/hd run <ID>` drives it.
+This directory is the maintained source for verifying what a Hotbar user sees and feels: the shelf opening, closing, taking or leaving focus, and where it lands across the Dock, Spaces, Stage Manager and displays, plus the pages it shows, moving between them, launching from them and filling them. Case ids A to G match the S2 checklist (`hotbar_studio/03_build/spikes/s2_focus_spaces/CHECKLIST.md`), H covers the page M2 added and the pages M3 added, J covers filling and arranging pages, missing apps and library recovery (M4), K, L and M cover Settings, search, number keys, the filter, the ask card and Feedback (M5), O covers first-run onboarding, P covers another app's capture overlay and shortcut, R covers the app language, U lists the updater's manual checks, and `.agents/skills/verify-hotbar/scripts/hd run <ID>` drives it.
 
 ## Baseline preconditions
 
@@ -30,7 +30,7 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 
 ## Features
 
-- [App language](./localization.md): English and Brazilian Portuguese, per-app choice, shortcuts, and saved page names.
+- [App language](./localization.md): Portuguese setup, Portuguese Settings and Feedback, a Companion pair across language changes, and an English library read in Portuguese and in the English fallback (R1–R4).
 - [File Tray](./file-tray.md): park one local file, navigate in Finder, then drag out a copy.
 - [Shortcut](./shortcut.md): ⌃⌥⌘H opens without stealing focus, keys go to the shelf, Esc and the same shortcut close, and keys typed during a launch stay with the front app (A1–A4, A11).
 - [Dock click](./dock-click.md): open above the clicked icon, close and hand focus back to the app in front before, reopen swallow, magnification, auto-hide, left and right Dock, another button in the Dock band (A5–A7, A10, B1–B7).
@@ -42,8 +42,8 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).
 - [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, per-page shortcuts, and keyboard selection across pages (H2–H7).
 - [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, library recovery, and the right-click menus with Add App… (J1–J8).
-- [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, and a page with apps is deleted after a confirmation (K1–K6).
-- [Updates](./updates.md): opt-in checks and explicit installation in separately staged loopback or HTTPS builds.
+- [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, a page with apps is deleted after a confirmation, and a paired app opens its page with Show shelf (K1–K7).
+- [Updates](./updates.md): opt-in checks and explicit installation in the public release and the loopback rehearsal copies (U1–U4, manual).
 - [Search, number keys and the filter](./search-and-filter.md): typing searches every page, digits darken and open tiles and open results, ⌘F's Running filter, × and the Esc order, and the empty search field (L1–L4).
 - [Closes on](./closes-on.md): Click Hotbar floats and stays open through an outside click and a launch, Esc and the shortcut close it; Pointer leaves waits for the pointer, stays through a launch and closes as an auto-hiding Dock starts to hide, which N3 measures (N1–N3).
 - [The ask card and Feedback](./ask-card-and-feedback.md): the card on the second day only, and Feedback from the card, Help and Settings, with a failed and a sent request to a local listener, and the email check (M1–M5).
