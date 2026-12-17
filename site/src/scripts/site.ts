@@ -29,7 +29,7 @@ function initShelf(stage: HTMLElement) {
     grids.forEach((g, i) => (g.inert = i !== index));
     dots.forEach((d, i) => d.classList.toggle('on', i === index));
     title.textContent = grids[index].dataset.title ?? '';
-    paintColourway(grids[index].dataset.page ?? 'original');
+    stage.dataset.cw = grids[index].dataset.page ?? 'original';
   }
 
   let timer = 0;
@@ -129,6 +129,17 @@ function initDrum(drum: HTMLElement) {
   const travelled = () => parseFloat(getComputedStyle(section).top) - track.getBoundingClientRect().top;
   const turned = () => (spins() ? Math.max(0, Math.min(last, travelled() / itemHeight())) : 0);
   const centred = () => Math.round(turned());
+  const pinned = () => {
+    const at = travelled() / itemHeight();
+    return at > -0.5 && at < last + 0.5;
+  };
+
+  function label(i: number) {
+    const text = items[i].getAttribute('aria-label');
+    if (name.textContent === text) return;
+    name.textContent = text;
+    pos.textContent = `${i + 1} / ${items.length}`;
+  }
 
   function paint() {
     frame = 0;
@@ -139,6 +150,7 @@ function initDrum(drum: HTMLElement) {
     const h = itemHeight();
     const at = turned();
     drum.scrollTop = at * h;
+    label(Math.round(at));
     tiles.forEach((tile, i) => {
       const d = i - at;
       const a = Math.min(Math.abs(d), drumSteps.length - 1);
@@ -157,8 +169,7 @@ function initDrum(drum: HTMLElement) {
     selected = i;
     items[i].setAttribute('aria-selected', 'true');
     drum.setAttribute('aria-activedescendant', items[i].id);
-    name.textContent = items[i].getAttribute('aria-label');
-    pos.textContent = `${i + 1} / ${items.length}`;
+    label(i);
     stopAutoFlip();
     paintColourway(items[i].dataset.value ?? 'original');
   }
@@ -170,7 +181,7 @@ function initDrum(drum: HTMLElement) {
   }
 
   function rest() {
-    if (touching) return;
+    if (touching || !pinned()) return;
     const i = centred();
     select(i);
     if (Math.abs(turned() - i) > 0.01) goTo(i);
