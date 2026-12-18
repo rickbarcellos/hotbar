@@ -42,7 +42,7 @@ describe('emails', () => {
 
   it.each(emails)('$name carries the footer without the address placeholder', ({ email }) => {
     for (const body of [email.html, email.text]) {
-      expect(body).toContain('© 2026 Richard Barcellos');
+      expect(body).toContain('© 2026 Hotbar');
       expect(body).not.toContain('[Mailing address');
     }
     expect(`${email.subject}\n${email.text}`).not.toContain("'");
@@ -54,7 +54,7 @@ describe('emails', () => {
     expect(html).toContain('One tap to join the Hotbar list.');
     expect(html).toContain('>Confirm email</a>');
     expect(text).toBe(
-      `Confirm your email\n\nOne tap and you’re on the list:\n${confirm}\n\n--\nHotbar on X: https://x.com/gethotbar\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Richard Barcellos\n`,
+      `Confirm your email\n\nOne tap and you’re on the list:\n${confirm}\n\n--\nHotbar on X: https://x.com/gethotbar\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Hotbar\n`,
     );
   });
 
@@ -65,7 +65,7 @@ describe('emails', () => {
     expect(html).not.toContain('Nothing else');
     expect(html).toContain('alt="The Hotbar shelf: app icons on a dark panel above the Dock."');
     expect(text).toBe(
-      `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Richard Barcellos\n`,
+      `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Hotbar\n`,
     );
   });
 
@@ -76,7 +76,7 @@ describe('emails', () => {
     expect(html).toContain('Sent once, because you asked at gethotbar.app.');
     expect(html).not.toContain('Unsubscribe');
     expect(text).toBe(
-      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Richard Barcellos\n`,
+      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Hotbar\n`,
     );
   });
 
@@ -94,7 +94,7 @@ describe('emails', () => {
       expect(html).toContain('Or with Homebrew');
       expect(html).toContain(brew);
       expect(text).toBe(
-        `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${brew}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Richard Barcellos\n`,
+        `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${brew}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Hotbar\n`,
       );
     });
   });
@@ -106,7 +106,7 @@ describe('emails', () => {
     expect(html).toContain('>Skip it</a>');
     expect(html).not.toContain('Sent once');
     expect(text).toBe(
-      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked at gethotbar.app.\nRick follows up once, in two days. Skip it: ${skip}\n© 2026 Richard Barcellos\n`,
+      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked at gethotbar.app.\nRick follows up once, in two days. Skip it: ${skip}\n© 2026 Hotbar\n`,
     );
   });
 
@@ -117,9 +117,9 @@ describe('emails', () => {
     expect(html).toContain('>Star on GitHub</a>');
     expect(html).toContain('>\u2014 Rick</p>');
     expect(html).toContain(`You asked for the link at gethotbar.app. <a class="fl" href="${optout}"`);
-    expect(html).toContain(`© 2026 Richard Barcellos<br>${address}</p>`);
+    expect(html).toContain(`© 2026 Hotbar<br>${address}</p>`);
     expect(text).toBe(
-      `How’s Hotbar working for you?\n\nYou asked for the download link two days ago. If you’ve had a chance to try it, I’d love to hear what you think. Just hit reply. It comes straight to me.\n\nAnd if it’s earned its spot in your Dock, a star on GitHub helps other people find it:\nhttps://github.com/rickbarcellos/hotbar\n\n\u2014 Rick\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked for the link at gethotbar.app. Unsubscribe: ${optout}\n© 2026 Richard Barcellos\n${address}\n`,
+      `How’s Hotbar working for you?\n\nYou asked for the download link two days ago. If you’ve had a chance to try it, I’d love to hear what you think. Just hit reply. It comes straight to me.\n\nAnd if it’s earned its spot in your Dock, a star on GitHub helps other people find it:\nhttps://github.com/rickbarcellos/hotbar\n\n\u2014 Rick\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked for the link at gethotbar.app. Unsubscribe: ${optout}\n© 2026 Hotbar\n${address}\n`,
     );
   });
 
