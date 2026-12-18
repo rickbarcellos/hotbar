@@ -86,24 +86,52 @@ return res
 """
 
 CLICK = """
+set res to ""
 tell application "System Events"
     repeat with procName in PROCS
         set pn to contents of procName
         if exists process pn then
             repeat with w in (windows of process pn)
-                repeat with e in (entire contents of w)
+                try
+                    set found to entire contents of w
+                on error m
+                    set res to res & "contents error: " & m & linefeed
+                    set found to {}
+                end try
+                repeat with e in found
+                    set el to contents of e
+                    set isTarget to false
                     try
-                        if ((role of e) as text) is "AXButton" and ((name of e) as text) is "LABEL" then
-                            click e
-                            return "clicked"
-                        end if
+                        set isTarget to (((role of el) as text) is "AXButton" and ((name of el) as text) is "LABEL")
                     end try
+                    if isTarget then
+                        try
+                            perform action "AXPress" of el
+                            return "pressed by AXPress"
+                        on error m
+                            set res to res & "AXPress error: " & m & linefeed
+                        end try
+                        try
+                            click el
+                            return "pressed by click"
+                        on error m
+                            set res to res & "click error: " & m & linefeed
+                        end try
+                        try
+                            set {px, py} to position of el
+                            set {sx, sy} to size of el
+                            tell process pn to click at {px + (sx div 2), py + (sy div 2)}
+                            return "pressed by click at"
+                        on error m
+                            set res to res & "click at error: " & m & linefeed
+                        end try
+                    end if
                 end repeat
             end repeat
         end if
     end repeat
 end tell
-return "missing"
+return "missing " & res
 """
 
 FINDER_COPY = """
@@ -403,9 +431,10 @@ def launch(label, expect_prompt):
             break
         if dialogs and not record["clicked_open"] and any("Open" in entry["buttons"] for entry in record["dialogs"]):
             code, reply = osa(CLICK.replace("PROCS", GATE).replace("LABEL", "Open"), 30)
-            record["clicked_open"] = reply.strip() == "clicked"
+            record["clicked_open"] = reply.strip().startswith("pressed")
             record["clicked_at_s"] = round(time.monotonic() - started, 2)
-            note(label, "click Open", code, reply.strip())
+            record.setdefault("press_replies", []).append(" ".join(reply.split())[:600])
+            note(label, "click Open", code, " ".join(reply.split())[:600])
             time.sleep(1)
             continue
         running = pids()
