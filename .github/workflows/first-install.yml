@@ -21,8 +21,8 @@ jobs:
     permissions:
       actions: read
     env:
-      RELEASE_RUN_ID: 'RELEASE_RUN_ID_VALUE'
-      RELEASE_ARTIFACT_ID: 'RELEASE_ARTIFACT_ID_VALUE'
+      RELEASE_RUN_ID: '50174059671'
+      RELEASE_ARTIFACT_ID: '17172267172'
     steps:
       - name: Fetch this revision
         run: |
