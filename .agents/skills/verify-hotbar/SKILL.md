@@ -11,7 +11,7 @@ Drive on the hosted CI runner by default (*Where to drive*). The default target 
 
 ## Where to drive
 
-**CI first.** `.github/workflows/e2e.yml` runs on GitHub's hosted `xcode-27` image (macOS 27, Xcode 27.2). It is `workflow_dispatch` only, because macOS minutes on a private repository bill at 10×. Its inputs are `cases`, space-separated ids or `all` (empty runs doctor only), `screenshots` (default on), `bench` (default off) and `idle_seconds` (default 300, at most 900). The job does these steps:
+**CI first.** `.github/workflows/e2e.yml` runs on GitHub's hosted `xcode-27` image (macOS 27, Xcode 27.2). It is `workflow_dispatch` only, because macOS minutes on a private repository bill at 10×. Its inputs are `cases`, space-separated ids or `all` (empty runs doctor only), `screenshots` (default on), `bench` (default off), `idle_seconds` (default 300, at most 900) and `updater` (default off; builds the Debug app with the rehearsal updater for U5 and U6). The job does these steps:
 
 1. Builds the Debug app into `build/DerivedData` and builds hotbar-drive.
 2. Launches the app and TextEdit, then runs `doctor`. The job fails here if the VM isn't drivable.
