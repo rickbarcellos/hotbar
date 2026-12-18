@@ -1,6 +1,18 @@
 ---
 import VercelAnalytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
+import { AGENTS } from '../lib/agents.mjs';
 ---
+<script is:inline define:vars={{ agents: AGENTS }}>
+  const key = 'hotbar:notrack';
+  const choice = new URLSearchParams(location.search).get('notrack');
+  let off = choice === '1' || agents.some((agent) => navigator.userAgent.includes(agent));
+  try {
+    if (choice === '1') localStorage.setItem(key, '1');
+    if (choice === '0') localStorage.removeItem(key);
+    off ||= localStorage.getItem(key) === '1';
+  } catch {}
+  if (off) window.webAnalyticsBeforeSend = window.speedInsightsBeforeSend = () => null;
+</script>
 <VercelAnalytics />
 <SpeedInsights />
