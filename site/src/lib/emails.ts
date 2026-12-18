@@ -9,7 +9,7 @@ const LIGHT = { bg: '#FFFFFF', text: '#161616', secondary: '#6E6E73', hairline: 
 const DARK = { bg: '#141414', text: '#F5F5F7', secondary: '#A1A1A6', hairline: '#2A2A2A', code: '#1D1D1D' };
 const LINES = { 17: 26, 15: 22 } as const;
 const SIGNED_UP = 'You signed up at gethotbar.app.';
-const COPYRIGHT = '© 2026 Richard Barcellos';
+const COPYRIGHT = '© 2026 Hotbar';
 const ON_X = `Hotbar on X: ${X_URL}`;
 
 const esc = (s: string) =>
