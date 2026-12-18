@@ -109,4 +109,4 @@ If you publish a fork or your own build, give it your own name and icon.
 
 ## License
 
-[MIT](./LICENSE), © 2026 Richard Barcellos.
+[MIT](./LICENSE), © 2026 Hotbar.
