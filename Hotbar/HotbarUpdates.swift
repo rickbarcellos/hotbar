@@ -16,6 +16,7 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     #if HOTBAR_UPDATE_RELEASE
     private static let feed = "https://updates.gethotbar.app/appcast.xml"
     static let disclosure = "Checks for updates daily. No tracking. You choose when to install."
+    static let question = "Once a day, Hotbar checks gethotbar.app for a new version. No tracking. You choose when to install."
     private static let channel = UpdatePolicy.Channel.release
     #else
     private static let feed = "http://127.0.0.1:41738/appcast.xml"
@@ -46,6 +47,8 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     @ObservationIgnored private var cancel: (() -> Void)?
 
     var automatic: Bool { policy.automatic }
+
+    func asks(onboarding: OnboardingStep?) -> Bool { policy.asks(onboarding: onboarding) }
 
     func resume() {
         if automatic { start() }

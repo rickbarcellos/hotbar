@@ -138,10 +138,10 @@ class RehearsalTests(unittest.TestCase):
                 thread.join()
 
     def test_controls(self):
-        sources = ["HotbarUpdates.swift", "UpdateSettings.swift", "MainMenu.swift"]
+        sources = ["HotbarUpdates.swift", "UpdateSettings.swift", "UpdatePrompt.swift", "MainMenu.swift"]
         code = "\n".join((updates.ROOT / "Hotbar" / file).read_text() for file in sources)
         keys = set(re.findall(r'updateText\(\s*"([^"]+)"\s*\)', code))
-        self.assertEqual(len(keys), 12)
+        self.assertEqual(len(keys), 16)
         self.assertIn("File Tray is in use. Finish the transfer or choose Clear on the shelf, then try again.", keys)
         for language in ["en", "pt-BR"]:
             lines = (here / f"{language}.lproj/Updates.strings").read_text().splitlines()

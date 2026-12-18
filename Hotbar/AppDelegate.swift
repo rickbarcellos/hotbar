@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: SettingsWindow?
     private var feedback: FeedbackWindow?
     private var onboarding: OnboardingWindow?
+    #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+    private var updatePrompt: UpdatePromptWindow?
+    #endif
     private var dockIcon = Colorway.original
     private var writable = false
 
@@ -40,11 +43,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         bench = OpenBench(shelf: shelf)
         flipBench = FlipBench(shelf: shelf)
-        if let step = Onboarding.launchStep(record: OnboardingModel.record, freshLibrary: loaded.fresh, writable: loaded.writer != nil) {
+        let step = Onboarding.launchStep(record: OnboardingModel.record, freshLibrary: loaded.fresh, writable: loaded.writer != nil)
+        if let step {
             DispatchQueue.main.async { [weak self] in self?.openOnboarding(at: step) }
         }
         #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
         HotbarUpdates.shared.resume()
+        if HotbarUpdates.shared.asks(onboarding: step) {
+            DispatchQueue.main.async { [weak self] in self?.askUpdates(.launch) }
+        }
         #endif
     }
 
@@ -134,10 +141,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.show()
     }
 
-    /// Done hands focus to the shelf left open beside it.
+    /// Done hands focus to the shelf left open beside it, after the update question when the build asks it.
     private func setupFinished() {
+        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+        if HotbarUpdates.shared.asks(onboarding: nil) { return askUpdates(.setup) }
+        #endif
         shelf?.takeKeyIfShown()
     }
+
+    #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+    /// One question at a time; answering it hands focus to the shelf if it's open.
+    private func askUpdates(_ moment: UpdatePromptWindow.Moment) {
+        guard updatePrompt == nil, let shelf else { return }
+        let prompt = UpdatePromptWindow(colorway: shelf.library.settings.icon, stateLog: shelf.stateLog)
+        prompt.onAnswer = { [weak self] in
+            self?.updatePrompt = nil
+            self?.shelf?.takeKeyIfShown()
+        }
+        updatePrompt = prompt
+        shelf.stateLog?.record(.updatePromptOpened, reason: moment.rawValue)
+        prompt.show(moment)
+    }
+    #endif
 
     /// Built on first use, never at launch.
     private func openFeedback(reason: String) {

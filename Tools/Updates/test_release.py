@@ -100,11 +100,13 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(tables[0].keys(), tables[1].keys())
             for language, table in zip(["en", "pt-BR"], tables):
                 trial = updates.update_table(language + ".lproj", updates.REHEARSAL)
-                self.assertEqual(len(table), 12)
-                self.assertEqual(len(set(table.items()) & set(trial.items())), 11)
-                disclosure, = table.keys() - trial.keys()
-                self.assertIn(f'"{disclosure}"', (updates.ROOT / "Hotbar/HotbarUpdates.swift").read_text())
-                self.assertIn("No tracking" if language == "en" else "sem rastreamento", table[disclosure])
+                self.assertEqual(len(table), 16)
+                self.assertEqual(len(set(table.items()) & set(trial.items())), 14)
+                public = table.keys() - trial.keys()
+                self.assertEqual(len(public), 2)
+                for key in public:
+                    self.assertIn(f'"{key}"', (updates.ROOT / "Hotbar/HotbarUpdates.swift").read_text())
+                    self.assertIn("No tracking" if language == "en" else "sem rastreamento", table[key])
                 self.assertNotRegex(str(table), "local test server|servidor de teste|127\\.0\\.0\\.1")
 
     def test_unsigned_archive_rejected_before_creating_feed(self):

@@ -1,6 +1,7 @@
 "Build %@ available" = "Build %@ available";
 "Check for Updates…" = "Check for Updates…";
 "Check for updates automatically" = "Check for updates automatically";
+"Check for updates automatically?" = "Check for updates automatically?";
 "Checking for updates…" = "Checking for updates…";
 "Contacts the local test server daily. No tracking. You choose when to install." = "Contacts the local test server daily. No tracking. You choose when to install.";
 "File Tray is in use. Finish the transfer or choose Clear on the shelf, then try again." = "File Tray is in use. Finish the transfer or choose Clear on the shelf, then try again.";
@@ -8,5 +9,8 @@
 "Install and Relaunch" = "Install and Relaunch";
 "Installing update…" = "Installing update…";
 "Not Now" = "Not Now";
+"Once a day, Hotbar checks the local test server for a new version. No tracking. You choose when to install." = "Once a day, Hotbar checks the local test server for a new version. No tracking. You choose when to install.";
+"Turn On" = "Turn On";
 "Update failed. Try again." = "Update failed. Try again.";
 "Updates" = "Updates";
+"You can change this in Settings." = "You can change this in Settings.";
