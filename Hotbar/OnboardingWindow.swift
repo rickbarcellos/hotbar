@@ -182,7 +182,8 @@ final class OnboardingModel {
         shelf.stateLog?.record(.onboardingAnswer, reason: log)
     }
 
-    /// Done: saved as finished, the library written even when no answer changed it, and the shelf left open with focus.
+    /// Done: saved as finished, the library written even when no answer changed it, and the shelf left open for the
+    /// app delegate to hand focus to.
     private func finish() {
         finished = true
         recorder.stop()
@@ -192,7 +193,6 @@ final class OnboardingModel {
         shelf.apply([], reason: nil)
         shelf.stateLog?.record(.onboardingClosed, reason: "done")
         onFinish?()
-        shelf.takeKeyIfShown()
     }
 
     /// The red button: nothing more is written, and the next launch resumes at this step.
@@ -429,11 +429,13 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
     }
 
+    /// Done: the app delegate hands focus on while the window is still key, so AppKit never picks the next key window
+    /// itself, then the window closes.
     private func finish() {
         window.delegate = nil
+        onClose?()
         window.close()
         removeMonitor()
-        onClose?()
     }
 
     func windowWillClose(_ notification: Notification) {

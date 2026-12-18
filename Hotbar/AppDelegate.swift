@@ -125,10 +125,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             IconColorway.applyToDock(dockIcon)
         }
         let window = OnboardingWindow(model: model)
-        window.onClose = { [weak self] in self?.onboarding = nil }
+        window.onClose = { [weak self, weak window] in
+            self?.onboarding = nil
+            if window?.model.finished == true { self?.setupFinished() }
+        }
         onboarding = window
         shelf.stateLog?.record(.onboardingOpened, reason: step.rawValue)
         window.show()
+    }
+
+    /// Done hands focus to the shelf left open beside it.
+    private func setupFinished() {
+        shelf?.takeKeyIfShown()
     }
 
     /// Built on first use, never at launch.
