@@ -57,6 +57,10 @@ class Mode(NamedTuple):
 
 
 REHEARSAL = Mode("HOTBAR_UPDATE_REHEARSAL", CONFIG, "http://127.0.0.1:41738/Hotbar.zip")
+TRIAL_ONLY = (
+    "Contacts the local test server daily. No tracking. You choose when to install.",
+    "Once a day, Hotbar checks the local test server for a new version. No tracking. You choose when to install.",
+)
 
 
 def require(condition, reason):
@@ -92,14 +96,15 @@ def update_table(language, mode):
     folder = HERE / language
     table = strings(folder / "Updates.strings")
     if mode != REHEARSAL:
-        del table["Contacts the local test server daily. No tracking. You choose when to install."]
+        for key in TRIAL_ONLY:
+            del table[key]
         table.update(strings(folder / "Release.strings"))
     return table
 
 
 def check_localizations(resources, mode=REHEARSAL):
     for language in ["en.lproj", "pt-BR.lproj"]:
-        for table, count in [("Localizable.strings", 251), ("Updates.strings", 12)]:
+        for table, count in [("Localizable.strings", 251), ("Updates.strings", 16)]:
             path = resources / language / table
             source = update_table(language, mode) if table == "Updates.strings" else strings(ROOT / "Hotbar" / language / table)
             actual = strings(path)

@@ -6,17 +6,31 @@ public struct UpdatePolicy {
         case release = "HotbarReleaseAutomaticUpdateChecks"
     }
 
+    public enum Choice: String, Sendable {
+        case allowed, off
+    }
+
     private let channel: Channel
-    public private(set) var automatic: Bool
+    /// The user's answer, nil until they give one. A stored value this build doesn't know reads as unanswered.
+    public private(set) var choice: Choice?
+    public var automatic: Bool { choice == .allowed }
 
     public init(defaults: UserDefaults, channel: Channel = .rehearsal) {
         self.channel = channel
-        automatic = defaults.string(forKey: channel.rawValue) == "allowed"
+        choice = defaults.string(forKey: channel.rawValue).flatMap(Choice.init(rawValue:))
     }
 
     public mutating func setAutomatic(_ enabled: Bool, defaults: UserDefaults) {
-        automatic = enabled
-        defaults.set(enabled ? "allowed" : "off", forKey: channel.rawValue)
+        let choice = enabled ? Choice.allowed : .off
+        self.choice = choice
+        defaults.set(choice.rawValue, forKey: channel.rawValue)
+    }
+
+    /// Whether to ask "Check for updates automatically?": once no setup step is left to show, until the user answers
+    /// here or in Settings. `onboarding` is the step onboarding shows now: `Onboarding.launchStep` at launch, nil right
+    /// after Done.
+    public func asks(onboarding: OnboardingStep?) -> Bool {
+        onboarding == nil && choice == nil
     }
 
     public static func accepts(

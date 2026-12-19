@@ -22,6 +22,10 @@ on:
         description: Length of the hidden-idle window when bench is on.
         type: number
         default: 300
+      updater:
+        description: Build the Debug app with the loopback rehearsal updater compiled in (Sparkle 2.11.0, pinned as in the public release; no updater Info.plist keys, so it never checks). U5 and U6 need it.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -80,6 +84,7 @@ jobs:
       CASES: ${{ inputs.cases }}
       SCREENSHOTS: ${{ inputs.screenshots }}
       IDLE_SECONDS: ${{ inputs.idle_seconds }}
+      UPDATER: ${{ inputs.updater }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,9 +104,27 @@ jobs:
           echo "EVIDENCE=$RUNNER_TEMP/hotbar-e2e" >> "$GITHUB_ENV"
 
       - name: Build Hotbar (Debug, the configuration that writes the state log)
-        run: >-
-          xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Debug
-          -derivedDataPath build/DerivedData build
+        run: |
+          set -euo pipefail
+          if [ "$UPDATER" != true ]; then
+            xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Debug -derivedDataPath build/DerivedData build
+            exit 0
+          fi
+          package="$RUNNER_TEMP/Sparkle-for-Swift-Package-Manager.zip"
+          curl --proto '=https' --tlsv1.2 -sS --fail -L --max-redirs 1 -o "$package" \
+            https://github.com/sparkle-project/Sparkle/releases/download/2.11.0/Sparkle-for-Swift-Package-Manager.zip
+          [[ "$(shasum -a 256 "$package" | cut -d' ' -f1)" == f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15 ]]
+          ditto -x -k "$package" "$RUNNER_TEMP/sparkle"
+          slice="$RUNNER_TEMP/sparkle/Sparkle.xcframework/macos-arm64_x86_64"
+          xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Debug -derivedDataPath build/DerivedData build \
+            "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG HOTBAR_UPDATE_REHEARSAL" \
+            "FRAMEWORK_SEARCH_PATHS=\$(inherited) \"$slice\"" "OTHER_LDFLAGS=\$(inherited) -framework Sparkle" \
+            ENABLE_HARDENED_RUNTIME=NO
+          mkdir -p "$APP/Contents/Frameworks"
+          ditto "$slice/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          otool -L "$APP"/Contents/MacOS/* | grep '@rpath/Sparkle.framework'
 
       - name: Build hotbar-drive
         run: swift build -c release --package-path Tools/HotbarDrive

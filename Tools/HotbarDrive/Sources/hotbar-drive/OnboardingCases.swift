@@ -4,6 +4,8 @@ import AppKit
 
 private let windowTitle = "Welcome to Hotbar"
 private let recommended = "\u{2325}\u{21E7} Space"
+private let promptTitle = "Updates"
+private let updatesKey = "HotbarAutomaticUpdateChecks"
 
 private func standIn(_ r: Run) -> String? { r.isStandIn ? "the stand-in has no onboarding" : nil }
 
@@ -17,19 +19,21 @@ private func firstPage(_ r: Run) -> [String: Any] { (libraryJSON(r)["pages"] as?
 
 extension Run {
     var onboardingWindow: HotbarWindow? { hotbarWindows.first { $0.title == windowTitle } }
+    /// The update question, titled Updates.
+    var updatePromptWindow: HotbarWindow? { hotbarWindows.first { $0.title == promptTitle } }
 }
 
-/// Hotbar to the front with its onboarding window raised, as a user clicking back into it. Launch's baseline leaves
-/// TextEdit in front, partly over the window.
+/// Hotbar to the front with its onboarding window (or another of its windows) raised, as a user clicking back into it.
+/// Launch's baseline leaves TextEdit in front, partly over the window.
 @discardableResult
-private func front(_ r: Run) throws -> HotbarWindow? {
+private func front(_ r: Run, _ window: (Run) -> HotbarWindow? = { $0.onboardingWindow }) throws -> HotbarWindow? {
     guard !r.dry else { return nil }
     let app = AXUIElementCreateApplication(r.targetPID)
     AX.set(app, kAXFrontmostAttribute, kCFBooleanTrue)
-    if let w = r.onboardingWindow { AX.perform(w.ax, kAXRaiseAction) }
+    if let w = window(r) { AX.perform(w.ax, kAXRaiseAction) }
     _ = try waitUntil(2) { World.frontmost()?.pid == r.targetPID }
     try pause(0.3)
-    return r.onboardingWindow
+    return window(r)
 }
 
 /// A real click on a control of the onboarding window, by its VoiceOver name.
@@ -446,4 +450,172 @@ private let recorder = Case("O4", "onboarding", "The Shortcut step's recorder ta
     }
 }
 
-let onboardingCases: [Case] = [walkthrough, skips, resume, recorder]
+// MARK: The update question (builds with an updater)
+
+private func noUpdater(_ r: Run) -> String? {
+    if let reason = standIn(r) { return reason }
+    let sparkle = r.s.appURL.appending(path: "Contents/Frameworks/Sparkle.framework")
+    return FileManager.default.fileExists(atPath: sparkle.path) ? nil : "this build has no updater; run e2e.yml with updater on"
+}
+
+/// The answer in the target's own preferences domain, as the Settings switch stores it (the rehearsal channel).
+private func storedAnswer(_ r: Run) -> String? {
+    CFPreferencesAppSynchronize(r.s.bundleID as CFString)
+    return CFPreferencesCopyAppValue(updatesKey as CFString, r.s.bundleID as CFString) as? String
+}
+
+private func expectStored(_ r: Run, _ value: String) throws {
+    let stored = r.dry ? nil : try waitUntil(1.5) { storedAnswer(r) == value }
+    r.check("outside: the app's preferences hold \(updatesKey) = \(value)", stored, "\(updatesKey) = \(storedAnswer(r) ?? "none")")
+}
+
+/// A first run with the fewest answers to All set: Skip on Shortcuts and First page, Tide, Look's bare track two thirds
+/// along, Dock icon Center with Closes on Click away, and Open at login left off. Returns the library and Done's show.
+private func setUpToDone(_ r: Run, _ id: String) throws -> (file: URL, shelf: StateEvent?) {
+    let file = try firstRun(r, id)
+    try getStarted(r)
+    var m = r.mark()
+    try press(r, "Skip")
+    try expectStep(r, "firstPage", title: "First page", since: m)
+    try expectAnswer(r, "shortcut=none", since: m)
+    m = r.mark()
+    try press(r, "Skip")
+    try expectStep(r, "icon", title: "Icon", since: m)
+    try expectAnswer(r, "first_page=skipped", since: m)
+    try press(r, "Tide")
+    try pause(0.3)
+    m = r.mark()
+    try proceed(r, to: "look", title: "Look")
+    try expectAnswer(r, "icon=tide", since: m)
+    try pause(0.4)
+    if let track = control(r, "Opacity") {
+        try r.click(CGPoint(x: track.frame.minX + track.frame.width * 0.667, y: track.frame.midY), on: .window)
+    }
+    try pause(0.3)
+    try proceed(r, to: "placement", title: "Placement")
+    try press(r, "Dock icon, Center, recommended")
+    try pause(0.3)
+    try press(r, "Closes on, Click away, recommended")
+    try pause(0.3)
+    m = r.mark()
+    try proceed(r, to: "login", title: "Open at login")
+    try expectAnswer(r, "placement=dock:centre", since: m)
+    try expectAnswer(r, "stay_open=standard", since: m)
+    m = r.mark()
+    try proceed(r, to: "done", title: "All set")
+    try expectAnswer(r, "login=off", since: m)
+    let shown = try r.next("show", since: m)
+    r.check("app log: Done opens the shelf without taking key", shown.map { !$0.panelKey }, shown?.summary ?? saw(r, m))
+    return (file, shown)
+}
+
+/// The question on screen: its title and both answers.
+private func expectPrompt(_ r: Run) throws -> HotbarWindow? {
+    let w = try r.expectWindow("update question") { r.updatePromptWindow }
+    r.check("AX: the window asks \"Check for updates automatically?\" with Not Now and Turn On",
+            r.dry ? nil : w.map { $0.has("Check for updates automatically?") && $0.control("Not Now", roles: [kAXButtonRole]) != nil && $0.control("Turn On", roles: [kAXButtonRole]) != nil },
+            "texts \(w?.texts.prefix(20) ?? [])")
+    r.observe("update question")
+    return w
+}
+
+/// Done on All set: setup closes, saves, and the update question opens in its place.
+private func doneAsks(_ r: Run) throws -> HotbarWindow? {
+    let m = r.mark()
+    let w = r.dry ? nil : r.onboardingWindow
+    try press(r, "Done")
+    let finished = try r.next("onboarding_closed", since: m) { $0.reason == "done" }
+    r.check("app log: onboarding_closed done", finished != nil, finished?.summary ?? saw(r, m))
+    let opened = try r.next("update_prompt_opened", since: m)
+    r.check("app log: update_prompt_opened, reason setup", opened.map { $0.reason == "setup" }, opened?.summary ?? "no update_prompt_opened within 1.5 s; \(saw(r, m))")
+    try r.expectWindowGone("onboarding", w) { r.onboardingWindow }
+    try expectSaved(r, since: m)
+    return try expectPrompt(r)
+}
+
+/// A real click on one of the question's answers: the closed line with its reason, and the window gone.
+private func answer(_ r: Run, _ prompt: HotbarWindow?, _ name: String, reason: String) throws {
+    let m = r.mark()
+    try r.click(prompt?.control(name, roles: [kAXButtonRole]), name, in: prompt, on: .window)
+    let closed = try r.next("update_prompt_closed", since: m)
+    r.check("app log: update_prompt_closed, reason \(reason)", closed.map { $0.reason == reason }, closed?.summary ?? "no update_prompt_closed within 1.5 s; \(saw(r, m))")
+    try r.expectWindowGone("update question", prompt) { r.updatePromptWindow }
+}
+
+/// The shelf's gear opens Settings, whose General tab shows the switch the question wrote; then Settings closes.
+private func expectSwitch(_ r: Run, shelf e: StateEvent?, on: Bool) throws {
+    let shelf = r.dry ? nil : r.shelfAX(e)
+    let m = r.mark()
+    guard try r.click(shelf?.control("Settings", roles: [kAXButtonRole]), "the shelf's Settings button", in: shelf, on: .shelf) else { return }
+    let opened = try r.next("settings_opened", since: m)
+    r.check("app log: settings_opened, reason gear", opened.map { $0.reason == "gear" }, opened?.summary ?? "no settings_opened within 1.5 s; \(saw(r, m))")
+    try r.expectHide(nil, since: m, within: 1)
+    let w = try r.expectWindow("Settings") { r.settingsWindow }
+    try r.expectFront(r.s.bundleID, "Hotbar comes to the front with Settings")
+    let toggle = w?.control("Check for updates automatically", roles: [kAXCheckBoxRole, "AXSwitch"])
+    r.check("AX: Check for updates automatically reads \(on ? "on" : "off")", r.dry ? nil : toggle?.value == (on ? "1" : "0"), toggle?.summary ?? "no switch")
+    r.observe("updates switch \(on ? "on" : "off")")
+    try closeSettings(r, w)
+}
+
+/// Quits and reopens on the same library and preferences: neither the question nor setup shows again.
+private func relaunchAsksNothing(_ r: Run, _ file: URL) throws {
+    let m = r.mark()
+    try r.relaunchKeeping(file)
+    r.check("app log: a relaunch asks nothing", try r.none("update_prompt_opened", since: m, for: 1.5), saw(r, m))
+    r.check("app log: a relaunch shows no onboarding", try r.none("onboarding_opened", since: m, for: 0), saw(r, m))
+    r.check("AX: no Updates window", r.dry ? nil : r.updatePromptWindow == nil, "AX windows \(r.hotbarWindows.map(\.title))")
+}
+
+// U5: Done hands over to the question with the shelf left open beside it; Turn On writes the Settings switch's own
+// preference, the shelf takes key, Settings shows the switch on, and a relaunch asks nothing.
+private let askTurnOn = Case("U5", "updates", "After setup Hotbar asks once; Turn On turns on the Settings switch and it never asks again", blocked: noUpdater) { r in
+    try r.restoringFixture(freshDefaults: false) {
+        let (file, shelf) = try setUpToDone(r, "U5")
+        let m = r.mark()
+        let prompt = try doneAsks(r)
+        r.check("outside: the shelf stays open beside the question", r.dry ? nil : r.shelfWindow(shelf) != nil,
+                "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+        r.check("app log: the shelf never takes key while the question is up", r.dry ? nil : !r.events(since: m).contains { $0.event == "became_key" && $0.panelVisible }, saw(r, m))
+        let a = r.mark()
+        try answer(r, prompt, "Turn On", reason: "on")
+        let key = try r.next("became_key", since: a)
+        r.check("app log: the shelf takes key once the question is answered", key.map { $0.panelVisible }, key?.summary ?? saw(r, a))
+        let order = r.events(since: a)
+        r.check("app log: became_key follows update_prompt_closed", r.dry ? nil : (order.firstIndex { $0.event == "update_prompt_closed" }).flatMap { closed in
+            order.firstIndex { $0.event == "became_key" }.map { $0 > closed }
+        }, saw(r, a))
+        try expectStored(r, "allowed")
+        try expectSwitch(r, shelf: shelf, on: true)
+        try relaunchAsksNothing(r, file)
+    }
+}
+
+// U6: quitting with the question unanswered asks once at the next launch, as a copy set up before the question (a 1.0
+// user who updates) sees it, in front without bringing Hotbar forward; Not Now leaves the switch off and a relaunch asks
+// nothing.
+private let askLater = Case("U6", "updates", "Unanswered, it asks once at the next launch; Not Now leaves the switch off and it never asks again", blocked: noUpdater) { r in
+    try r.restoringFixture(freshDefaults: false) {
+        let (file, _) = try setUpToDone(r, "U6")
+        _ = try doneAsks(r)
+        let m = r.mark()
+        try r.relaunchKeeping(file)
+        let opened = try r.next("update_prompt_opened", since: m, timeout: 3)
+        r.check("app log: the relaunch asks, reason launch (set up and never answered, as a 1.0 copy after updating)", opened.map { $0.reason == "launch" },
+                opened?.summary ?? "no update_prompt_opened within 3 s; \(saw(r, m))")
+        r.check("app log: the relaunch shows no onboarding", try r.none("onboarding_opened", since: m, for: 0.3), saw(r, m))
+        r.check("app log: the question at launch never brings Hotbar to the front", try r.none("app_activated", since: m, for: 0.5) { $0.frontmost == r.s.bundleID },
+                r.events(since: m).filter { $0.event == "app_activated" }.map(\.summary).joined(separator: " | "))
+        try front(r) { $0.updatePromptWindow }
+        let prompt = try expectPrompt(r)
+        try answer(r, prompt, "Not Now", reason: "off")
+        try expectStored(r, "off")
+        let d = r.mark()
+        _ = try r.clickDock()
+        let shelf = try r.expectShow("dock", since: d)
+        try expectSwitch(r, shelf: shelf, on: false)
+        try relaunchAsksNothing(r, file)
+    }
+}
+
+let onboardingCases: [Case] = [walkthrough, skips, resume, recorder, askTurnOn, askLater]
