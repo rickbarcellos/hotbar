@@ -14,7 +14,7 @@ Browsers whose user agent names a known AI agent (the list below) send no events
 
 ## See AI agent visits
 
-A small edge middleware logs every request from a self-identified AI agent. It runs only when the user agent names one of the agents in [`site/src/lib/agents.mjs`](../site/src/lib/agents.mjs), or when the request carries a Web Bot Auth `Signature-Agent` header. Assets under `/_astro/` and the analytics endpoints under `/_vercel/` are skipped. The CDN checks that condition before the middleware runs, so ordinary visits never invoke it.
+A small edge middleware logs every request from a self-identified AI agent. It runs only when the user agent names one of the agents in [`site/src/lib/agents.mjs`](../site/src/lib/agents.mjs), or when the request carries a Web Bot Auth `Signature-Agent` header. Paths under `/_astro/` and `/_vercel/` are skipped. The CDN checks that condition before the middleware runs, so ordinary visits never invoke it. In production, Vercel serves the analytics endpoints from hashed paths instead of `/_vercel/`, and those requests aren't logged either.
 
 Agents: ChatGPT-User, OAI-SearchBot, GPTBot, Claude-User, ClaudeBot, Claude-SearchBot, Perplexity-User, PerplexityBot and Bytespider. Google-Extended and Applebot-Extended are robots.txt tokens, not user agents, so no request carries them. Google and Apple crawl as Googlebot and Applebot.
 
