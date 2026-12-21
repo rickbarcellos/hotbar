@@ -1,7 +1,7 @@
 name: E2E
 
 # Drives the Debug app on a GitHub-hosted macOS VM with hotbar-drive (see .agents/skills/verify-hotbar).
-# Manual only for now: macOS minutes on a private repository bill at 10x.
+# Manual only.
 on:
   workflow_dispatch:
     inputs:
