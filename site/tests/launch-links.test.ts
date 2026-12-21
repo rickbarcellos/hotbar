@@ -33,6 +33,33 @@ const mentionsBrew = /brew install|homebrew|\/tap\/hotbar/i;
 afterEach(() => vi.unstubAllEnvs());
 
 describe('launch links', () => {
+  it.each(['', '1'])('retires signup across the site (HOTBAR_LAUNCHED=%j)', async (launched) => {
+    const { home, llms } = await site({ launched });
+    const [{ default: Privacy }, { default: Confirm }] = await Promise.all([
+      import('../src/pages/privacy.astro'),
+      import('../src/pages/confirm.astro'),
+    ]);
+    const container = await AstroContainer.create();
+    const privacy = await container.renderToString(Privacy);
+    const confirm = await container.renderToString(Confirm);
+    for (const page of [home, llms, privacy, confirm]) {
+      expect(page).not.toMatch(/Get notified|#notify|join the .*list|email once, when|when Hotbar is out|sign up again|check your inbox/i);
+    }
+    expect(confirm).toContain('The launch list is closed.');
+    expect(confirm).not.toMatch(/data-token-page|\/api\/confirm|webAnalyticsBeforeSend/);
+    expect(confirm).toContain('content="noindex"');
+    expect(privacy).toContain('unsubscribe');
+    if (launched) {
+      expect(home.match(/<form\b/g)).toHaveLength(2);
+      expect(home.match(/name="intent" value="link"/g)).toHaveLength(2);
+      expect(privacy).toContain('send the link once');
+      expect(privacy).not.toMatch(/two days later|skip it/i);
+    } else {
+      expect(home).toContain('Downloads coming soon');
+      for (const page of [home, llms, privacy, confirm]) expect(page).not.toMatch(/<form\b|github\.com|Send link|Email me the link|Hotbar\.dmg/i);
+    }
+  });
+
   it('sends every Download to the DMG and keeps the Changelog on GitHub releases', async () => {
     const { links, app, llms, email } = await site({ launched: '1' });
     const downloads = links.filter((l) => l.text.startsWith('Download'));

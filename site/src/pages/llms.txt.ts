@@ -5,7 +5,7 @@ import { BREW_COMMAND, DESCRIPTION, DOWNLOAD_URL, LAUNCHED, SITE_URL } from '../
 export const GET: APIRoute = () => {
   const install = LAUNCHED
     ? `- Install: download it from ${DOWNLOAD_URL}${BREW_COMMAND ? `, or run \`${BREW_COMMAND}\`` : ''}.`
-    : `- Status: not released yet. Join the launch list at ${SITE_URL} to hear when it's out.`;
+    : '- Status: Downloads are coming soon to this site.';
   const body = [
     '# Hotbar for Mac',
     '',

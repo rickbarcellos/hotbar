@@ -14,16 +14,12 @@ import { LAUNCHED } from '../config';
         <div class="ctas desktop-only"><DownloadButton /><BrewChip /></div>
         <div class="ctas-m mobile-only">
           <p class="get">Get Hotbar on your Mac.</p>
-          <EmailForm intent="link" id="link-cta" />
-          <p class="once">Sent once. No list.</p>
+          <EmailForm id="link-cta" />
         </div>
-        <p class="meta" role="status" data-status>macOS 26+ · Apple silicon · Free<span class="desktop-only"> and open source</span></p>
+        <p class="meta">macOS 26+ · Apple silicon · Free<span class="desktop-only"> and open source</span></p>
       </>
     ) : (
-      <>
-        <div class="ctas"><EmailForm intent="launch" id="notify-cta" /></div>
-        <p class="meta" role="status" data-status>Coming soon for macOS 26+</p>
-      </>
+      <p class="meta">Downloads coming soon · macOS 26+</p>
     )}
   </div>
 </section>
@@ -61,7 +57,6 @@ import { LAUNCHED } from '../config';
     .ctas { flex-direction: column; padding-top: 28px; max-width: 318px; }
     .ctas-m { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 318px; padding-top: 28px; }
     .get { color: var(--text-strong); font-size: 15px; font-weight: 500; line-height: 20px; }
-    .once { color: var(--text-muted); font-size: 12px; line-height: 16px; }
     .meta { padding-top: 14px; }
   }
 </style>

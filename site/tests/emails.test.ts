@@ -1,137 +1,54 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { confirmEmail, downloadLinkEmail, followUpEmail, onTheListEmail } from '../src/lib/emails';
-import { DOWNLOAD_URL, REPO_URL, X_URL } from '../src/config';
 
-const confirm = 'https://gethotbar.app/confirm#abc.123.def';
-const unsubscribe = 'https://gethotbar.app/unsubscribe#abc.def';
-const skip = 'https://gethotbar.app/skip#ghi.jkl';
-const optout = 'https://gethotbar.app/unsubscribe#mno.pqr';
-const address = '1 Infinite Loop, Cupertino, CA 95014';
-
-const emails = [
-  { name: '01 confirm', email: confirmEmail({ confirm, unsubscribe }), hrefs: [confirm, unsubscribe, X_URL] },
-  { name: '02 on the list', email: onTheListEmail(unsubscribe), hrefs: [unsubscribe, X_URL] },
-  { name: '03 download link', email: downloadLinkEmail(), hrefs: [DOWNLOAD_URL, X_URL] },
-  { name: '03 download link with a follow-up', email: downloadLinkEmail(skip), hrefs: [DOWNLOAD_URL, skip, X_URL] },
-  { name: '06 follow-up', email: followUpEmail({ unsubscribe: optout, address }), hrefs: [REPO_URL, optout, X_URL] },
-];
+const DMG = 'https://updates.gethotbar.app/Hotbar.dmg';
+const BREW = 'brew install --cask gethotbar/tap/hotbar';
+const requires = 'Requires an Apple silicon Mac with macOS 26 or later.';
+const reason = 'Sent once, because you asked at gethotbar.app.';
+const copyright = '© 2026 Hotbar';
 
 const attr = (html: string, tag: string, name: string) =>
-  [...html.matchAll(new RegExp(`<${tag}\\b[^>]*\\s${name}="([^"]*)"`, 'g'))].map((m) => m[1].replace(/&amp;/g, '&'));
+  [...html.matchAll(new RegExp(`<${tag}\\b[^>]*\\s${name}\\s*=\\s*(["'])(.*?)\\1`, 'gi'))].map((m) => m[2]);
 
-describe('emails', () => {
-  it.each(emails)('$name has a subject, HTML and plain text', ({ email }) => {
-    expect(email.subject).toBeTruthy();
-    expect(email.html).toMatch(/^<!doctype html>/);
-    expect(email.html).toContain(`<title>${email.subject}</title>`);
-    expect(email.text.trim()).toBeTruthy();
-  });
+afterEach(() => vi.unstubAllEnvs());
 
-  it.each(emails)('$name links only where it should', ({ email, hrefs }) => {
-    expect(new Set([...attr(email.html, 'a', 'href'), ...attr(email.html, 'v:roundrect', 'href')])).toEqual(new Set(hrefs));
-    for (const href of hrefs) expect(email.text).toContain(href);
-  });
+describe.each([{ brew: undefined }, { brew: '1' }])('download link with HOTBAR_BREW=$brew', ({ brew }) => {
+  async function render() {
+    vi.resetModules();
+    vi.stubEnv('HOTBAR_BREW', brew);
+    const { downloadLinkEmail } = await import('../src/lib/emails');
+    return downloadLinkEmail();
+  }
 
-  it.each(emails)('$name shows only the hosted logo, shelf and X images', ({ email }) => {
-    for (const src of attr(email.html, 'img', 'src')) {
-      expect(['https://gethotbar.app/email/logo@2x.png', 'https://gethotbar.app/email/shelf@2x.png', 'https://gethotbar.app/email/x@2x.png']).toContain(src);
-    }
-    expect(attr(email.html, 'img', 'src')).toContain('https://gethotbar.app/email/logo@2x.png');
-    expect(email.html).toContain('alt="Hotbar on X"');
-  });
-
-  it.each(emails)('$name carries the footer without the address placeholder', ({ email }) => {
-    for (const body of [email.html, email.text]) {
-      expect(body).toContain('© 2026 Hotbar');
-      expect(body).not.toContain('[Mailing address');
-    }
-    expect(`${email.subject}\n${email.text}`).not.toContain("'");
-  });
-
-  it('01 asks to confirm with one button and an unsubscribe link', () => {
-    const { subject, html, text } = confirmEmail({ confirm, unsubscribe });
-    expect(subject).toBe('Confirm your email');
-    expect(html).toContain('One tap to join the Hotbar list.');
-    expect(html).toContain('>Confirm email</a>');
-    expect(text).toBe(
-      `Confirm your email\n\nOne tap and you’re on the list:\n${confirm}\n\n--\nHotbar on X: https://x.com/gethotbar\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Hotbar\n`,
-    );
-  });
-
-  it('02 shows the shelf and says it emails once', () => {
-    const { subject, html, text } = onTheListEmail(unsubscribe);
-    expect(subject).toBe('You’re on the list');
-    expect(html).toContain('One Dock icon. Pages of apps, a scroll apart.');
-    expect(html).not.toContain('Nothing else');
-    expect(html).toContain('alt="The Hotbar shelf: app icons on a dark panel above the Dock."');
-    expect(text).toBe(
-      `You’re on the list.\n\nOne Dock icon. Pages of apps, a scroll apart.\n\nWe’ll email once, when it ships.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou signed up at gethotbar.app. Unsubscribe: ${unsubscribe}\n© 2026 Hotbar\n`,
-    );
-  });
-
-  it('03 gives the download link without Homebrew, sent once with no unsubscribe', () => {
-    const { subject, html, text } = downloadLinkEmail();
+  it('shows only the requested installation instructions and one-time delivery reason', async () => {
+    const { subject, html } = await render();
     expect(subject).toBe('Your Hotbar download link');
-    expect(html).not.toMatch(/brew/i);
-    expect(html).toContain('Sent once, because you asked at gethotbar.app.');
-    expect(html).not.toContain('Unsubscribe');
-    expect(text).toBe(
-      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Hotbar\n`,
+    expect(html).toMatch(/^<!doctype html>/);
+    expect(html).toContain(`<title>${subject}</title>`);
+    const copy = html
+      .replace(/^[\s\S]*?<body[^>]*>/, '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<[^>]*>|&#847;|&zwnj;|&nbsp;/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    expect(copy).toBe(
+      `Open this on your Mac to install. hotbar Open this on your Mac. Download for Mac ${brew ? `Or with Homebrew $ ${BREW} ` : ''}${requires} ${reason} ${copyright}`,
     );
   });
 
-  describe('with HOTBAR_BREW=1', () => {
-    const brew = 'brew install --cask gethotbar/tap/hotbar';
-    const load = async () => {
-      vi.resetModules();
-      vi.stubEnv('HOTBAR_BREW', '1');
-      return import('../src/lib/emails');
-    };
-    afterEach(() => vi.unstubAllEnvs());
-
-    it('03 adds the Homebrew command under the download link', async () => {
-      const { html, text } = (await load()).downloadLinkEmail();
-      expect(html).toContain('Or with Homebrew');
-      expect(html).toContain(brew);
-      expect(text).toBe(
-        `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nOr with Homebrew:\n${brew}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nSent once, because you asked at gethotbar.app.\n© 2026 Hotbar\n`,
-      );
-    });
+  it('links only to the DMG in standard and Outlook buttons and loads only the hosted logo', async () => {
+    const { html } = await render();
+    expect(attr(html, 'a', 'href')).toEqual([DMG]);
+    expect(attr(html, 'v:roundrect', 'href')).toEqual([DMG]);
+    expect(html).toContain('>Download for Mac</a>');
+    expect(html).toContain('>Download for Mac</center>');
+    expect(attr(html, 'img', 'src')).toEqual(['https://gethotbar.app/email/logo@2x.png']);
+    expect(attr(html, 'img', 'alt')).toEqual(['Hotbar']);
   });
 
-  it('03 with a follow-up says Rick follows up once and links to skip it', () => {
-    const { subject, html, text } = downloadLinkEmail(skip);
-    expect(subject).toBe('Your Hotbar download link');
-    expect(html).toContain(`You asked at gethotbar.app.<br>Rick follows up once, in two days. <a class="fl" href="${skip}"`);
-    expect(html).toContain('>Skip it</a>');
-    expect(html).not.toContain('Sent once');
+  it('includes the same instructions and only the DMG link in plain text', async () => {
+    const { text } = await render();
     expect(text).toBe(
-      `Open this on your Mac.\n\nDownload for Mac: ${DOWNLOAD_URL}\n\nRequires an Apple silicon Mac with macOS 26 or later.\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked at gethotbar.app.\nRick follows up once, in two days. Skip it: ${skip}\n© 2026 Hotbar\n`,
+      `Open this on your Mac.\n\nDownload for Mac: ${DMG}\n\n${brew ? `Or with Homebrew:\n${BREW}\n\n` : ''}${requires}\n\n--\n${reason}\n${copyright}\n`,
     );
-  });
-
-  it('06 asks for a reply and a star, signed by Rick, with an unsubscribe link and the postal address', () => {
-    const { subject, html, text } = followUpEmail({ unsubscribe: optout, address });
-    expect(subject).toBe('How’s Hotbar working for you?');
-    expect(html).toContain('Just hit reply. It comes straight to me.&#847;');
-    expect(html).toContain('>Star on GitHub</a>');
-    expect(html).toContain('>\u2014 Rick</p>');
-    expect(html).toContain(`You asked for the link at gethotbar.app. <a class="fl" href="${optout}"`);
-    expect(html).toContain(`© 2026 Hotbar<br>${address}</p>`);
-    expect(text).toBe(
-      `How’s Hotbar working for you?\n\nYou asked for the download link two days ago. If you’ve had a chance to try it, I’d love to hear what you think. Just hit reply. It comes straight to me.\n\nAnd if it’s earned its spot in your Dock, a star on GitHub helps other people find it:\nhttps://github.com/rickbarcellos/hotbar\n\n\u2014 Rick\n\n--\nHotbar on X: https://x.com/gethotbar\nYou asked for the link at gethotbar.app. Unsubscribe: ${optout}\n© 2026 Hotbar\n${address}\n`,
-    );
-  });
-
-  it('06 escapes the postal address', () => {
-    const { html } = followUpEmail({ unsubscribe: optout, address: '<b>1 Main St</b>' });
-    expect(html).not.toContain('<b>1 Main St</b>');
-    expect(html).toContain('&lt;b&gt;1 Main St&lt;/b&gt;');
-  });
-
-  it('escapes interpolated URLs', () => {
-    const { html } = confirmEmail({ confirm: 'https://gethotbar.app/confirm#"><script>', unsubscribe });
-    expect(html).not.toContain('"><script>');
-    expect(html).toContain('&quot;&gt;&lt;script&gt;');
   });
 });
