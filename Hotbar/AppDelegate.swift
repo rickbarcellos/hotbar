@@ -49,8 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
         HotbarUpdates.shared.resume()
-        if HotbarUpdates.shared.asks(onboarding: step) {
-            DispatchQueue.main.async { [weak self] in self?.askUpdates(.launch) }
+        if let notice = HotbarUpdates.shared.launchNotice(onboarding: step, freshLibrary: loaded.fresh) {
+            DispatchQueue.main.async { [weak self] in self?.showUpdateNotice(notice, .launch) }
         }
         #endif
     }
@@ -144,22 +144,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Done hands focus to the shelf left open beside it, after the update question when the build asks it.
     private func setupFinished() {
         #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
-        if HotbarUpdates.shared.asks(onboarding: nil) { return askUpdates(.setup) }
+        if let notice = HotbarUpdates.shared.setupNotice() { return showUpdateNotice(notice, .setup) }
         #endif
         shelf?.takeKeyIfShown()
     }
 
     #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
-    /// One question at a time; answering it hands focus to the shelf if it's open.
-    private func askUpdates(_ moment: UpdatePromptWindow.Moment) {
+    /// One window at a time; closing it hands focus to the shelf if it's open.
+    private func showUpdateNotice(_ notice: UpdatePolicy.Notice, _ moment: UpdatePromptWindow.Moment) {
         guard updatePrompt == nil, let shelf else { return }
-        let prompt = UpdatePromptWindow(colorway: shelf.library.settings.icon, stateLog: shelf.stateLog)
-        prompt.onAnswer = { [weak self] in
+        let prompt = UpdatePromptWindow(notice: notice, colorway: shelf.library.settings.icon, stateLog: shelf.stateLog)
+        prompt.onClose = { [weak self] in
             self?.updatePrompt = nil
             self?.shelf?.takeKeyIfShown()
         }
         updatePrompt = prompt
-        shelf.stateLog?.record(.updatePromptOpened, reason: moment.rawValue)
+        let reason = switch notice {
+        case .question: moment.rawValue
+        case .updated: "updated"
+        case .updatedQuestion: "updated_question"
+        }
+        shelf.stateLog?.record(.updatePromptOpened, reason: reason)
         prompt.show(moment)
     }
     #endif

@@ -26,8 +26,9 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     enum Phase {
         case idle, current, failed
         case queued, checking
-        case available(String)
-        case offer(String, (SPUUserUpdateChoice) -> Void)
+        /// The offered release version, nil when the feed's isn't one to show.
+        case available(String?)
+        case offer(String?, (SPUUserUpdateChoice) -> Void)
         case downloading(() -> Void)
         case cancelling
         case installing
@@ -48,7 +49,20 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
 
     var automatic: Bool { policy.automatic }
 
-    func asks(onboarding: OnboardingStep?) -> Bool { policy.asks(onboarding: onboarding) }
+    /// The installed release version, as Settings and the news of an update show it.
+    static let version = UpdatePolicy.displayVersion(
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+
+    /// Once per launch: records this build as opened and returns the window to open, if any.
+    func launchNotice(onboarding: OnboardingStep?, freshLibrary: Bool) -> UpdatePolicy.Notice? {
+        guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return nil }
+        let updated = UpdatePolicy.recordLaunch(
+            build: build, onboarding: onboarding, freshLibrary: freshLibrary, defaults: .standard)
+        return policy.notice(onboarding: onboarding, updatedTo: updated ? Self.version : nil)
+    }
+
+    /// The question after Done, if it's still unanswered.
+    func setupNotice() -> UpdatePolicy.Notice? { policy.notice(onboarding: nil) }
 
     func resume() {
         if automatic { start() }
@@ -244,10 +258,10 @@ final class HotbarUpdates: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         }
         if state.userInitiated {
             guard case .checking = phase else { return reply(.dismiss) }
-            phase = .offer(item.versionString, reply)
+            phase = .offer(UpdatePolicy.displayVersion(item.displayVersionString), reply)
         } else {
             if case .queued = phase { return reply(.dismiss) }
-            if automatic { phase = .available(item.versionString) }
+            if automatic { phase = .available(UpdatePolicy.displayVersion(item.displayVersionString)) }
             reply(.dismiss)
         }
     }
