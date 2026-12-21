@@ -9,7 +9,7 @@
 <p align="center">Every app, one flip away.</p>
 
 <p align="center">
-  <a href="https://gethotbar.app"><strong>Download</strong></a> ·
+  <a href="https://updates.gethotbar.app/Hotbar.dmg"><strong>Download</strong></a> ·
   <a href="#build-from-source">Build from source</a> ·
   <a href="https://gethotbar.app/privacy">Privacy</a> ·
   <a href="https://x.com/gethotbar">X</a>
@@ -24,7 +24,7 @@
 
 Hotbar for Mac keeps your apps on a shelf behind one Dock icon. Click the icon or press your shortcut, then scroll or swipe to flip between pages.
 
-## What's in 1.0
+## What's in Hotbar
 
 - **Pages.** Drag apps from Finder onto the shelf. Each page holds up to 24 apps.
 - **Shortcuts.** One optional shortcut opens the shelf, and each page can have its own.
@@ -55,11 +55,15 @@ Hotbar for Mac keeps your apps on a shelf behind one Dock icon. Click the icon o
 
 ## Install
 
-Download Hotbar from [gethotbar.app](https://gethotbar.app), or get the disk image directly from [updates.gethotbar.app/Hotbar.dmg](https://updates.gethotbar.app/Hotbar.dmg). Open it and drag Hotbar to Applications.
+Download [Hotbar.dmg](https://updates.gethotbar.app/Hotbar.dmg), open it and drag Hotbar to Applications.
 
-A Homebrew cask is coming soon.
+Or install it with Homebrew:
 
-If you used a Hotbar beta, install 1.0 this way once. The betas can't update themselves.
+```bash
+brew install --cask gethotbar/tap/hotbar
+```
+
+If you used a Hotbar beta, install from the disk image once. The betas can't update themselves.
 
 ### Requirements
 

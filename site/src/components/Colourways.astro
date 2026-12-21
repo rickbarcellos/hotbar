@@ -6,13 +6,13 @@ import { colourways, designPage } from '../data/site';
 <div class="track" style={`--steps: ${colourways.length - 1}`}>
   <section id="colourways" class="colourways" aria-labelledby="colourways-title" data-colourways>
     <div class="head">
-      <p class="eyebrow">Colourways</p>
-      <h2 id="colourways-title" class="display">A colour for every page.</h2>
+      <p class="eyebrow">Colorways</p>
+      <h2 id="colourways-title" class="display">A color for every page.</h2>
       <p class="lead">The Dock icon and the shelf follow the page you’re on.</p>
     </div>
 
     <fieldset class="picker desktop-only">
-      <legend class="sr-only">Try a colourway</legend>
+      <legend class="sr-only">Try a colorway</legend>
       {colourways.map((c, i) => (
         <label class="opt">
           <input class="sr-only" type="radio" name="colourway" value={c.id} checked={i === 0} />
@@ -28,7 +28,7 @@ import { colourways, designPage } from '../data/site';
 
     <div class="drum-wrap mobile-only">
       <div class="drum-card" aria-hidden="true" />
-      <div class="drum" role="listbox" tabindex="0" aria-label="Try a colourway" aria-activedescendant="drum-original" data-drum>
+      <div class="drum" role="listbox" tabindex="0" aria-label="Try a colorway" aria-activedescendant="drum-original" data-drum>
         {colourways.map((c, i) => (
           <div class="item" id={`drum-${c.id}`} role="option" aria-selected={i === 0 ? 'true' : 'false'} data-value={c.id} aria-label={c.name}>
             <Tile size={128} cw={c.id} />
@@ -44,8 +44,8 @@ import { colourways, designPage } from '../data/site';
         <span class="focus-pos" data-drum-pos>1 / 8</span>
       </div>
       <div class="stepper">
-        <button type="button" aria-label="Previous colourway" data-step="-1"><svg width="14" height="9" viewBox="0 0 14 9"><path d="M2 7l5-5 5 5" /></svg></button>
-        <button type="button" aria-label="Next colourway" data-step="1"><svg width="14" height="9" viewBox="0 0 14 9"><path d="M2 2l5 5 5-5" /></svg></button>
+        <button type="button" aria-label="Previous colorway" data-step="-1"><svg width="14" height="9" viewBox="0 0 14 9"><path d="M2 7l5-5 5 5" /></svg></button>
+        <button type="button" aria-label="Next colorway" data-step="1"><svg width="14" height="9" viewBox="0 0 14 9"><path d="M2 2l5 5 5-5" /></svg></button>
       </div>
     </div>
     <p class="hint mobile-only">Scroll to try one. The hero above changes with it.</p>

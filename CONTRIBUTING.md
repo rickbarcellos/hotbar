@@ -11,7 +11,7 @@ Thanks for helping with Hotbar. Small, focused changes are the easiest to review
 
 - Xcode 27 on macOS 26.6 or later.
 - The Debug build signs to run locally under its own bundle ID, so you don't need an Apple account or team. Updates are off in Debug.
-- The core logic lives in the `HotbarCore` Swift package. Run `swift test`, and add tests for any behaviour you change.
+- The core logic lives in the `HotbarCore` Swift package. Run `swift test`, and add tests for any behavior you change.
 - `swift format lint` must pass.
 
 ## Ground rules

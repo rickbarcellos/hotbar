@@ -93,13 +93,13 @@ const allFaq: Faq[] = [
   {
     q: 'Does it collect data?',
     schemaQ: 'Does Hotbar collect data?',
-    a: 'No tracking. The app has no analytics or identifiers. It goes online only for update checks you turn on and feedback you write and send.',
+    a: 'No tracking. The app has no analytics or identifiers. It goes online only for update checks you ask for or turn on, and feedback you write and send.',
   },
   { q: 'Which Macs does it support?', schemaQ: 'Which Macs does Hotbar support?', a: 'Apple silicon Macs on macOS 26 or later.' },
   {
     q: 'How is it different from the Dock?',
     schemaQ: 'How is Hotbar different from the Dock?',
-    a: 'The Dock is one short row. Hotbar holds pages of up to 24 apps, each with its own shortcut and colour.',
+    a: 'The Dock is one short row. Hotbar holds pages of up to 24 apps, each with its own shortcut and color.',
   },
   {
     q: 'How do I install it?',
@@ -117,7 +117,7 @@ const allFaq: Faq[] = [
     schemaQ: 'Does Hotbar need special permissions?',
     a: 'No. Even global shortcuts work without Accessibility access.',
   },
-  { q: 'How fast is it?', schemaQ: 'How fast is Hotbar?', a: 'It’s built to open instantly. Measured numbers ship with version 1.0.' },
+  { q: 'How fast is it?', schemaQ: 'How fast is Hotbar?', a: 'It’s built to open instantly.' },
 ];
 
 export const faq = allFaq.filter((item) => LAUNCHED || !item.afterLaunch);
