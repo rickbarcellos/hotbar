@@ -6,21 +6,20 @@ const links = [
   { href: '/#faq', label: 'FAQ' },
   ...(LAUNCHED ? [{ href: REPO_URL, label: 'GitHub' }] : []),
 ];
-const action = LAUNCHED ? { href: DOWNLOAD_URL, label: 'Download' } : { href: '/#notify', label: 'Get notified' };
 ---
 <header class="nav">
   <Lockup href="/" class="desktop-only" />
   <Lockup href="/" size="sm" class="mobile-only" />
   <nav class="links desktop-only" aria-label="Main">
     {links.map((l) => <a href={l.href}>{l.label}</a>)}
-    <a class="action" href={action.href} data-focus-email={LAUNCHED ? undefined : ''}>{action.label}</a>
+    {LAUNCHED && <a class="action" href={DOWNLOAD_URL}>Download</a>}
   </nav>
   <button class="burger mobile-only" type="button" popovertarget="menu" aria-label="Menu">
     <span /><span />
   </button>
   <nav id="menu" class="menu" popover aria-label="Menu">
     {links.map((l) => <a href={l.href}>{l.label}</a>)}
-    <a href={action.href} data-focus-email={LAUNCHED ? undefined : ''}>{action.label}</a>
+    {LAUNCHED && <a href={DOWNLOAD_URL}>Download</a>}
   </nav>
 </header>
 

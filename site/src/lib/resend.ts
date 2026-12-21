@@ -1,6 +1,6 @@
 const API = 'https://api.resend.com';
 
-export type Email = { from: string; to: string[]; subject: string; text: string; html?: string; replyTo?: string; scheduledAt?: string; idempotencyKey?: string };
+export type Email = { from: string; to: string[]; subject: string; text: string; html?: string; replyTo?: string; idempotencyKey?: string };
 export type Delivery = 'scheduled' | 'canceled' | 'sent';
 
 async function call(key: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -25,7 +25,6 @@ export async function sendEmail(key: string, email: Email): Promise<string | nul
       text: email.text,
       ...(email.html ? { html: email.html } : {}),
       ...(email.replyTo ? { reply_to: email.replyTo } : {}),
-      ...(email.scheduledAt ? { scheduled_at: email.scheduledAt } : {}),
     },
     email.idempotencyKey ? { 'idempotency-key': email.idempotencyKey } : {},
   );
@@ -45,23 +44,6 @@ export async function emailStatus(key: string, id: string): Promise<Delivery> {
   if (!res.ok) throw new Error(`Resend email lookup failed: ${res.status}`);
   const { last_event } = (await res.json()) as { last_event?: string };
   return last_event === 'scheduled' || last_event === 'canceled' ? last_event : 'sent';
-}
-
-export async function hasContact(key: string, email: string): Promise<boolean> {
-  const res = await call(key, 'GET', contact(email));
-  if (res.status === 404) return false;
-  if (!res.ok) throw new Error(`Resend contact lookup failed: ${res.status}`);
-  return true;
-}
-
-export async function subscribeContact(key: string, segmentId: string, email: string): Promise<void> {
-  const created = await call(key, 'POST', '/contacts', { email, unsubscribed: false, segments: [{ id: segmentId }] });
-  if (created.ok) return;
-  if ([401, 403, 429].includes(created.status) || created.status >= 500) throw new Error(`Resend contact failed: ${created.status}`);
-  const updated = await call(key, 'PATCH', contact(email), { unsubscribed: false });
-  if (!updated.ok) throw new Error(`Resend contact update failed: ${updated.status}`);
-  const added = await call(key, 'POST', `${contact(email)}/segments/${encodeURIComponent(segmentId)}`, {});
-  if (!added.ok && added.status !== 409) throw new Error(`Resend segment failed: ${added.status}`);
 }
 
 export async function unsubscribeContact(key: string, email: string): Promise<void> {

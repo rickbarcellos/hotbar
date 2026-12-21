@@ -215,9 +215,10 @@ function initDrum(drum: HTMLElement) {
 
 function initForms() {
   for (const form of document.querySelectorAll<HTMLFormElement>('[data-email-form]')) {
+    const status = form.closest('[data-form-scope]')?.querySelector<HTMLElement>('[data-status]');
+    const note = status?.textContent ?? '';
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const status = form.closest('[data-form-scope]')?.querySelector<HTMLElement>('[data-status]');
       const buttons = form.querySelectorAll('button');
       const data = new FormData(form);
       buttons.forEach((b) => (b.disabled = true));
@@ -232,7 +233,7 @@ function initForms() {
           const sent = form.nextElementSibling as HTMLElement | null;
           form.hidden = true;
           if (sent) sent.hidden = false;
-          message = '';
+          message = note;
         } else if (res.status === 400) {
           message = 'Check the address and try again.';
         } else if (res.status === 429) {
@@ -240,7 +241,7 @@ function initForms() {
         }
       } catch {}
       buttons.forEach((b) => (b.disabled = false));
-      if (status && message) status.textContent = message;
+      if (status) status.textContent = message;
     });
   }
 }
@@ -266,22 +267,9 @@ function initCopy() {
   }
 }
 
-function initNotifyLinks() {
-  const input = document.querySelector<HTMLInputElement>('#notify input[type="email"]');
-  if (!input) return;
-  for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-focus-email]')) {
-    link.addEventListener('click', (e) => {
-      e.preventDefault();
-      input.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'center' });
-      input.focus({ preventScroll: true });
-    });
-  }
-}
-
 if (heroStage) initShelf(heroStage);
 initPicker();
 const drum = document.querySelector<HTMLElement>('[data-drum]');
 if (drum) initDrum(drum);
 initForms();
 initCopy();
-initNotifyLinks();
