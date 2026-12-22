@@ -42,6 +42,8 @@ final class PageStrip {
     private let viewport = NoActionLayer()
     private let strip = NoActionLayer()
     private var pages: [NoActionLayer] = []
+    /// Each page's open slot while adding, built the first time adding starts.
+    private var slots: [NoActionShapeLayer] = []
     private var titles: [NoActionTextLayer] = []
     private let chevron = NoActionShapeLayer()
     private var dots: [NoActionLayer] = []
@@ -218,9 +220,23 @@ final class PageStrip {
     }
 
     private func tileIndex(at point: CGPoint, stripAt offset: CGFloat) -> Int? {
+        cellIndex(at: point, stripAt: offset).flatMap { $0 < tiles[page].count ? $0 : nil }
+    }
+
+    private func cellIndex(at point: CGPoint, stripAt offset: CGFloat) -> Int? {
         guard layout.viewport.contains(point) else { return nil }
-        let rest = CGPoint(x: point.x, y: point.y - (offset - self.offset(page)))
-        return layout.index(at: rest).flatMap { $0 < tiles[page].count ? $0 : nil }
+        return layout.index(at: CGPoint(x: point.x, y: point.y - (offset - self.offset(page))))
+    }
+
+    /// Whether the point is on the committed page's open slot.
+    func isSlot(at point: CGPoint) -> Bool {
+        guard slots.indices.contains(page), !slots[page].isHidden, let cell = cellIndex(at: point, stripAt: presentedOffset) else { return false }
+        return cell == tiles[page].count
+    }
+
+    /// The committed page's open slot in the shelf view, for VoiceOver.
+    var slotFrame: CGRect? {
+        slots.indices.contains(page) && !slots[page].isHidden ? layout.icon(tiles[page].count) : nil
     }
 
     // MARK: Moving layers
@@ -433,6 +449,57 @@ final class PageStrip {
         tiles[page] = next
         paths[page] = items.map(\.path)
         arrange(page, cells: items.indices.map { $0 }, animated: true)
+        if slots.indices.contains(page), !slots[page].isHidden { placeSlot(page) }
+    }
+
+    /// The cell after each page's last app, dashed with a +, and Drag apps here beside it on an empty page. A page whose
+    /// rows are full shows none.
+    func setSlots(shown: Bool) {
+        if !shown { return slots.forEach { $0.isHidden = true } }
+        if slots.isEmpty {
+            slots = pages.map { page in
+                let slot = Self.makeSlot()
+                page.addSublayer(slot)
+                return slot
+            }
+        }
+        pages.indices.forEach(placeSlot)
+    }
+
+    private func placeSlot(_ page: Int) {
+        let cell = tiles[page].count
+        slots[page].isHidden = cell >= layout.rows * ShelfLayout.columns
+        slots[page].frame = tileFrame(cell)
+        slots[page].sublayers?.first?.isHidden = cell > 0
+    }
+
+    private static func makeSlot() -> NoActionShapeLayer {
+        let side = ShelfLayout.icon
+        let slot = NoActionShapeLayer()
+        let path = CGMutablePath()
+        let box = CGRect(x: 6.75, y: 6.75, width: side - 13.5, height: side - 13.5)
+        path.addRoundedRect(in: box, cornerWidth: 12, cornerHeight: 12)
+        slot.path = path
+        slot.fillColor = NSColor(white: 1, alpha: 0.04).cgColor
+        slot.strokeColor = NSColor(white: 1, alpha: 0.4).cgColor
+        slot.lineWidth = 1.5
+        slot.lineDashPattern = [4, 3]
+        let font = NSFont.systemFont(ofSize: 15)
+        let line = ceil(font.ascender - font.descender)
+        let hint = NoActionTextLayer()
+        hint.string = hotbarText("Drag apps here")
+        hint.font = font
+        hint.fontSize = font.pointSize
+        hint.foregroundColor = NSColor(white: 1, alpha: 0.76).cgColor
+        hint.contentsScale = 2
+        hint.frame = CGRect(x: side + 12, y: ((side - line) / 2).rounded(), width: ShelfLayout.width / 2, height: line)
+        slot.addSublayer(hint)
+        let plus = NoActionLayer()
+        plus.contents = ShelfGlyph.plus.tinted(NSColor(white: 1, alpha: 0.76)).layerContents(forContentsScale: 2)
+        plus.contentsScale = 2
+        plus.frame = CGRect(x: (side - 16) / 2, y: (side - 16) / 2, width: 16, height: 16)
+        slot.addSublayer(plus)
+        return slot
     }
 
     /// Puts each of the page's tiles, in item order, at a cell; nil hides the tile (the icon a drag picked up).

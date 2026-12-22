@@ -65,6 +65,7 @@
 "Dock icon, %@" = "Dock icon, %@";
 "Dock" = "Dock";
 "Done" = "Done";
+"Drag apps here" = "Drag apps here";
 "Drag to copy" = "Drag to copy";
 "Drag to move" = "Drag to move";
 "Drop from Finder" = "Drop from Finder";
@@ -218,6 +219,7 @@
 "Stage Manager" = "Stage Manager";
 "Star on GitHub" = "Star on GitHub";
 "Starts hidden, ready for the first click." = "Starts hidden, ready for the first click.";
+"Stays open" = "Stays open";
 "Step %@ of %@" = "Step %@ of %@";
 "Tab" = "Tab";
 "Thanks. Sent." = "Thanks. Sent.";

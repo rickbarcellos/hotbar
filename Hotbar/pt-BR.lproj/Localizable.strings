@@ -65,6 +65,7 @@
 "Dock icon, %@" = "Ícone do Dock, %@";
 "Dock" = "Dock";
 "Done" = "Concluído";
+"Drag apps here" = "Arraste apps para cá";
 "Drag to copy" = "Arraste para copiar";
 "Drag to move" = "Arraste para mover";
 "Drop from Finder" = "Arraste do Finder";
@@ -218,6 +219,7 @@
 "Stage Manager" = "Organizador Visual";
 "Star on GitHub" = "Dar estrela no GitHub";
 "Starts hidden, ready for the first click." = "O Hotbar fica oculto até o primeiro clique.";
+"Stays open" = "Fica aberto";
 "Step %@ of %@" = "Etapa %@ de %@";
 "Tab" = "Tab";
 "Thanks. Sent." = "Mensagem enviada. Agradecemos!";

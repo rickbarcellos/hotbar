@@ -17,6 +17,10 @@ final class StateLog {
         case dragEntered = "drag_entered"
         case dragBegan = "drag_began"
         case dragEnded = "drag_ended"
+        /// Adding apps: reason empty_page, plus or drop.
+        case addingStarted = "adding_started"
+        /// Reason done, launch, page (turned away from an empty page) or close.
+        case addingEnded = "adding_ended"
         case refused, add, move, remove, relink, saved, missing, notice
         case saveFailed = "save_failed"
         case popoverOpened = "popover_opened"

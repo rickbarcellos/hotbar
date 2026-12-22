@@ -76,6 +76,10 @@ final class ShelfView: NSView, NSDraggingSource {
         /// The keyboard moved the focus ring; `reason` is arrow or page.
         case focus(Int, reason: String)
         case askCard(AskCardStrip.Action)
+        /// The header's + and Done.
+        case addApps, doneAdding
+        /// A click on the open slot, for the Add App panel.
+        case addApp
     }
 
     /// What a search or a filter shows instead of the plain page.
@@ -196,7 +200,11 @@ final class ShelfView: NSView, NSDraggingSource {
     private(set) var notice: Notice?
     /// Where the button went down on an icon, until the pointer moves far enough to drag it.
     var pressPoint: NSPoint?
-    var drag: ShelfDragState?
+    var drag: ShelfDragState? {
+        didSet { if (drag == nil) != (oldValue == nil) { showSlots() } }
+    }
+    private(set) var adding = false
+    private var pressedSlot = false
     /// The drop the next library update lands: the page, the item index and the point it falls from.
     var landing: (page: Int, index: Int, point: CGPoint)?
 
@@ -259,6 +267,20 @@ final class ShelfView: NSView, NSDraggingSource {
     override func draggingEnded(_ sender: any NSDraggingInfo) {
         onEvent?(.fileDragEnded(sender.draggingSequenceNumber))
         dragEnded()
+    }
+
+    /// While adding, the header says the shelf stays open and offers Done, and each page shows where the next app goes.
+    func setAdding(_ adding: Bool) {
+        self.adding = adding
+        header.adding = adding
+        pressedSlot = false
+        showSlots()
+        invalidateAccessibility()
+    }
+
+    /// A drag shows its own landing place.
+    private func showSlots() {
+        strip.setSlots(shown: adding && drag == nil)
     }
 
     /// The open path: only the strip's precomputed state for the page.
@@ -478,6 +500,10 @@ final class ShelfView: NSView, NSDraggingSource {
             return
         }
         if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
+        if display == nil, strip.isSlot(at: point) {
+            pressedSlot = true
+            return
+        }
         let icon = icon(at: event)
         pressPoint = icon == nil ? nil : point
         update { $0.down(on: icon) }
@@ -518,6 +544,11 @@ final class ShelfView: NSView, NSDraggingSource {
         if let pressed = resultsPress {
             resultsPress = nil
             return resultsUp(at: convert(event.locationInWindow, from: nil), pressed: pressed)
+        }
+        if pressedSlot {
+            pressedSlot = false
+            if strip.isSlot(at: convert(event.locationInWindow, from: nil)) { onEvent?(.addApp) }
+            return
         }
         pressPoint = nil
         let icon = icon(at: event)
@@ -899,6 +930,7 @@ final class ShelfView: NSView, NSDraggingSource {
         setFrameSize(NSSize(width: layout.size.width, height: layout.size.height + stripHeight))
         buildStage()
         attachStrip()
+        showSlots()
         if let notice { setNotice(notice) }
         askStrip?.frame.origin.y = layout.size.height
         header.frame.origin.y = layout.size.height - ShelfLayout.header
