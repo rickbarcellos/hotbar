@@ -149,12 +149,10 @@ final class FileTray {
         item = .receiving(id)
         panel.refresh()
         promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, error in
-            // Named from the folder: the tray takes only a plain absolute URL, and AppKit doesn't promise one.
-            let file = folder.appending(path: url.lastPathComponent, directoryHint: .notDirectory)
             let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
             Task { @MainActor in
                 if let failure { self?.shelf.stateLog?.record(.trayPromiseFailed, reason: failure) }
-                self?.received(file, in: folder, id: id)
+                self?.received(url, in: folder, id: id)
             }
         }
     }
