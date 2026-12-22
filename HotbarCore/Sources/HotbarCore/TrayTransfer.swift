@@ -7,6 +7,7 @@ extension Dismissal {
         switch self {
         case .outsideClick(inDockBand: false, _): mode.closesOnOutsideClick
         case .pointerLeft: mode.closesWhenPointerLeaves
+        case .launch: mode.closesOnLaunch
         default: false
         }
     }

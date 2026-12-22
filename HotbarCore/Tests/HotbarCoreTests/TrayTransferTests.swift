@@ -7,7 +7,8 @@ struct TrayTransferTests {
     func dismissal(_ mode: StayOpen) {
         #expect(Dismissal.outsideClick(inDockBand: false, at: 0).keepsFileCard(in: mode) == (mode != .untilClicked))
         #expect(Dismissal.pointerLeft.keepsFileCard(in: mode) == (mode == .whilePointerInside))
-        for reason in [Dismissal.launch, .sameTrigger, .esc, .outsideClick(inDockBand: true, at: 0)] {
+        #expect(Dismissal.launch.keepsFileCard(in: mode) == (mode == .standard))
+        for reason in [Dismissal.sameTrigger, .esc, .outsideClick(inDockBand: true, at: 0)] {
             #expect(!reason.keepsFileCard(in: mode))
         }
     }
