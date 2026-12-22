@@ -3,9 +3,16 @@ import HotbarCore
 import UniformTypeIdentifiers
 
 final class FileTray {
+    enum Candidate {
+        case file(URL)
+        /// A file its app makes only once it's dropped, as Mail does with an attachment.
+        case promise(NSFilePromiseReceiver)
+    }
+
     private enum Item {
         case empty
         case offer(Int)
+        case receiving(UUID)
         case checking(UUID, URL)
         case held(TrayFile, retry: Bool)
         case exporting(TrayPromise)
@@ -29,14 +36,20 @@ final class FileTray {
     private lazy var panel = FileTrayPanel(tray: self)
     private(set) var dropX: CGFloat = 0
     private(set) var compact = false
+    /// Promised files are made here. They outlive a drop, because an app may read a file well after taking it, and go when
+    /// the tray is next used after a relaunch.
+    private static let received = FileManager.default.temporaryDirectory
+        .appending(path: "\(Bundle.main.bundleIdentifier ?? "Hotbar").tray", directoryHint: .isDirectory)
 
     init(shelf: ShelfController) {
         self.shelf = shelf
+        try? FileManager.default.removeItem(at: Self.received)
     }
 
     var filename: String? {
         switch item {
         case .empty, .offer: nil
+        case .receiving: ""
         case let .checking(_, url), let .unavailable(url): url.lastPathComponent
         case let .held(file, _), let .uncertain(file): file.url.lastPathComponent
         case let .exporting(promise): promise.file.url.lastPathComponent
@@ -45,7 +58,7 @@ final class FileTray {
 
     var status: String? {
         switch item {
-        case .checking: hotbarText("Checking…")
+        case .receiving, .checking: hotbarText("Checking…")
         case .held(_, retry: true): hotbarText("Couldn't copy")
         case .exporting where !panel.dragging: hotbarText("Copying…")
         case .unavailable: hotbarText("Unavailable")
@@ -80,13 +93,17 @@ final class FileTray {
 
     func recheckPointer() { shelf.recheckPointer() }
 
-    static func candidate(_ info: NSDraggingInfo) -> URL? {
+    static func candidate(_ info: NSDraggingInfo) -> Candidate? {
         guard info.draggingSource == nil, info.draggingSourceOperationMask.contains(.copy),
               let items = info.draggingPasteboard.pasteboardItems, items.count == 1, let first = items.first,
-              !first.types.contains(.hotbarTile),
-              !first.types.contains(where: { NSFilePromiseReceiver.readableDraggedTypes.contains($0.rawValue) }),
-              let raw = first.string(forType: .fileURL), let url = URL(string: raw), accepts(url) else { return nil }
-        return url
+              !first.types.contains(.hotbarTile) else { return nil }
+        // The promise first: a screenshot's thumbnail offers both, and its file is a temporary one.
+        if let promise = info.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self])?.first as? NSFilePromiseReceiver {
+            guard promise.fileTypes.count == 1, UTType(promise.fileTypes[0])?.conforms(to: .directory) != true else { return nil }
+            return .promise(promise)
+        }
+        guard let raw = first.string(forType: .fileURL), let url = URL(string: raw), accepts(url) else { return nil }
+        return .file(url)
     }
 
     private static func accepts(_ url: URL) -> Bool {
@@ -116,10 +133,32 @@ final class FileTray {
     }
 
     func park(_ info: NSDraggingInfo) -> Bool {
-        guard accepts(info), shelf.state.isShown, !shelf.view.showsResults, let url = Self.candidate(info) else { return false }
+        guard accepts(info), shelf.state.isShown, !shelf.view.showsResults, let dropped = Self.candidate(info) else { return false }
         dropX = info.draggingLocation.x
-        check(url)
+        switch dropped {
+        case let .file(url): check(url)
+        case let .promise(promise): receive(promise)
+        }
         return true
+    }
+
+    private func receive(_ promise: NSFilePromiseReceiver) {
+        let id = UUID()
+        let folder = Self.received.appending(path: id.uuidString, directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        item = .receiving(id)
+        panel.refresh()
+        promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, _ in
+            Task { @MainActor in self?.received(url, in: folder, id: id) }
+        }
+    }
+
+    private func received(_ url: URL, in folder: URL, id: UUID) {
+        guard case let .receiving(pending) = item, pending == id else {
+            try? FileManager.default.removeItem(at: folder)
+            return
+        }
+        check(url, madeIn: folder)
     }
 
     /// Files let go on Hotbar's Dock icon. As in the tray, only a single file is taken, and never over the one it holds.
@@ -139,7 +178,7 @@ final class FileTray {
         return true
     }
 
-    private func check(_ url: URL) {
+    private func check(_ url: URL, madeIn folder: URL? = nil) {
         let id = UUID()
         item = .checking(id, url)
         panel.refresh()
@@ -147,6 +186,7 @@ final class FileTray {
             let file = await Task.detached(priority: .userInitiated) { try? TrayFile(url: url) }.value
             guard let self, case let .checking(pending, _) = item, pending == id else { return }
             item = file.map { .held($0, retry: false) } ?? .unavailable(url)
+            if file == nil, let folder { try? FileManager.default.removeItem(at: folder) }
             panel.refresh()
         }
     }

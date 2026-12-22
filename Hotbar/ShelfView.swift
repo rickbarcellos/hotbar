@@ -235,7 +235,7 @@ final class ShelfView: NSView, NSDraggingSource {
         resultsView.isHidden = true
         addSubview(header)
         wireHeader()
-        registerForDraggedTypes([.fileURL, .hotbarTile])
+        registerForDraggedTypes([.fileURL, .hotbarTile] + NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) })
     }
 
     required init?(coder: NSCoder) { nil }

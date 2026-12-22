@@ -101,7 +101,7 @@ private final class FileTrayRow: NSView, NSDraggingSource {
             button.action = #selector(closeRow(_:))
             face.addSubview(button)
         }
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes([.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) })
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeAlways], owner: self))
     }
 
