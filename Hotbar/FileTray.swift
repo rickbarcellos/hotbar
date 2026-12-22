@@ -148,10 +148,14 @@ final class FileTray {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         item = .receiving(id)
         panel.refresh()
-        promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, _ in
+        promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, error in
             // Named from the folder: the tray takes only a plain absolute URL, and AppKit doesn't promise one.
             let file = folder.appending(path: url.lastPathComponent, directoryHint: .notDirectory)
-            Task { @MainActor in self?.received(file, in: folder, id: id) }
+            let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
+            Task { @MainActor in
+                if let failure { self?.shelf.stateLog?.record(.trayPromiseFailed, reason: failure) }
+                self?.received(file, in: folder, id: id)
+            }
         }
     }
 
@@ -163,12 +167,12 @@ final class FileTray {
         check(url, madeIn: folder)
     }
 
-    /// Files let go on Hotbar's Dock icon. As in the tray, only a single file is taken, and never over the one it holds.
-    func take(_ urls: [URL]) -> Bool {
+    /// A file let go on Hotbar's Dock icon. As in the tray, never over the one it holds.
+    func take(_ url: URL) -> Bool {
         #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
         guard !HotbarUpdates.shared.isInstalling else { return false }
         #endif
-        guard urls.count == 1, let url = urls.first, Self.accepts(url) else { return false }
+        guard Self.accepts(url) else { return false }
         if case let .exporting(promise) = item, promise.file.url.path == url.path {
             item = .held(promise.file, retry: false)
             panel.refresh()
@@ -232,6 +236,7 @@ final class FileTray {
         guard case let .held(file, _) = item else { return nil }
         let promise = TrayPromise(file: file) { [weak self] in self?.completed($0) }
         item = .exporting(promise)
+        shelf.stateLog?.record(.trayDragBegan)
         let type = UTType(filenameExtension: file.url.pathExtension) ?? .data
         let provider = TrayFileProvider(fileType: type.identifier, delegate: promise)
         provider.userInfo = file.url
@@ -239,6 +244,7 @@ final class FileTray {
     }
 
     func finish(copy: Bool) {
+        shelf.stateLog?.record(.trayDragEnded, reason: copy ? "copy" : "none")
         defer { if compact && shelf.state.isShown { showRow() } }
         guard case let .exporting(promise) = item else { return }
         let transfer = promise.transfer

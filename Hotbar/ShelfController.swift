@@ -119,10 +119,11 @@ final class ShelfController {
         trigger(inDockBand ? .dock : .reopenOther)
     }
 
-    /// Files let go on the Dock icon: the tray takes what it can, and the shelf opens to show it. A beep says it took nothing.
+    /// Files let go on the Dock icon: the tray takes the first it can, and the shelf opens to show it. A beep says that one
+    /// was left out. macOS may hand several files over one at a time.
     func openFiles(_ urls: [URL]) {
         let tray = openTray()
-        if !tray.take(urls) { NSSound.beep() }
+        if !urls.filter({ !tray.take($0) }).isEmpty { NSSound.beep() }
         if state.isShown { tray.showRow() } else { reopen() }
     }
 

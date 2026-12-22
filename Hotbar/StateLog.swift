@@ -21,6 +21,11 @@ final class StateLog {
         case addingStarted = "adding_started"
         /// Reason done, launch, page (turned away from an empty page) or close.
         case addingEnded = "adding_ended"
+        /// The held file leaving the tray: ended has reason copy or none, from the app it was let go on.
+        case trayDragBegan = "tray_drag_began"
+        case trayDragEnded = "tray_drag_ended"
+        /// An app never made the file it promised: reason is the error's domain and code.
+        case trayPromiseFailed = "tray_promise_failed"
         case refused, add, move, remove, relink, saved, missing, notice
         case saveFailed = "save_failed"
         case popoverOpened = "popover_opened"
