@@ -20,6 +20,7 @@ enum DropStandIn {
     <!doctype html><meta charset=utf-8><title>waiting</title>
     <style>html,body{margin:0;height:100%}#field,#zone{display:block;box-sizing:border-box;width:100%;height:50vh;border:2px dashed gray}</style>
     <input type=file id=field><div id=zone>Message</div>
+    <img src=pic.png style="position:fixed;right:0;bottom:0;width:48px;height:48px">
     <script>
     const report = async (zone, files) => {
       const drop = {zone, count: files.length, name: files[0]?.name ?? '', text: files[0] ? await files[0].text() : ''}

@@ -380,7 +380,7 @@ private let otherApps = Case("T5", "file-tray", "A held file lands in an app tha
     }
 }
 
-private let chromePage = Case("T6", "file-tray", "A held file lands in a page's drop zone and upload field in Chrome, whose drop code Slack shares", blocked: { r in
+private let chromePage = Case("T6", "file-tray", "A held file lands in a page's drop zone and upload field in Chrome, whose drop code Slack shares, and an image dragged from the page goes in the tray", blocked: { r in
     FileManager.default.fileExists(atPath: chrome) ? needsHotbar(r) : "Chrome is not installed"
 }) { r in
     try onSmallShelf(r, stayOpen: "untilClicked") {
@@ -394,6 +394,8 @@ private let chromePage = Case("T6", "file-tray", "A held file lands in a page's 
             guard !r.dry else { return }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try DropStandIn.page.write(to: html, atomically: true, encoding: .utf8)
+            let image = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?.tiffRepresentation.flatMap(NSBitmapImageRep.init)
+            try image?.representation(using: .png, properties: [:])?.write(to: dir.appending(path: "pic.png"))
             browser.executableURL = URL(fileURLWithPath: chrome + "/Contents/MacOS/Google Chrome")
             browser.arguments = ["--app=\(html.absoluteString)", "--user-data-dir=\(dir.appending(path: "profile").path)", "--no-first-run", "--no-default-browser-check",
                                  "--use-mock-keychain", "--window-position=\(Int(f.minX)),\(Int(f.minY))", "--window-size=\(Int(f.width)),\(Int(f.height))"]
@@ -420,6 +422,8 @@ private let chromePage = Case("T6", "file-tray", "A held file lands in a page's 
                 r.observe("chrome \(zone)")
                 if tray(r, rowSize) != nil { try clearTray(r) } else { try hideWithShortcut(r) }
             }
+            try dragPromiseIn(r, from: CGPoint(x: window.bounds.maxX - 24, y: window.bounds.maxY - 24), name: "pic.png")
+            r.observe("chrome image")
         }
     }
 }
@@ -441,7 +445,7 @@ private func letGoOnDock(_ r: Run) throws {
     try r.input.mouseUp()
 }
 
-private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a held file stays, even let go there itself, a folder is refused and several files are not taken", blocked: needsHotbar) { r in
+private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a held file stays, even let go there itself, a folder is refused and of several files the first goes in", blocked: needsHotbar) { r in
     try onSmallShelf(r, stayOpen: "standard") {
         try withClearSample(r) { file, folder in
             let second = FinderCopy(dir: file.dir, app: file.dir.appending(path: secondName), window: file.window)
@@ -491,9 +495,9 @@ private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon 
             m = r.mark()
             try dropOnDock(r, file)
             try r.expectShow("dock", since: m)
-            r.check("outside: two files dropped on the Dock icon leave the tray empty", r.dry ? nil : try !waitUntil(1) { tray(r, rowSize) != nil }, "AX \(trayTexts(r, rowSize))")
+            try expectHeld(r, rowSize, "with two files dropped on the Dock icon,", name: secondName)
             r.observe("dock two files")
-            try hideWithShortcut(r)
+            try clearTray(r)
 
             try r.relaunchKeeping(r.s.libraryURL, files: [file.app])
             r.check("app log: opening a file with Hotbar not running shows the shelf", r.dry ? nil : r.events(since: r.launchMark).contains { $0.event == "show" }, saw(r, r.launchMark))
@@ -504,24 +508,42 @@ private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon 
     }
 }
 
+/// Drags a file another app makes at the drop from its window into the tray, which must hold it.
+private func dragPromiseIn(_ r: Run, from: CGPoint, name: String) throws {
+    guard let e = try show(r) else { return }
+    let m = r.mark()
+    try r.require(.standIn, at: from, "a press on the promised file")
+    try r.input.move(to: from)
+    try r.input.mouseDown(at: from)
+    try pause(0.2)
+    try r.input.drag(to: CGPoint(x: from.x - 30, y: from.y), duration: 0.2)
+    try pause(0.3)
+    try r.input.drag(to: r.shelfIconPoint(3, e), duration: 0.3)
+    guard try waitUntil(1.5, { tray(r, rowSize) != nil }), let row = tray(r, rowSize)?.bounds else {
+        try r.input.mouseUp()
+        return r.check("outside: the tray opens for \(name)", false, saw(r, m))
+    }
+    try r.input.drag(to: CGPoint(x: row.midX, y: row.midY), duration: 0.2)
+    try r.input.hold(0.4)
+    try r.input.mouseUp()
+    try expectHeld(r, rowSize, "after an app made \(name),", name: name)
+    r.note("\(name): \(saw(r, m))")
+}
+
 private let promisedFile = Case("T8", "file-tray", "A file its app makes only at the drop goes in the tray, then lands in an app that reads only files", blocked: needsHotbar) { r in
     try onSmallShelf(r, stayOpen: "untilClicked") {
         try withStandIn(r) { standIn in
-            guard let e = try show(r) else { return }
-            let from = DropStandIn.center(of: .source), over = r.shelfIconPoint(3, e)
-            try r.require(.standIn, at: from, "a press on the promised file")
-            try r.input.move(to: from)
-            try r.input.mouseDown(at: from)
-            try r.input.drag(to: CGPoint(x: from.x + 30, y: from.y), duration: 0.1)
-            try r.input.drag(to: over, duration: 0.3)
-            guard try waitUntil(1.5, { tray(r, rowSize) != nil }), let row = tray(r, rowSize)?.bounds else {
-                try r.input.mouseUp()
-                return r.check("outside: the tray opens for a promised file", false, "\(standIn.lines)")
-            }
-            try r.input.drag(to: CGPoint(x: row.midX, y: row.midY), duration: 0.2)
+            let source = DropStandIn.center(of: .source)
+            try r.require(.standIn, at: source, "a press on the promised file")
+            try r.input.move(to: source)
+            try r.input.mouseDown(at: source)
+            try r.input.drag(to: DropStandIn.center(of: .promises), duration: 0.4)
             try r.input.hold(0.4)
             try r.input.mouseUp()
-            try expectHeld(r, rowSize, "for a promised file", name: DropStandIn.promisedName)
+            try pause(1)
+            r.note("the stand-in's own promise in its own zone: \(standIn.lines.last { $0["event"] as? String == "dropped" } ?? [:])")
+
+            try dragPromiseIn(r, from: source, name: DropStandIn.promisedName)
             r.observe("promised")
             try dropOn(r, standIn, .files, name: DropStandIn.promisedName, text: Data(DropStandIn.promisedText.utf8))
             try hideWithShortcut(r)
