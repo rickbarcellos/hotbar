@@ -427,6 +427,10 @@ private let chromePage = Case("T6", "file-tray", "A held file lands in a page's 
 /// Lets go of a Finder drag on Hotbar's Dock icon.
 private func dropOnDock(_ r: Run, _ file: FinderCopy) throws {
     try r.startFinderDrag(file)
+    try letGoOnDock(r)
+}
+
+private func letGoOnDock(_ r: Run) throws {
     guard !r.dry else { return }
     for _ in 0..<2 {
         guard let icon = World.dockItem(r.s.appURL)?.frame else { throw DriveError.setup("no Dock item for Hotbar") }
@@ -437,7 +441,7 @@ private func dropOnDock(_ r: Run, _ file: FinderCopy) throws {
     try r.input.mouseUp()
 }
 
-private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a held file stays, a folder is refused and several files are not taken", blocked: needsHotbar) { r in
+private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a held file stays, even let go there itself, a folder is refused and several files are not taken", blocked: needsHotbar) { r in
     try onSmallShelf(r, stayOpen: "standard") {
         try withClearSample(r) { file, folder in
             let second = FinderCopy(dir: file.dir, app: file.dir.appending(path: secondName), window: file.window)
@@ -457,6 +461,12 @@ private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon 
             try dropOnDock(r, second)
             try expectOpen(r, e, "a second file dropped on the Dock icon", since: m)
             try expectHeld(r, rowSize, "with a file already held,")
+            if let row = tray(r, rowSize)?.bounds {
+                try dragOut(r, to: CGPoint(x: row.midX, y: row.minY - 60))
+                try letGoOnDock(r)
+                try pause(2)
+                try expectHeld(r, rowSize, "let go on Hotbar's own Dock icon,")
+            }
             try clearTray(r)
 
             e = try show(r)
