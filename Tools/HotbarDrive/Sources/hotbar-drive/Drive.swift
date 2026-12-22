@@ -893,7 +893,7 @@ final class Run {
 
     /// The copy's icon in its Finder window: the centre of the element Finder's AX tree names it by (an image before a
     /// label), else the first icon's spot in the content area, the widest scroll area, 60 pt in and 50 pt down.
-    private func finderItem(_ copy: FinderCopy) throws -> CGPoint {
+    func finderItem(_ copy: FinderCopy) throws -> CGPoint {
         guard !dry else { return .zero }
         guard let w = copy.window else { throw DriveError.setup("no Finder window shows \(copy.dir.path)") }
         let names: Set = [copy.app.lastPathComponent, copy.app.deletingPathExtension().lastPathComponent]

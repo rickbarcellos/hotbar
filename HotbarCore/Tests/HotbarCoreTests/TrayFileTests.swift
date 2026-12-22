@@ -132,7 +132,7 @@ final class TrayFileTests {
         #expect(throws: TrayFile.Failure.refused) { try TrayFile(url: indirect) }
     }
 
-    @Test(arguments: ["Sample.app", "Sample.bundle", "CloudStorage", "Mobile Documents", "OneDrive", "~", "com~apple~CloudDocs"])
+    @Test(arguments: ["Sample.app", "Sample.bundle", "CloudStorage", "OneDrive", "~"])
     func refusesPackagesAndProviderFoldersAtEitherEnd(_ name: String) throws {
         let parent = root.appendingPathComponent(name, isDirectory: true)
         try manager.createDirectory(at: parent, withIntermediateDirectories: false)
@@ -141,6 +141,16 @@ final class TrayFileTests {
         #expect(throws: TrayFile.Failure.refused) { try file.copy(to: item) }
         try bytes.write(to: item, options: .withoutOverwriting)
         #expect(throws: TrayFile.Failure.refused) { try TrayFile(url: item) }
+    }
+
+    @Test(arguments: ["Mobile Documents", "com~apple~CloudDocs", "iCloud~org~example", "iCloud Drive"])
+    func iCloudFoldersWorkAtEitherEnd(_ name: String) throws {
+        let parent = root.appendingPathComponent(name, isDirectory: true)
+        try manager.createDirectory(at: parent, withIntermediateDirectories: false)
+        let item = parent.appendingPathComponent(source.lastPathComponent)
+        #expect(try TrayFile(url: source).copy(to: item).verified())
+        #expect(try TrayFile(url: item).copy(to: output).verified())
+        #expect(try manager.contentsOfDirectory(atPath: parent.path) == [source.lastPathComponent])
     }
 
     @Test func refusesNonlocalAndAmbiguousURLs() throws {
@@ -253,16 +263,89 @@ final class TrayFileTests {
         #expect(!receipt.verified())
     }
 
-    @Test func refusesUnsupportedMetadataRatherThanStrippingIt() throws {
+    @Test func attributesHotbarDoesNotKnowNeverMakeAFileUnavailable() throws {
+        let unknown = ["com.apple.macl", "com.apple.assetsd.UUID", "com.whatsapp.original", "org.example." + String(repeating: "n", count: 100)]
+        for name in unknown { try set(name, to: Data(repeating: 7, count: 72), on: source) }
+        for index in 0..<60 { try set("org.example.\(index)." + String(repeating: "n", count: 100), to: Data([1]), on: source) }
+        let known = ["com.apple.metadata:kMDItemWhereFroms": Data([1, 2]), "com.apple.quarantine": Data("0081;00000000;Test;".utf8),
+                     "com.apple.ResourceFork": Data(repeating: 3, count: 100_000)]
+        for (name, value) in known { try set(name, to: value, on: source) }
+        let receipt = try TrayFile(url: source).copy(to: output)
+        #expect(receipt.verified())
+        #expect(try Data(contentsOf: output) == bytes)
+        for (name, value) in known { #expect(get(name, from: output) == value) }
+        for name in unknown {
+            #expect(get(name, from: output) == nil)
+            #expect(get(name, from: source) != nil)
+        }
+    }
+
+    @Test(arguments: ["com.apple.macl", "org.example.unknown", "com.apple.lastuseddate#PS", "com.apple.metadata:kMDItemWhereFroms"])
+    func attributesMayComeChangeAndGoWhileHeld(_ name: String) throws {
         let file = try TrayFile(url: source)
-        let attribute = "org.example.unsupported"
-        var value: UInt8 = 1
-        let result = setxattr(source.path, attribute, &value, 1, 0, 0)
-        try #require(result == 0)
+        try set(name, to: Data([1]), on: source)
+        let first = try file.copy(to: output)
+        #expect(first.verified())
+        try set(name, to: Data([2, 2]), on: source)
+        try set(name, to: Data([3]), on: output)
+        #expect(first.verified())
+        try manager.removeItem(at: output)
+        let second = try file.copy(to: output)
+        #expect(second.verified())
+        try #require(removexattr(source.path, name, 0) == 0)
+        try manager.removeItem(at: output)
+        #expect(try file.copy(to: output).verified())
+        #expect(try Data(contentsOf: output) == bytes)
+    }
+
+    @Test func aDocumentMacOSTracksIsAnOrdinaryFile() throws {
+        try #require(chflags(source.path, UInt32(UF_TRACKED)) == 0)
+        var tracked = stat()
+        try #require(lstat(source.path, &tracked) == 0 && tracked.st_flags == UInt32(UF_TRACKED))
+        #expect(try TrayFile(url: source).copy(to: output).verified())
+        try #require(chflags(source.path, UInt32(UF_HIDDEN)) == 0)
         #expect(throws: TrayFile.Failure.refused) { try TrayFile(url: source) }
+    }
+
+    @Test func onlyDownloadedCloudFilesAreOrdinary() {
+        #expect(TrayFile.isOrdinary(flags: 0))
+        #expect(TrayFile.isOrdinary(flags: UInt32(UF_TRACKED)))
+        #expect(!TrayFile.isOrdinary(flags: UInt32(SF_DATALESS)))
+        #expect(!TrayFile.isOrdinary(flags: UInt32(SF_DATALESS) | UInt32(UF_TRACKED) | UInt32(UF_COMPRESSED)))
+        #expect(!TrayFile.isOrdinary(flags: UInt32(UF_HIDDEN)))
+        #expect(!TrayFile.isOrdinary(flags: UInt32(UF_IMMUTABLE)))
+    }
+
+    @Test func checkingAFileLeavesTheThreadsDownloadPolicyAlone() throws {
+        let kind = IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES
+        let before = getiopolicy_np(kind, IOPOL_SCOPE_THREAD)
+        _ = try TrayFile(url: source).copy(to: output)
+        #expect(getiopolicy_np(kind, IOPOL_SCOPE_THREAD) == before)
+    }
+
+    @Test func provenanceThatMacOSWritesItselfDoesNotStopTheCopy() throws {
+        try set("com.apple.provenance", to: Data([1, 2, 0, 9, 9, 9, 9, 9, 9, 9, 9]), on: source)
+        #expect(try TrayFile(url: source).copy(to: output).verified())
+    }
+
+    @Test func aChangedFileIsStillRefusedWhenAnAttributeChangedToo() throws {
+        let file = try TrayFile(url: source)
+        try Data(bytes.reversed()).write(to: source)
+        try set("com.apple.macl", to: Data([1]), on: source)
         #expect(throws: TrayFile.Failure.refused) { try file.copy(to: output) }
-        #expect(getxattr(source.path, attribute, nil, 0, 0, 0) == 1)
         #expect(try manager.contentsOfDirectory(atPath: folder.path).isEmpty)
+    }
+
+    private func set(_ name: String, to value: Data, on url: URL) throws {
+        try #require(value.withUnsafeBytes { setxattr(url.path, name, $0.baseAddress, $0.count, 0, 0) } == 0)
+    }
+
+    private func get(_ name: String, from url: URL) -> Data? {
+        let size = getxattr(url.path, name, nil, 0, 0, 0)
+        guard size >= 0 else { return nil }
+        var value = Data(count: size)
+        let count = value.withUnsafeMutableBytes { getxattr(url.path, name, $0.baseAddress, $0.count, 0, 0) }
+        return count == size ? value : nil
     }
     #endif
 }
