@@ -23,7 +23,7 @@ on:
         type: number
         default: 300
       updater:
-        description: Build the Debug app with the loopback rehearsal updater compiled in (Sparkle 2.11.0, pinned as in the public release; no updater Info.plist keys, so it never checks). U5 and U6 need it.
+        description: Build the Debug app with the loopback rehearsal updater compiled in (Sparkle 2.11.0, pinned as in the public release; no updater Info.plist keys, so it never checks). U5 to U8 need it.
         type: boolean
         default: false
 

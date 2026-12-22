@@ -100,8 +100,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(tables[0].keys(), tables[1].keys())
             for language, table in zip(["en", "pt-BR"], tables):
                 trial = updates.update_table(language + ".lproj", updates.REHEARSAL)
-                self.assertEqual(len(table), 16)
-                self.assertEqual(len(set(table.items()) & set(trial.items())), 14)
+                self.assertEqual(len(table), 21)
+                self.assertEqual(len(set(table.items()) & set(trial.items())), 19)
                 public = table.keys() - trial.keys()
                 self.assertEqual(len(public), 2)
                 for key in public:

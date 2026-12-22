@@ -11,7 +11,7 @@ Drive on the hosted CI runner by default (*Where to drive*). The default target 
 
 ## Where to drive
 
-**CI first.** `.github/workflows/e2e.yml` runs on GitHub's hosted `xcode-27` image (macOS 27, Xcode 27.2). It is `workflow_dispatch` only. Its inputs are `cases`, space-separated ids, `all` or one of the three words below (empty runs doctor only), `screenshots` (default on), `bench` (default off), `idle_seconds` (default 300, at most 900) and `updater` (default off; builds the Debug app with the rehearsal updater for U5 and U6).
+**CI first.** `.github/workflows/e2e.yml` runs on GitHub's hosted `xcode-27` image (macOS 27, Xcode 27.2). It is `workflow_dispatch` only. Its inputs are `cases`, space-separated ids, `all` or one of the three words below (empty runs doctor only), `screenshots` (default on), `bench` (default off), `idle_seconds` (default 300, at most 900) and `updater` (default off; builds the Debug app with the rehearsal updater for U5 to U8).
 
 `smoke`, `installer` and `languages` each go alone in `cases` and run a separate job in place of the steps further down. That job ignores `idle_seconds` and `updater`, and only `languages` looks at `screenshots` and `bench`.
 

@@ -6,6 +6,7 @@ private let windowTitle = "Welcome to Hotbar"
 private let recommended = "\u{2325}\u{21E7} Space"
 private let promptTitle = "Updates"
 private let updatesKey = "HotbarAutomaticUpdateChecks"
+private let lastBuildKey = "HotbarLastBuild"
 
 private func standIn(_ r: Run) -> String? { r.isStandIn ? "the stand-in has no onboarding" : nil }
 
@@ -19,7 +20,7 @@ private func firstPage(_ r: Run) -> [String: Any] { (libraryJSON(r)["pages"] as?
 
 extension Run {
     var onboardingWindow: HotbarWindow? { hotbarWindows.first { $0.title == windowTitle } }
-    /// The update question, titled Updates.
+    /// The update window (the question, the news of an update, or both), titled Updates.
     var updatePromptWindow: HotbarWindow? { hotbarWindows.first { $0.title == promptTitle } }
 }
 
@@ -458,16 +459,29 @@ private func noUpdater(_ r: Run) -> String? {
     return FileManager.default.fileExists(atPath: sparkle.path) ? nil : "this build has no updater; run e2e.yml with updater on"
 }
 
-/// The answer in the target's own preferences domain, as the Settings switch stores it (the rehearsal channel).
-private func storedAnswer(_ r: Run) -> String? {
+/// A string in the target's own preferences domain, where the Settings switch stores its answer (the rehearsal channel).
+private func stored(_ r: Run, _ key: String) -> String? {
     CFPreferencesAppSynchronize(r.s.bundleID as CFString)
-    return CFPreferencesCopyAppValue(updatesKey as CFString, r.s.bundleID as CFString) as? String
+    return CFPreferencesCopyAppValue(key as CFString, r.s.bundleID as CFString) as? String
 }
 
-private func expectStored(_ r: Run, _ value: String) throws {
-    let stored = r.dry ? nil : try waitUntil(1.5) { storedAnswer(r) == value }
-    r.check("outside: the app's preferences hold \(updatesKey) = \(value)", stored, "\(updatesKey) = \(storedAnswer(r) ?? "none")")
+private func expectStored(_ r: Run, _ value: String, key: String = updatesKey) throws {
+    let matches = r.dry ? nil : try waitUntil(1.5) { stored(r, key) == value }
+    r.check("outside: the app's preferences hold \(key) = \(value)", matches, "\(key) = \(stored(r, key) ?? "none")")
 }
+
+/// Writes one string of the target's preferences, or removes it, for the next launch to read.
+private func store(_ r: Run, _ value: String?, key: String) {
+    guard !r.dry else { return }
+    CFPreferencesSetAppValue(key as CFString, value as CFString?, r.s.bundleID as CFString)
+    CFPreferencesAppSynchronize(r.s.bundleID as CFString)
+}
+
+private func info(_ r: Run, _ key: String) -> String {
+    Bundle(url: r.s.appURL)?.object(forInfoDictionaryKey: key) as? String ?? "missing \(key)"
+}
+
+private func version(_ r: Run) -> String { info(r, "CFBundleShortVersionString") }
 
 /// A first run with the fewest answers to All set: Skip on Shortcuts and First page, Tide, Look's bare track two thirds
 /// along, Dock icon Center with Closes on Click away, and Open at login left off. Returns the library and Done's show.
@@ -533,7 +547,21 @@ private func doneAsks(_ r: Run) throws -> HotbarWindow? {
     return try expectPrompt(r)
 }
 
-/// A real click on one of the question's answers: the closed line with its reason, and the window gone.
+/// The first launch of a copy that never recorded a build: the window opens with this reason, in front without bringing
+/// Hotbar forward, and the build is on record. Returns the window, raised.
+@discardableResult
+private func expectNews(_ r: Run, reason: String, since m: Int) throws -> HotbarWindow? {
+    let opened = try r.next("update_prompt_opened", since: m, timeout: 3)
+    r.check("app log: update_prompt_opened, reason \(reason)", opened.map { $0.reason == reason }, opened?.summary ?? "no update_prompt_opened within 3 s; \(saw(r, m))")
+    r.check("app log: no onboarding", try r.none("onboarding_opened", since: m, for: 0.3), saw(r, m))
+    r.check("app log: the window never brings Hotbar to the front", try r.none("app_activated", since: m, for: 0.5) { $0.frontmost == r.s.bundleID },
+            r.events(since: m).filter { $0.event == "app_activated" }.map(\.summary).joined(separator: " | "))
+    r.check("AX: one Updates window", r.dry ? nil : r.hotbarWindows.filter { $0.title == promptTitle }.count == 1, "AX windows \(r.hotbarWindows.map(\.title))")
+    try expectStored(r, info(r, "CFBundleVersion"), key: lastBuildKey)
+    return try front(r) { $0.updatePromptWindow }
+}
+
+/// A real click on one of the window's buttons: the closed line with its reason, and the window gone.
 private func answer(_ r: Run, _ prompt: HotbarWindow?, _ name: String, reason: String) throws {
     let m = r.mark()
     try r.click(prompt?.control(name, roles: [kAXButtonRole]), name, in: prompt, on: .window)
@@ -554,6 +582,7 @@ private func expectSwitch(_ r: Run, shelf e: StateEvent?, on: Bool) throws {
     try r.expectFront(r.s.bundleID, "Hotbar comes to the front with Settings")
     let toggle = w?.control("Check for updates automatically", roles: [kAXCheckBoxRole, "AXSwitch"])
     r.check("AX: Check for updates automatically reads \(on ? "on" : "off")", r.dry ? nil : toggle?.value == (on ? "1" : "0"), toggle?.summary ?? "no switch")
+    r.check("AX: Settings shows version \(version(r))", r.dry ? nil : w?.has(version(r)) == true, "texts \(w?.texts.prefix(60) ?? [])")
     r.observe("updates switch \(on ? "on" : "off")")
     try closeSettings(r, w)
 }
@@ -591,9 +620,8 @@ private let askTurnOn = Case("U5", "updates", "After setup Hotbar asks once; Tur
     }
 }
 
-// U6: quitting with the question unanswered asks once at the next launch, as a copy set up before the question (a 1.0
-// user who updates) sees it, in front without bringing Hotbar forward; Not Now leaves the switch off and a relaunch asks
-// nothing.
+// U6: quitting with the question unanswered asks once at the next launch, with no news of an update, in front
+// without bringing Hotbar forward; Not Now leaves the switch off and a relaunch asks nothing.
 private let askLater = Case("U6", "updates", "Unanswered, it asks once at the next launch; Not Now leaves the switch off and it never asks again", blocked: noUpdater) { r in
     try r.restoringFixture(freshDefaults: false) {
         let (file, _) = try setUpToDone(r, "U6")
@@ -601,7 +629,7 @@ private let askLater = Case("U6", "updates", "Unanswered, it asks once at the ne
         let m = r.mark()
         try r.relaunchKeeping(file)
         let opened = try r.next("update_prompt_opened", since: m, timeout: 3)
-        r.check("app log: the relaunch asks, reason launch (set up and never answered, as a 1.0 copy after updating)", opened.map { $0.reason == "launch" },
+        r.check("app log: the relaunch asks, reason launch (set up and never answered)", opened.map { $0.reason == "launch" },
                 opened?.summary ?? "no update_prompt_opened within 3 s; \(saw(r, m))")
         r.check("app log: the relaunch shows no onboarding", try r.none("onboarding_opened", since: m, for: 0.3), saw(r, m))
         r.check("app log: the question at launch never brings Hotbar to the front", try r.none("app_activated", since: m, for: 0.5) { $0.frontmost == r.s.bundleID },
@@ -618,4 +646,46 @@ private let askLater = Case("U6", "updates", "Unanswered, it asks once at the ne
     }
 }
 
-let onboardingCases: [Case] = [walkthrough, skips, resume, recorder, askTurnOn, askLater]
+// U7: a set-up library with no answer and no recorded build is a 1.0 copy after updating. One window tells the news and
+// asks; Not Now answers it, and a relaunch shows nothing.
+private let updatedAndAsks = Case("U7", "updates", "Updated from 1.0, one window tells the version and asks once", blocked: noUpdater) { r in
+    try r.restoringFixture(freshDefaults: false) {
+        let m = r.mark()
+        let file = try r.relaunch("U7", freshDefaults: true) { try Fixture.write(to: $0) }
+        try expectNews(r, reason: "updated_question", since: m)
+        let prompt = try expectPrompt(r)
+        let news = "Hotbar was updated to version \(version(r))."
+        r.check("AX: the window says \(news.debugDescription)", r.dry ? nil : prompt?.has(news) == true, "texts \(prompt?.texts.prefix(20) ?? [])")
+        try answer(r, prompt, "Not Now", reason: "off")
+        try expectStored(r, "off")
+        try relaunchAsksNothing(r, file)
+    }
+}
+
+// U8: the same library with an answer but no recorded build is a 1.0.1 copy after updating. The window only tells the
+// news, Done closes it and leaves the answer alone, Settings shows the version, and a relaunch shows nothing.
+private let updated = Case("U8", "updates", "Updated from 1.0.1, a window tells the version once and asks nothing", blocked: noUpdater) { r in
+    try r.restoringFixture(freshDefaults: false) {
+        let file = try r.relaunch("U8", freshDefaults: true) { try Fixture.write(to: $0) }
+        store(r, "off", key: updatesKey)
+        store(r, nil, key: lastBuildKey)
+        let m = r.mark()
+        try r.relaunchKeeping(file)
+        try expectNews(r, reason: "updated", since: m)
+        let window = try r.expectWindow("news of the update") { r.updatePromptWindow }
+        let news = "You now have version \(version(r))."
+        r.check("AX: the window says \"Hotbar was updated\" and \(news.debugDescription), and asks nothing",
+                r.dry ? nil : window.map { $0.has("Hotbar was updated") && $0.has(news) && $0.control("Turn On", roles: [kAXButtonRole]) == nil },
+                "texts \(window?.texts.prefix(20) ?? [])")
+        r.observe("news of the update")
+        try answer(r, window, "Done", reason: "done")
+        try expectStored(r, "off")
+        let d = r.mark()
+        _ = try r.clickDock()
+        let shelf = try r.expectShow("dock", since: d)
+        try expectSwitch(r, shelf: shelf, on: false)
+        try relaunchAsksNothing(r, file)
+    }
+}
+
+let onboardingCases: [Case] = [walkthrough, skips, resume, recorder, askTurnOn, askLater, updatedAndAsks, updated]

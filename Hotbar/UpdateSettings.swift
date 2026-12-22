@@ -17,6 +17,15 @@ struct UpdateSettings: View {
 
     var body: some View {
         SettingsGroup {
+            if let version = HotbarUpdates.version {
+                SettingsRow(title: updateText("Version")) {
+                    Text(version)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(updateText("Version"))
+                        .accessibilityValue(version)
+                }
+                RowDivider()
+            }
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(updateText("Check for updates automatically"))
@@ -75,8 +84,8 @@ struct UpdateSettings: View {
         case .queued, .checking: updateText("Checking for updates…")
         case .current: updateText("Hotbar is up to date.")
         case .failed: updateText("Update failed. Try again.")
-        case .available(let build), .offer(let build, _):
-            String(format: updateText("Build %@ available"), build)
+        case .available(let version), .offer(let version, _):
+            version.map { String(format: updateText("Hotbar %@ available"), $0) } ?? updateText("New version available")
         case .downloading, .installing, .cancelling: updateText("Installing update…")
         }
     }

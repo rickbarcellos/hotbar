@@ -44,9 +44,10 @@ final class StateLog {
         /// First page's well: reason moved (index is where the app landed) or removed (dragged out).
         case onboardingWell = "onboarding_well"
         case onboardingClosed = "onboarding_closed"
-        /// The update question: reason setup (after Done) or launch (a copy set up but never answered).
+        /// The update window: reason setup (the question after Done), launch (the question for a copy set up but never
+        /// answered), updated (the news of an update) or updated_question (both).
         case updatePromptOpened = "update_prompt_opened"
-        /// The update question answered: reason on (Turn On) or off (Not Now).
+        /// The update window closed: reason on (Turn On), off (Not Now) or done (the news alone).
         case updatePromptClosed = "update_prompt_closed"
     }
 
