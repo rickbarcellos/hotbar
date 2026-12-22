@@ -7,6 +7,10 @@ Drag one file from Finder and open the shelf with its shortcut. Move across the 
 - `TrayFileTests` covers local files, identity, metadata, collisions and receipt verification.
 - `TrayTransferTests` covers dismissal, cancellation, callback order, expiry and confirmation.
 - `TrayLayoutTests` covers the file position across dismissal, releases near the Dock, and reattaching while a button is down.
+- `T1` with Click away, drops a used file in the tray with the shelf already open, with the shelf opened mid-drag and after +. A click then leaves the card, and dragging from the card gives an exact copy.
+- `T2` with Pointer leaves, makes the same three drops. The shelf stays until the pointer goes, and the card stays.
+- `T3` holds a file, then checks the row and the card on another desktop and over a full-screen app.
+- `T4` measures whether a file dragged from `~/Library/Messages` can be held. The answer is a note, not a pass condition. It runs only on the hosted Mac.
 - A1, A3, A4, A5 and K7 exercise ordinary shelf and Companion behavior. They do not prove Finder transfers.
 
 ## How to get to it (user POV)
@@ -19,7 +23,14 @@ Drag one file from Finder and open the shelf with its shortcut. Move across the 
 
 ## Driving it with hotbar-drive
 
-Use a disposable hosted Mac and generated fixtures only. Run the baseline cases with `hd run A1 A3 A4 A5 K7 --immediate` after launch and doctor. Check the transfer separately. Require evidence of Finder focus and the same window, a real first-click folder change, the provider's destination and callback order, and independent checks of both files. Never confirm Replace. Stop on a prompt or a destination mismatch.
+Use a disposable hosted Mac and generated fixtures only. Run the baseline cases with `hd run A1 A3 A4 A5 K7 --immediate` after launch and doctor.
+
+- **Drops, both ways of closing.** Run `run T1 T2`. The sample carries `com.apple.macl`, an unknown attribute, quarantine and a download source, as a used file does. Never drop a clean fixture: files without those attributes hid the 1.0.3 bug that made most real files Unavailable. Each drag crosses the shelf, goes back to Finder, returns and ends in the tray, with no `hide` line. The tray's AX text must be the file's name, not Unavailable.
+- **Out again.** T1 clicks in Finder (`hide` `outside_click`), then drags the card's icon onto the folder Out. The copy must have the same bytes, quarantine and download source, and no unknown attribute. The original must not change, and the card must go.
+- **Desktops.** Run `run T3`. The tray's window must be in CGWindowList, which lists only what is on screen here, with no Space switch.
+- **Messages.** Run `run T4` and read its note.
+
+For a manual transfer check, require evidence of Finder focus and the same window, a real first-click folder change, the provider's destination and callback order, and independent checks of both files. Never confirm Replace. Stop on a prompt or a destination mismatch.
 
 ## Gotchas
 
@@ -27,4 +38,6 @@ Use a disposable hosted Mac and generated fixtures only. Run the baseline cases 
 - Check English and Brazilian Portuguese, especially **Arraste para copiar**, **Ocultar**, and **Limpar**. Check long names, both Finder appearances and the solid card under Reduce Transparency.
 - Drop near each end of the tray and in the middle. The file and name should stay put as the shelf disappears. The hint and **Clear** sit on the side away from the drop. Try grabbing the file again as the grip appears. The grip moves the card. The name and icon drag a copy. Reduce Motion should leave the grip still.
 - Press the file, reopen the shelf by shortcut without releasing, and move one point. The window moving should not start a drag. Move more than five points and check that the drag starts at the pointer. Cancel, then drag again without waiting for a return animation.
-- Only eligible ordinary local files up to 16 MiB qualify. Links, unsupported metadata, packages and cloud placeholders are not a fallback route. If completion is uncertain, check the destination before clearing. A held reference lasts only for the running session.
+- Only ordinary files up to 16 MiB qualify. Links, packages, files with an executable bit and Dropbox, OneDrive or Google Drive folders do not. Extended attributes never decide it: a copy keeps the ones Hotbar knows when macOS allows it, must keep quarantine, and drops the rest.
+- An iCloud file qualifies once its contents are on the Mac, and a copy can go into an iCloud folder. A file that isn't downloaded stays Unavailable, and checking it never starts a download. The hosted Mac has no iCloud account, so check a real one by hand.
+- macOS keeps Mail's and Messages' folders closed to other apps. Hotbar passes through them without listing them, and macOS decides whether the drop lets it read the file. Check both by hand. If completion is uncertain, check the destination before clearing. A held reference lasts only for the running session.
