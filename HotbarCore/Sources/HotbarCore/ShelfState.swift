@@ -22,11 +22,13 @@ public struct Shown: Hashable, Sendable {
     public var page: PageID
     public var query: String
     public let trigger: Trigger
+    public internal(set) var adding: Adding?
 
-    public init(page: PageID, query: String = "", trigger: Trigger) {
+    public init(page: PageID, query: String = "", trigger: Trigger, adding: Adding? = nil) {
         self.page = page
         self.query = query
         self.trigger = trigger
+        self.adding = adding
     }
 }
 
