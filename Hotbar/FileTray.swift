@@ -122,6 +122,23 @@ final class FileTray {
         return true
     }
 
+    /// Files let go on Hotbar's Dock icon. As in the tray, only a single file is taken, and never over the one it holds.
+    func take(_ urls: [URL]) -> Bool {
+        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+        guard !HotbarUpdates.shared.isInstalling else { return false }
+        #endif
+        guard urls.count == 1, let url = urls.first, Self.accepts(url) else { return false }
+        if case let .exporting(promise) = item, promise.file.url.path == url.path {
+            item = .held(promise.file, retry: false)
+            panel.refresh()
+            return true
+        }
+        guard filename == nil else { return false }
+        dropX = 0
+        check(url)
+        return true
+    }
+
     private func check(_ url: URL) {
         let id = UUID()
         item = .checking(id, url)

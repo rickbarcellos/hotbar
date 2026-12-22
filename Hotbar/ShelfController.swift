@@ -119,6 +119,19 @@ final class ShelfController {
         trigger(inDockBand ? .dock : .reopenOther)
     }
 
+    /// Files let go on the Dock icon: the tray takes what it can, and the shelf opens to show it. A beep says it took nothing.
+    func openFiles(_ urls: [URL]) {
+        let tray = openTray()
+        if !tray.take(urls) { NSSound.beep() }
+        if state.isShown { tray.showRow() } else { reopen() }
+    }
+
+    private func openTray() -> FileTray {
+        let tray = fileTray ?? FileTray(shelf: self)
+        fileTray = tray
+        return tray
+    }
+
     func trigger(_ trigger: Trigger, page: Int? = nil) {
         let page = page ?? library.companionPageIndex(for: trigger, shelfIsShown: state.isShown) {
             guard let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated,
@@ -390,9 +403,7 @@ final class ShelfController {
             recheckPointer()
         case let .contextMenu(index, event): contextMenu(index, event: event)
         case let .drag(drag): dragged(drag)
-        case let .fileOffer(sequence):
-            if fileTray == nil { fileTray = FileTray(shelf: self) }
-            fileTray?.offer(sequence: sequence)
+        case let .fileOffer(sequence): openTray().offer(sequence: sequence)
         case let .fileDragEnded(sequence): fileTray?.ended(sequence)
         case let .edit(edits, reason):
             apply(edits, reason: reason)
