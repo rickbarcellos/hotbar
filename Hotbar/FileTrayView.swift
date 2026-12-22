@@ -13,6 +13,7 @@ final class FileTrayPanel: NSPanel {
         contentView = row
         title = hotbarText("File Tray")
         level = tray.shelf.panel.level
+        collectionBehavior = tray.shelf.panel.collectionBehavior
         animationBehavior = .none
         isOpaque = false
         backgroundColor = .clear
