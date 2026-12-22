@@ -3,10 +3,10 @@ import UniformTypeIdentifiers
 import WebKit
 
 /// The apps on the other end of a tray drag, run as their own process by the tray cases (`hotbar-drive drop-stand-in`).
-/// One window has a zone that reads only file URLs, one that reads only file promises, one to drag a promised file from,
-/// and a web page with an upload field and a drop zone. Every drop is a line in --marker with the name and text it got.
+/// One window has a zone that reads only file URLs, one that reads only file promises, one that reads either, one to drag
+/// a promised file from, and a web page with an upload field and a drop zone. Every drop is a line in --marker with the name and text it got.
 enum DropStandIn {
-    enum Zone: String, CaseIterable { case files, promises, source, field, page }
+    enum Zone: String, CaseIterable { case files, promises, either, source, field, page }
 
     nonisolated static let promisedName = "Promised sample.txt"
     nonisolated static let promisedText = "A promised file for hotbar-drive.\n"
@@ -39,11 +39,12 @@ enum DropStandIn {
     }
 
     static func center(of zone: Zone) -> CGPoint {
-        let f = frame, row = f.height / 3
+        let f = frame, row = f.height / 4
         return switch zone {
         case .files: CGPoint(x: f.minX + column / 2, y: f.minY + row / 2)
         case .promises: CGPoint(x: f.minX + column / 2, y: f.minY + row * 1.5)
-        case .source: CGPoint(x: f.minX + column / 2, y: f.minY + row * 2.5)
+        case .either: CGPoint(x: f.minX + column / 2, y: f.minY + row * 2.5)
+        case .source: CGPoint(x: f.minX + column / 2, y: f.minY + row * 3.5)
         case .field: CGPoint(x: f.minX + column + (f.width - column) / 2, y: f.minY + f.height / 4)
         case .page: CGPoint(x: f.minX + column + (f.width - column) / 2, y: f.minY + f.height * 3 / 4)
         }
@@ -58,11 +59,12 @@ enum DropStandIn {
         let origin = CGPoint(x: frame.minX, y: CGDisplayBounds(CGMainDisplayID()).height - frame.maxY)
         let w = NSWindow(contentRect: NSRect(origin: origin, size: size), styleMask: .borderless, backing: .buffered, defer: false)
         w.level = .floating
+        w.collectionBehavior = .canJoinAllSpaces
         w.isReleasedWhenClosed = false
         window = w
         let content = NSView(frame: NSRect(origin: .zero, size: size))
-        for (i, zone) in [Zone.source, .promises, .files].enumerated() {
-            content.addSubview(ZoneView(zone, frame: NSRect(x: 0, y: Double(i) * size.height / 3, width: column, height: size.height / 3)))
+        for (i, zone) in [Zone.source, .either, .promises, .files].enumerated() {
+            content.addSubview(ZoneView(zone, frame: NSRect(x: 0, y: Double(i) * size.height / 4, width: column, height: size.height / 4)))
         }
         let configuration = WKWebViewConfiguration()
         let messages = PageMessages()
@@ -111,6 +113,7 @@ private final class ZoneView: NSView, NSDraggingSource {
         switch zone {
         case .files: registerForDraggedTypes([.fileURL])
         case .promises: registerForDraggedTypes(NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) })
+        case .either: registerForDraggedTypes([.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) })
         default: break
         }
     }
@@ -128,6 +131,11 @@ private final class ZoneView: NSView, NSDraggingSource {
             let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             DropStandIn.wrote(.files, urls.first, count: urls.count)
             return !urls.isEmpty
+        }
+        if zone == .either {
+            let files = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self, NSFilePromiseReceiver.self]) ?? []
+            DropStandIn.wrote(.either, files.first as? URL, count: files.count)
+            return !files.isEmpty
         }
         guard let receiver = sender.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self])?.first as? NSFilePromiseReceiver else { return false }
         let dir = FileManager.default.temporaryDirectory.appending(path: "hotbar-drive-\(UUID().uuidString)", directoryHint: .isDirectory)

@@ -344,15 +344,15 @@ private func dropOn(_ r: Run, _ standIn: StandIn, _ zone: DropStandIn.Zone, name
     try r.input.mouseUp()
     let drop = try standIn.wait("dropped", after: before, timeout: 5)
     r.check("outside: the stand-in's \(zone.rawValue) zone gets the file", r.dry ? nil : drop?["zone"] as? String == zone.rawValue && drop?["name"] as? String == name
-        && drop?["text"] as? String == String(decoding: text, as: UTF8.self), "\(drop ?? [:]); entered \(standIn.lines.last { $0["event"] as? String == "entered" } ?? [:])")
+        && drop?["count"] as? Int == 1 && drop?["text"] as? String == String(decoding: text, as: UTF8.self), "\(drop ?? [:]); entered \(standIn.lines.last { $0["event"] as? String == "entered" } ?? [:])")
     try expectGone(r, "after a drop on the \(zone.rawValue) zone")
 }
 
-private let otherApps = Case("T5", "file-tray", "A held file lands in an app that reads only files, one that reads only promises, and a web page's upload field and drop zone; Esc and the Trash leave the original alone", blocked: needsHotbar) { r in
+private let otherApps = Case("T5", "file-tray", "A held file lands in an app that reads only files, one that reads only promises, one that reads either and gets it once, and a web page's upload field and drop zone; Esc and the Trash leave the original alone", blocked: needsHotbar) { r in
     try onSmallShelf(r, stayOpen: "untilClicked") {
         try withClearSample(r) { file, _ in
             try withStandIn(r) { standIn in
-                for zone in [DropStandIn.Zone.files, .field, .page, .promises] {
+                for zone in [DropStandIn.Zone.files, .field, .page, .promises, .either] {
                     _ = try dropIn(r, file, .first)
                     try dropOn(r, standIn, zone)
                     expectOriginal(r, file, "after a drop on the \(zone.rawValue) zone")
@@ -519,4 +519,46 @@ private let promisedFile = Case("T8", "file-tray", "A file its app makes only at
     }
 }
 
-let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, promisedFile]
+private let onTheWay = Case("T9", "file-tray", "A file dropped on the Dock icon follows to another desktop and out of the tray on the first drag, and its card stays when an app opens from the shelf", blocked: needsHotbar) { r in
+    let calculatorID = "com.apple.calculator"
+    try onSmallShelf(r, stayOpen: "standard") {
+        try withClearSample(r) { file, _ in
+            try withStandIn(r) { standIn in
+                var m = r.mark()
+                try dropOnDock(r, file)
+                try r.expectShow("dock", since: m)
+                try expectHeld(r, rowSize, "dropped on the Dock icon,")
+                let sw = try r.switchDesktop()
+                do {
+                    r.note("another desktop: shelf \(r.last?.panelVisible == true ? "open" : "closed"), tray \(tray(r, rowSize) != nil ? "row" : tray(r, cardSize) != nil ? "card" : "gone")")
+                    try expectHeld(r, rowSize, "on another desktop,")
+                    try dropOn(r, standIn, .files)
+                    expectOriginal(r, file, "after a drop from another desktop")
+                } catch {
+                    r.input.releaseAll()
+                    try? r.switchBack(sw)
+                    throw error
+                }
+                try r.switchBack(sw)
+                try hideWithShortcut(r)
+
+                guard let e = try dropIn(r, file, .first) else { return }
+                try r.launching([calculatorID]) {
+                    m = r.mark()
+                    try r.clickShelfIcon(0, e)
+                    try r.expectHide("launch", since: m)
+                    try expectHeld(r, cardSize, "after an app opened from the shelf,")
+                    r.observe("card after launch")
+                }
+                _ = try show(r)
+                try expectHeld(r, rowSize, "with the shelf open again,")
+                m = r.mark()
+                try r.esc()
+                try r.expectHide("esc", since: m)
+                r.check("outside: Esc puts the card away", r.dry ? nil : tray(r, cardSize) == nil && tray(r, rowSize) == nil)
+            }
+        }
+    }
+}
+
+let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, promisedFile, onTheWay]
