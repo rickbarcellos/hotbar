@@ -142,6 +142,7 @@ private final class ZoneView: NSView, NSDraggingSource {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         receiver.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: OperationQueue()) { @Sendable url, error in
             Task { @MainActor in
+                DropStandIn.write("received", ["url": url.relativeString, "base": url.baseURL?.absoluteString ?? "", "error": error.map { "\($0)" } ?? ""])
                 DropStandIn.wrote(.promises, error == nil ? url : nil, count: 1)
                 try? FileManager.default.removeItem(at: dir)
             }
@@ -180,8 +181,10 @@ private nonisolated final class PromisedFile: NSObject, NSFilePromiseProviderDel
         do {
             try DropStandIn.promisedText.write(to: url, atomically: false, encoding: .utf8)
             completionHandler(nil)
+            Task { @MainActor in DropStandIn.write("promise_written", ["to": url.path]) }
         } catch {
             completionHandler(error)
+            Task { @MainActor in DropStandIn.write("promise_failed", ["to": url.path, "error": "\(error)"]) }
         }
     }
 }
