@@ -2,11 +2,12 @@
 
 Workflow commands, each ending with one PASS or FAIL line:
   facts SOURCE HEAD OUT live STATUS FILE   revision: read the project and the live feed
-  facts SOURCE HEAD OUT previous BUILD     later jobs: reread the project, keep the approved previous build
+  facts SOURCE HEAD OUT previous BUILD     later jobs: reread the project, keep the previous build
   plan FACTS                               print the canonical plan P for review
-  release FACTS                            Rick approved "HB1 release <H(P)>" for this exact run
-  bind FACTS RECORD ARTIFACT_ID SHA256     write the marker the publish decision binds, and show it in the summary
-  publish FACTS                            Rick approved both decisions for this exact run (marker in MARKER)
+  settings FACTS                           the release and publish environments are protected as Publish.md says
+  run FACTS                                the build job belongs to this exact run, started by Rick from main
+  bind FACTS RECORD ARTIFACT_ID SHA256     write the marker that ties publish to the built files, and tell Rick how to try them
+  publish FACTS                            Rick approved publishing for this exact run
   candidate FACTS ARCHIVE DIR              check the downloaded artifact against the marker in MARKER
 """
 
@@ -31,9 +32,9 @@ BUNDLE = "app.hotbar.Hotbar"
 LAST_BETA = "4"
 ORDER = ("revision", "build", "publish")
 STEPS = {
-    "revision": ["Verify release commit"],
+    "revision": ["Verify release commit", "Verify environment settings"],
     "build": [
-        "Verify signing source", "Verify owner release decision", "Stage the release build",
+        "Verify signing source", "Verify release run", "Stage the release build",
         "Sign verify and notarize", "Retire Apple access", "Sign update archive and feed",
         "Retire update signing access", "Write release record", "Upload candidate",
         "Bind immutable artifact", "Clean signer workspace",
@@ -169,6 +170,20 @@ def plan(env, f, run_id):
     }
 
 
+def settings(p, environments, policies):
+    for name in ("release", "publish"):
+        env = environments[name]
+        check(env["name"] == name and env["can_admins_bypass"] is False
+              and env["deployment_branch_policy"] == {"protected_branches": False, "custom_branch_policies": True}
+              and [(b["type"], b["name"]) for b in policies[name]["branch_policies"]] == [("branch", "main")],
+              name + " environment")
+    check(ident(environments["release"]["id"]) == p["release_environment_id"], "release environment")
+    rules = [r for r in environments["publish"]["protection_rules"] if r["type"] == "required_reviewers"]
+    check(len(rules) == 1 and rules[0]["prevent_self_review"] is False
+          and [(r["type"], ident(r["reviewer"]["id"])) for r in rules[0]["reviewers"]] == [("User", p["owner_id"])],
+          "publish reviewer")
+
+
 def identify(p, run, listing, role, current_check):
     check(role in ("build", "publish"), "role")
     check(ident(run["id"]) == p["run_id"] and ident(run["run_attempt"]) == "1"
@@ -184,9 +199,7 @@ def identify(p, run, listing, role, current_check):
     check(len(rows) == len(indexed) == listing["total_count"]
           and set(ORDER[:position + 1]) <= indexed.keys() <= set(ORDER), "job inventory")
     prefix = f"https://api.github.com/repos/{REPO}/check-runs/"
-    ids = {}
     for name, row in indexed.items():
-        ids[name] = ident(row["id"])
         check(ident(row["run_id"]) == p["run_id"] and row["head_sha"] == p["head"]
               and ident(row["run_attempt"]) == "1", "job source")
         if ORDER.index(name) < position:
@@ -200,7 +213,6 @@ def identify(p, run, listing, role, current_check):
                   and row["check_run_url"] == prefix + ident(current_check), "active job")
         else:
             check(row["status"] in ("waiting", "pending", "queued") and row["conclusion"] is None, "later job")
-    return ids
 
 
 def marker(raw, p):
@@ -216,22 +228,13 @@ def marker(raw, p):
     return m
 
 
-def decision(p, build_job_id, m):
-    return {"plan": p, "build_job_id": ident(build_job_id), "marker": m}
-
-
-def reviews(p, history, q=None):
-    rows = []
+def reviews(p, history):
+    names = []
     for item in history:
         check(item["state"] == "approved" and item["user"]["login"] == OWNER
               and ident(item["user"]["id"]) == p["owner_id"], "owner")
-        check(len(item["environments"]) == 1, "one environment per decision")
-        env = item["environments"][0]
-        rows.append((ident(env["id"]), env["name"], item["comment"]))
-    expected = [(p["release_environment_id"], "release", "HB1 release " + H(p))]
-    if q is not None:
-        expected.append((p["release_environment_id"], "release", "HB1 publish " + H(q)))
-    check(sorted(rows) == sorted(expected), "exact owner reviews")
+        names += [env["name"] for env in item["environments"]]
+    check(names.count("publish") == 1 and set(names) <= {"release", "publish"}, "one owner publish approval")
 
 
 def record(p, out):
@@ -314,21 +317,29 @@ def main(argv):
             if command == "plan":
                 sys.stdout.write(canonical(p).decode() + "\n")
                 return 0
-            if command == "release":
-                run, listing, history = run_state(p)
+            if command == "settings":
+                base = f"/repos/{REPO}/environments/"
+                settings(p, {name: api(base + name) for name in ("release", "publish")},
+                         {name: api(base + name + "/deployment-branch-policies") for name in ("release", "publish")})
+            elif command == "run":
+                run, listing, _ = run_state(p)
                 identify(p, run, listing, "build", env["CURRENT_CHECK"])
-                reviews(p, history)
             elif command == "bind":
                 check(Path(argv[3]).name == "record.json", "record path")
                 m = bind(p, Path(argv[3]).parent, argv[4], argv[5])
                 emit("GITHUB_OUTPUT", ["marker=" + canonical(m).decode()])
-                emit("GITHUB_STEP_SUMMARY", ["Marker M for the owner publish decision:", "", "~~~json",
-                                             canonical(m).decode(), "~~~"])
+                emit("GITHUB_STEP_SUMMARY", [
+                    f"## Hotbar {p['version']} ({p['build']}) is signed and ready to try", "",
+                    f"1. Download `hotbar-release-{p['run_id']}` under **Artifacts** on this page, then open `Hotbar.dmg`.",
+                    "2. If it works, select **Review deployments**, tick **publish** and select **Approve and deploy**."
+                    " Leave the comment empty.",
+                    "3. If it doesn't, select **Reject**. Nothing is published.", "",
+                    f"SHA-256 of `Hotbar.dmg`: `{m['dmg_sha256']}`", "",
+                    "Marker M, which publish checks the files against:", "", "~~~json", canonical(m).decode(), "~~~"])
             elif command == "publish":
-                m = marker(env["MARKER"].encode(), p)
                 run, listing, history = run_state(p)
-                ids = identify(p, run, listing, "publish", env["CURRENT_CHECK"])
-                reviews(p, history, decision(p, ids["build"], m))
+                identify(p, run, listing, "publish", env["CURRENT_CHECK"])
+                reviews(p, history)
             elif command == "candidate":
                 m = marker(env["MARKER"].encode(), p)
                 candidate(p, m, Path(argv[3]).read_bytes(), Path(argv[4]))

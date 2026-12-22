@@ -26,6 +26,7 @@ jobs:
     name: revision
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: read
     if: github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.repository == 'rickbarcellos/hotbar' && github.repository_id == '1486946646' && github.repository_owner_id == '223900509' && github.actor_id == '223900509' && github.actor == 'rickbarcellos' && github.triggering_actor == 'rickbarcellos' && github.ref == 'refs/heads/main' && github.workflow_ref == 'rickbarcellos/hotbar/.github/workflows/public-release.yml@refs/heads/main' && github.workflow_sha == github.sha && !github.event.repository.private
     timeout-minutes: 5
@@ -53,12 +54,20 @@ jobs:
           exit 1
         fi
         {
-          echo "Plan P for the owner release decision:"
+          echo "Release plan P:"
           echo
           echo '~~~json'
           "${gate[@]}" plan "$root/facts.json"
           echo '~~~'
         } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Verify environment settings
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        root="$RUNNER_TEMP/release"
+        python3 -IB "$root/source/Tools/Updates/gate.py" settings "$root/facts.json"
 
   build:
     name: build
@@ -92,14 +101,14 @@ jobs:
         python3 -IB "$root/source/Tools/Updates/gate.py" facts "$root/source" "$GITHUB_SHA" "$root/facts.json" previous "$PREVIOUS_BUILD"
         printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$root/public.txt"
 
-    - name: Verify owner release decision
+    - name: Verify release run
       env:
         GH_TOKEN: ${{ github.token }}
         CURRENT_CHECK: ${{ job.check_run_id }}
       run: |
         set -euo pipefail
         root="$RUNNER_TEMP/release"
-        python3 -IB "$root/source/Tools/Updates/gate.py" release "$root/facts.json"
+        python3 -IB "$root/source/Tools/Updates/gate.py" run "$root/facts.json"
         python3 -IB "$root/source/Tools/Updates/gate.py" plan "$root/facts.json" > "$root/plan.json"
 
     - name: Stage the release build
@@ -332,7 +341,7 @@ jobs:
     name: publish
     runs-on: ubuntu-24.04
     needs: [revision, build]
-    environment: release
+    environment: publish
     if: github.run_attempt == '1' && needs.build.result == 'success'
     permissions:
       actions: read
@@ -359,7 +368,6 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         CURRENT_CHECK: ${{ job.check_run_id }}
-        MARKER: ${{ needs.build.outputs.marker }}
       run: |
         set -euo pipefail
         root="$RUNNER_TEMP/publish"
