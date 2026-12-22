@@ -884,14 +884,17 @@ final class Run {
     }
 
     /// Presses the copy's icon in its Finder window and drags it 30 pt, so Finder starts a drag session. The button stays
-    /// down. A Finder drag starts only on a Finder window.
+    /// down. A Finder drag starts only on a Finder window. The first one on a fresh Mac can take a second to begin, and
+    /// moving on before it has begun drags nothing.
     func startFinderDrag(_ copy: FinderCopy) throws {
         let p = try finderItem(copy)
         try require(.finder, at: p, "a Finder drag")
+        let drags = NSPasteboard(name: .drag).changeCount
         try input.move(to: p)
         try input.mouseDown(at: p)
         try pause(0.2)
         try input.drag(to: CGPoint(x: p.x + 30, y: p.y), duration: 0.1)
+        if !dry, try !waitUntil(3, { NSPasteboard(name: .drag).changeCount != drags }) { record("finder-drag", ["began": false]) }
         try pause(0.2)
     }
 

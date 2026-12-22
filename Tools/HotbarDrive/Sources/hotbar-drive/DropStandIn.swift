@@ -10,7 +10,7 @@ enum DropStandIn {
 
     nonisolated static let promisedName = "Promised sample.txt"
     nonisolated static let promisedText = "A promised file for hotbar-drive.\n"
-    static let size = CGSize(width: 520, height: 300)
+    static let size = CGSize(width: 500, height: 300)
     private static let column = 200.0
     private static var marker: FileHandle?
     private static var window: NSWindow?
@@ -35,7 +35,7 @@ enum DropStandIn {
     /// Beside the case's Finder window and above the shelf, in CG points.
     static var frame: CGRect {
         let main = CGDisplayBounds(CGMainDisplayID())
-        return CGRect(x: main.maxX - size.width - 16, y: main.minY + 40, width: size.width, height: size.height)
+        return CGRect(x: main.maxX - size.width - 4, y: main.minY + 40, width: size.width, height: size.height)
     }
 
     static func center(of zone: Zone) -> CGPoint {
