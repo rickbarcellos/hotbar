@@ -1,15 +1,12 @@
 import AppKit
-import UniformTypeIdentifiers
 import WebKit
 
 /// The apps on the other end of a tray drag, run as their own process by the tray cases (`hotbar-drive drop-stand-in`).
-/// One window has a zone that reads only file URLs, one that reads only file promises, one that reads either, one to drag
-/// a promised file from, and a web page with an upload field and a drop zone. Every drop is a line in --marker with the name and text it got.
+/// One window has a zone that reads only file URLs, one that reads only file promises, one that reads either, and a
+/// web page with an upload field and a drop zone. Every drop is a line in --marker with the name and text it got.
 enum DropStandIn {
-    enum Zone: String, CaseIterable { case files, promises, either, source, field, page }
+    enum Zone: String, CaseIterable { case files, promises, either, field, page }
 
-    nonisolated static let promisedName = "Promised sample.txt"
-    nonisolated static let promisedText = "A promised file for hotbar-drive.\n"
     static let size = CGSize(width: 500, height: 300)
     private static let column = 200.0
     private static var marker: FileHandle?
@@ -40,12 +37,11 @@ enum DropStandIn {
     }
 
     static func center(of zone: Zone) -> CGPoint {
-        let f = frame, row = f.height / 4
+        let f = frame, row = f.height / 3
         return switch zone {
         case .files: CGPoint(x: f.minX + column / 2, y: f.minY + row / 2)
         case .promises: CGPoint(x: f.minX + column / 2, y: f.minY + row * 1.5)
         case .either: CGPoint(x: f.minX + column / 2, y: f.minY + row * 2.5)
-        case .source: CGPoint(x: f.minX + column / 2, y: f.minY + row * 3.5)
         case .field: CGPoint(x: f.minX + column + (f.width - column) / 2, y: f.minY + f.height / 4)
         case .page: CGPoint(x: f.minX + column + (f.width - column) / 2, y: f.minY + f.height * 3 / 4)
         }
@@ -64,8 +60,8 @@ enum DropStandIn {
         w.isReleasedWhenClosed = false
         window = w
         let content = NSView(frame: NSRect(origin: .zero, size: size))
-        for (i, zone) in [Zone.source, .either, .promises, .files].enumerated() {
-            content.addSubview(ZoneView(zone, frame: NSRect(x: 0, y: Double(i) * size.height / 4, width: column, height: size.height / 4)))
+        for (i, zone) in [Zone.either, .promises, .files].enumerated() {
+            content.addSubview(ZoneView(zone, frame: NSRect(x: 0, y: Double(i) * size.height / 3, width: column, height: size.height / 3)))
         }
         let configuration = WKWebViewConfiguration()
         let messages = PageMessages()
@@ -100,10 +96,8 @@ private final class PageMessages: NSObject, WKScriptMessageHandler, WKNavigation
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { DropStandIn.write("ready", ["pid": Int(getpid())]) }
 }
 
-private final class ZoneView: NSView, NSDraggingSource {
+private final class ZoneView: NSView {
     private let zone: DropStandIn.Zone
-    private let promise = PromisedFile()
-    private var pressed = false
 
     init(_ zone: DropStandIn.Zone, frame: NSRect) {
         self.zone = zone
@@ -120,7 +114,6 @@ private final class ZoneView: NSView, NSDraggingSource {
     }
 
     required init?(coder: NSCoder) { nil }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         DropStandIn.write("entered", ["zone": zone.rawValue, "types": sender.draggingPasteboard.types?.map(\.rawValue) ?? [], "mask": sender.draggingSourceOperationMask.rawValue])
@@ -143,49 +136,10 @@ private final class ZoneView: NSView, NSDraggingSource {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         receiver.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: OperationQueue()) { @Sendable url, error in
             Task { @MainActor in
-                DropStandIn.write("received", ["url": url.relativeString, "base": url.baseURL?.absoluteString ?? "", "error": error.map { "\($0)" } ?? ""])
                 DropStandIn.wrote(.promises, error == nil ? url : nil, count: 1)
                 try? FileManager.default.removeItem(at: dir)
             }
         }
         return true
-    }
-
-    override func mouseDown(with event: NSEvent) { pressed = zone == .source }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard pressed else { return }
-        pressed = false
-        let item = NSDraggingItem(pasteboardWriter: NSFilePromiseProvider(fileType: UTType.plainText.identifier, delegate: promise))
-        item.setDraggingFrame(NSRect(origin: convert(event.locationInWindow, from: nil), size: NSSize(width: 32, height: 32)), contents: NSImage(systemSymbolName: "doc", accessibilityDescription: nil))
-        beginDraggingSession(with: [item], event: event, source: self)
-        DropStandIn.write("drag_began", [:])
-    }
-
-    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
-
-    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        DropStandIn.write("drag_ended", ["operation": operation.rawValue])
-    }
-}
-
-private nonisolated final class PromisedFile: NSObject, NSFilePromiseProviderDelegate {
-    private let queue = OperationQueue()
-
-    func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { queue }
-
-    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-        DropStandIn.promisedName
-    }
-
-    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
-        do {
-            try DropStandIn.promisedText.write(to: url, atomically: false, encoding: .utf8)
-            completionHandler(nil)
-            Task { @MainActor in DropStandIn.write("promise_written", ["to": url.path]) }
-        } catch {
-            completionHandler(error)
-            Task { @MainActor in DropStandIn.write("promise_failed", ["to": url.path, "error": "\(error)"]) }
-        }
     }
 }

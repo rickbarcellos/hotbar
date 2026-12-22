@@ -12,10 +12,9 @@ Drag one file from Finder and open the shelf with its shortcut. Move across the 
 - `T3` holds a file, then checks the row and the card on another desktop and over a full-screen app.
 - `T4` measures whether a file dragged from `~/Library/Messages` can be held. The answer is a note, not a pass condition. It runs only on the hosted Mac.
 - `T5` drops a held file on a stand-in's four receivers: files only, promises only, either kind, and a WebKit page's upload field and drop zone. Each must get one file with the right name and text. Then Esc cancels a drag, and a drop on the Trash leaves the original alone.
-- `T6` makes the same page drops in Chrome, then drags an image from the page into the tray, which Chrome makes at the drop. Slack runs on Chromium, so this is the nearest check to it.
+- `T6` makes the same page drops in Chrome, then drags an image from the page into the tray and back. Chrome makes the image's file only at the drop, as Mail does with an attachment. Slack runs on Chromium, so this is the nearest check to it.
 - `T7` drops files on the Dock icon with the shelf closed, open and not running, over a held file, then a folder and two files at once.
-- `T8` drags in a file its app makes only at the drop, as Mail does, then drops it on the files-only receiver.
-- `T9` drops a file on the Dock icon, switches desktops and drags it out at once. Then an app opened from the shelf leaves the card, and Esc puts it away.
+- `T8` drops a file on the Dock icon, switches desktops and drags it out at once. Then an app opened from the shelf leaves the card, and Esc puts it away.
 - A1, A3, A4, A5 and K7 exercise ordinary shelf and Companion behavior. They do not prove Finder transfers.
 
 ## How to get to it (user POV)
@@ -34,8 +33,8 @@ Use a disposable hosted Mac and generated fixtures only. Run the baseline cases 
 - **Out again.** T1 clicks in Finder (`hide` `outside_click`), then drags the card's icon onto the folder Out. The copy must have the same bytes, quarantine and download source, and no unknown attribute. The original must not change, and the card must go.
 - **Desktops.** Run `run T3`. The tray's window must be in CGWindowList, which lists only what is on screen here, with no Space switch.
 - **Messages.** Run `run T4` and read its note.
-- **Other apps.** Run `run T5 T6 T8`. `hotbar-drive drop-stand-in` runs as its own process and writes each drop to `stand-ins/<case>-drops.jsonl`. An `entered` line lists the types the drag carried. Chrome's page reports through its window title.
-- **The Dock icon.** Run `run T7 T9`. The drop must log `show` with trigger `dock`. T7 also asks LaunchServices which apps open the file, and Hotbar must not be one.
+- **Other apps.** Run `run T5 T6`. `hotbar-drive drop-stand-in` runs as its own process and writes each drop to `stand-ins/<case>-drops.jsonl`. An `entered` line lists the types the drag carried. Chrome's page reports through its window title.
+- **The Dock icon.** Run `run T7 T8`. The drop must log `show` with trigger `dock`. T7 also asks LaunchServices which apps open the file, and Hotbar must not be one.
 
 For a manual transfer check, require evidence of Finder focus and the same window, a real first-click folder change, the provider's destination and callback order, and independent checks of both files. Never confirm Replace. Stop on a prompt or a destination mismatch.
 

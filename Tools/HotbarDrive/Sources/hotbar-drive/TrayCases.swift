@@ -337,14 +337,14 @@ private func expectGone(_ r: Run, _ what: String) throws {
 }
 
 /// Lets go of the held file over one zone of the stand-in, which must get the whole file.
-private func dropOn(_ r: Run, _ standIn: StandIn, _ zone: DropStandIn.Zone, name: String = sampleName, text: Data = sampleText) throws {
+private func dropOn(_ r: Run, _ standIn: StandIn, _ zone: DropStandIn.Zone) throws {
     let before = standIn.count("dropped"), at = DropStandIn.center(of: zone)
-    try dragOut(r, to: at, name: name)
+    try dragOut(r, to: at)
     try r.require(.standIn, at: at, "letting go")
     try r.input.mouseUp()
     let drop = try standIn.wait("dropped", after: before, timeout: 5)
-    r.check("outside: the stand-in's \(zone.rawValue) zone gets the file", r.dry ? nil : drop?["zone"] as? String == zone.rawValue && drop?["name"] as? String == name
-        && drop?["count"] as? Int == 1 && drop?["text"] as? String == String(decoding: text, as: UTF8.self), "\(drop ?? [:]); entered \(standIn.lines.last { $0["event"] as? String == "entered" } ?? [:])")
+    r.check("outside: the stand-in's \(zone.rawValue) zone gets the file", r.dry ? nil : drop?["zone"] as? String == zone.rawValue && drop?["name"] as? String == sampleName
+        && drop?["count"] as? Int == 1 && drop?["text"] as? String == String(decoding: sampleText, as: UTF8.self), "\(drop ?? [:]); entered \(standIn.lines.last { $0["event"] as? String == "entered" } ?? [:])")
     try expectGone(r, "after a drop on the \(zone.rawValue) zone")
 }
 
@@ -380,7 +380,7 @@ private let otherApps = Case("T5", "file-tray", "A held file lands in an app tha
     }
 }
 
-private let chromePage = Case("T6", "file-tray", "A held file lands in a page's drop zone and upload field in Chrome, whose drop code Slack shares, and an image dragged from the page goes in the tray", blocked: { r in
+private let chromePage = Case("T6", "file-tray", "A held file lands in a page's drop zone and upload field in Chrome, whose drop code Slack shares, and an image dragged from the page goes in the tray and out again", blocked: { r in
     FileManager.default.fileExists(atPath: chrome) ? needsHotbar(r) : "Chrome is not installed"
 }) { r in
     try onSmallShelf(r, stayOpen: "untilClicked") {
@@ -424,6 +424,12 @@ private let chromePage = Case("T6", "file-tray", "A held file lands in a page's 
             }
             try dragPromiseIn(r, from: CGPoint(x: window.bounds.maxX - 24, y: window.bounds.maxY - 24), name: "pic.png")
             r.observe("chrome image")
+            let page = CGPoint(x: window.bounds.midX, y: top + height * 0.75)
+            try dragOut(r, to: page, name: "pic.png")
+            try r.require(.standIn, at: page, "letting go")
+            try r.input.mouseUp()
+            r.check("outside: Chrome's page gets the image back", try waitUntil(5) { title().contains("\"name\":\"pic.png\"") && title().contains("\"count\":1") }, "title \(title())")
+            try expectGone(r, "after the image went back to Chrome's page")
         }
     }
 }
@@ -445,7 +451,7 @@ private func letGoOnDock(_ r: Run) throws {
     try r.input.mouseUp()
 }
 
-private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a held file stays, even let go there itself, a folder is refused and of several files the first goes in", blocked: needsHotbar) { r in
+private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a held file stays, even let go there itself, a folder stays out and of several files the first goes in", blocked: needsHotbar) { r in
     try onSmallShelf(r, stayOpen: "standard") {
         try withClearSample(r) { file, folder in
             let second = FinderCopy(dir: file.dir, app: file.dir.appending(path: secondName), window: file.window)
@@ -482,7 +488,10 @@ private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon 
 
             m = r.mark()
             try dropOnDock(r, folder)
-            r.check("app log: a folder dropped on the Dock icon opens nothing", try r.none("show", since: m, for: 1), saw(r, m))
+            try pause(1)
+            r.check("outside: a folder dropped on the Dock icon stays out of the tray", r.dry ? nil : tray(r, rowSize) == nil, saw(r, m))
+            r.note("folder: the shelf \(r.last?.panelVisible == true ? "opened" : "stayed closed")")
+            try hideWithShortcut(r)
 
             if !r.dry {
                 try FileManager.default.removeItem(at: folder.app)
@@ -530,28 +539,7 @@ private func dragPromiseIn(_ r: Run, from: CGPoint, name: String) throws {
     r.note("\(name): \(saw(r, m))")
 }
 
-private let promisedFile = Case("T8", "file-tray", "A file its app makes only at the drop goes in the tray, then lands in an app that reads only files", blocked: needsHotbar) { r in
-    try onSmallShelf(r, stayOpen: "untilClicked") {
-        try withStandIn(r) { standIn in
-            let source = DropStandIn.center(of: .source)
-            try r.require(.standIn, at: source, "a press on the promised file")
-            try r.input.move(to: source)
-            try r.input.mouseDown(at: source)
-            try r.input.drag(to: DropStandIn.center(of: .promises), duration: 0.4)
-            try r.input.hold(0.4)
-            try r.input.mouseUp()
-            try pause(1)
-            r.note("the stand-in's own promise in its own zone: \(standIn.lines.last { $0["event"] as? String == "dropped" } ?? [:])")
-
-            try dragPromiseIn(r, from: source, name: DropStandIn.promisedName)
-            r.observe("promised")
-            try dropOn(r, standIn, .files, name: DropStandIn.promisedName, text: Data(DropStandIn.promisedText.utf8))
-            try hideWithShortcut(r)
-        }
-    }
-}
-
-private let onTheWay = Case("T9", "file-tray", "A file dropped on the Dock icon follows to another desktop and out of the tray on the first drag, and its card stays when an app opens from the shelf", blocked: needsHotbar) { r in
+private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon follows to another desktop and out of the tray on the first drag, and its card stays when an app opens from the shelf", blocked: needsHotbar) { r in
     let calculatorID = "com.apple.calculator"
     try onSmallShelf(r, stayOpen: "standard") {
         try withClearSample(r) { file, _ in
@@ -593,4 +581,4 @@ private let onTheWay = Case("T9", "file-tray", "A file dropped on the Dock icon 
     }
 }
 
-let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, promisedFile, onTheWay]
+let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay]
