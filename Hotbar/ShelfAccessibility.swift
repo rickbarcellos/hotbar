@@ -71,6 +71,15 @@ extension ShelfView {
             }
             elements.append(tile)
         }
+        if display == nil, let frame = strip.slotFrame {
+            let slot = ShelfPressElement()
+            slot.setAccessibilityRole(.button)
+            slot.setAccessibilityLabel(hotbarText("Add App…"))
+            slot.setAccessibilityFrameInParentSpace(frame)
+            slot.setAccessibilityParent(self)
+            slot.press = { [weak self] in self?.onEvent?(.addApp) }
+            elements.append(slot)
+        }
         return elements
     }
 }

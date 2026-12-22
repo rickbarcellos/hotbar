@@ -23,13 +23,13 @@ final class ShelfPanel: NSPanel {
 
     override var canBecomeKey: Bool { !warming }
 
-    /// Pinned, the shelf floats above other windows and takes keys only when a click needs them (architecture.md,
-    /// Panel level). Set when the setting changes, never while opening.
-    func setPinned(_ pinned: Bool) {
-        let level: NSWindow.Level = pinned ? .floating : .popUpMenu
-        guard level != self.level else { return }
-        self.level = level
-        becomesKeyOnlyIfNeeded = pinned
+    /// Kept open, the shelf floats above other windows (architecture.md, Panel level). Click Hotbar takes keys only when a
+    /// click needs them; while adding, any click on the shelf takes them, so Esc closes it. Set when the setting changes or
+    /// adding starts or ends.
+    func setFloats(_ floats: Bool, keyOnlyIfNeeded: Bool) {
+        becomesKeyOnlyIfNeeded = keyOnlyIfNeeded
+        let level: NSWindow.Level = floats ? .floating : .popUpMenu
+        if level != self.level { self.level = level }
     }
 
     /// The shelf sees every key first, so Esc, arrows, Return and number keys work while the search field has the keys.

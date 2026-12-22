@@ -570,6 +570,21 @@ private func answer(_ r: Run, _ prompt: HotbarWindow?, _ name: String, reason: S
     try r.expectWindowGone("update question", prompt) { r.updatePromptWindow }
 }
 
+/// Setup skipped First page, so the shelf shows an empty page and is adding apps, with Done in place of the header's
+/// buttons. A click on Done brings them back and leaves the shelf open.
+private func doneAdding(_ r: Run, shelf e: StateEvent?) throws {
+    let shelf = r.dry ? nil : r.shelfAX(e)
+    let m = r.mark()
+    guard try r.click(shelf?.control("Done", roles: [kAXButtonRole]), "the shelf's Done button", in: shelf, on: .shelf) else { return }
+    let ended = try r.next("adding_ended", since: m)
+    r.check("app log: adding_ended, reason done", ended.map { $0.reason == "done" }, ended?.summary ?? "no adding_ended within 1.5 s; \(saw(r, m))")
+    r.check("app log: Done leaves the shelf open", try r.none("hide", since: m, for: 0.3), saw(r, m))
+    let after = r.dry ? nil : r.shelfAX(e)
+    r.check("AX: Search, Filter and Settings are back, and Done is gone",
+            r.dry ? nil : after.map { s in ["Search", "Filter", "Settings"].allSatisfy { s.control($0, roles: [kAXButtonRole]) != nil } && s.control("Done", roles: [kAXButtonRole]) == nil },
+            after?.texts.joined(separator: " | ") ?? "no shelf in the AX tree")
+}
+
 /// The shelf's gear opens Settings, whose General tab shows the switch the question wrote; then Settings closes.
 private func expectSwitch(_ r: Run, shelf e: StateEvent?, on: Bool) throws {
     let shelf = r.dry ? nil : r.shelfAX(e)
@@ -615,6 +630,7 @@ private let askTurnOn = Case("U5", "updates", "After setup Hotbar asks once; Tur
             order.firstIndex { $0.event == "became_key" }.map { $0 > closed }
         }, saw(r, a))
         try expectStored(r, "allowed")
+        try doneAdding(r, shelf: shelf)
         try expectSwitch(r, shelf: shelf, on: true)
         try relaunchAsksNothing(r, file)
     }
@@ -641,6 +657,7 @@ private let askLater = Case("U6", "updates", "Unanswered, it asks once at the ne
         let d = r.mark()
         _ = try r.clickDock()
         let shelf = try r.expectShow("dock", since: d)
+        try doneAdding(r, shelf: shelf)
         try expectSwitch(r, shelf: shelf, on: false)
         try relaunchAsksNothing(r, file)
     }

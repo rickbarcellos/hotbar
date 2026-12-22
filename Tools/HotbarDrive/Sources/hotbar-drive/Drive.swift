@@ -81,9 +81,9 @@ struct Env {
 }
 
 /// Where a press may land. window is Hotbar's Settings or Feedback window, menu any menu Hotbar shows (the filter menu,
-/// a menu-bar menu), menuBar an item of Hotbar's menu bar while Hotbar is the menu-bar app, and dockBand bare desktop or
-/// the Dock's own background beside its icons (B7).
-enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover, window, menu, menuBar, dockBand }
+/// a menu-bar menu), menuBar an item of Hotbar's menu bar while Hotbar is the menu-bar app, textEditMenuBar the same for
+/// this run's TextEdit, and dockBand bare desktop or the Dock's own background beside its icons (B7).
+enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover, window, menu, menuBar, textEditMenuBar, dockBand }
 
 /// One item of the page menu, read from the app's AX tree.
 struct PageMenuItem {
@@ -393,10 +393,10 @@ final class Run {
     /// The click rule for any press or release at p: the window on top there must be the target's.
     func require(_ target: ClickTarget, at p: CGPoint, _ what: String) throws {
         guard !dry else { return }
-        if target == .menuBar {
-            let el = AX.element(at: p)
-            guard World.frontmost()?.pid == targetPID, let el, AX.pid(el) == targetPID, AX.role(el) == kAXMenuBarItemRole else {
-                throw DriveError.refused("\(what) at \(point(p)) would not land on Hotbar's menu bar (frontmost \(World.frontmost()?.bundle ?? "?"), element \(el.map { "\(AX.role($0)) of pid \(AX.pid($0))" } ?? "none"))")
+        if target == .menuBar || target == .textEditMenuBar {
+            let el = AX.element(at: p), pid = target == .menuBar ? targetPID : textPID
+            guard World.frontmost()?.pid == pid, let el, AX.pid(el) == pid, AX.role(el) == kAXMenuBarItemRole else {
+                throw DriveError.refused("\(what) at \(point(p)) would not land on \(target.rawValue) (frontmost \(World.frontmost()?.bundle ?? "?"), element \(el.map { "\(AX.role($0)) of pid \(AX.pid($0))" } ?? "none"))")
             }
             return
         }
@@ -420,7 +420,7 @@ final class Run {
         case .popover: w?.pid == targetPID && w?.id != shelfWindow(openState(since: launchMark))?.id
         case .window: w.map { $0.pid == targetPID && $0.layer == 0 && $0.id != shelfWindow(openState(since: launchMark))?.id } ?? false
         case .menu: w.map(isPageMenu) ?? false
-        case .menuBar: false
+        case .menuBar, .textEditMenuBar: false
         case .dockBand: w == nil || w?.pid == World.dockPID
         }
     }

@@ -1,12 +1,13 @@
 import AppKit
 import HotbarCore
 
-/// The header's controls over the page title row (Paper 1, 4, 14c, 14d): Search, Filter and Settings buttons on the
-/// right; with a filter, its title and ×; while searching, the field with its magnifier, the filter's token and the esc
-/// key cap. The page title and chevron are the page strip's own layers and hide while either shows.
+/// The header's controls over the page title row (Paper 1, 4, 14c, 14d): Add apps, Search, Filter and Settings buttons
+/// on the right, or Stays open and Done in their place while adding; with a filter, its title and ×; while searching,
+/// the field with its magnifier, the filter's token and the esc key cap. The page title and chevron are the page strip's
+/// own layers and hide while either shows.
 final class ShelfHeader: NSView, NSTextFieldDelegate {
     enum Action {
-        case search, filter, settings, clearFilter
+        case search, filter, settings, clearFilter, add, done
         case text(String)
     }
 
@@ -22,6 +23,9 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
     let searchButton = ShelfHeader.headerButton(ShelfGlyph.search, label: hotbarText("Search"))
     let filterButton = ShelfHeader.headerButton(ShelfGlyph.filter, label: hotbarText("Filter"))
     let settingsButton = ShelfHeader.headerButton(ShelfGlyph.gear, label: hotbarText("Settings"))
+    private let addButton = ShelfHeader.headerButton(ShelfGlyph.plus, label: hotbarText("Add apps"))
+    private let doneButton = ShelfView.pillButton(hotbarText("Done"), primary: true)
+    private let staysOpen = NSTextField(labelWithString: hotbarText("Stays open"))
     let field = NSTextField()
     private let magnifier = NSImageView(image: ShelfGlyph.field)
     private let esc = NSView()
@@ -32,13 +36,19 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
     private let filterTitle = NSTextField(labelWithString: "")
     private let titleClear = ShelfHeader.clearButton(side: 20, glyph: 8)
     private(set) var searching = false
+    var adding = false {
+        didSet { if adding != oldValue { showControls() } }
+    }
+    var canAdd = false {
+        didSet { if canAdd != oldValue { showControls() } }
+    }
     private var filterActive = false
     private var accent = Colorway.original.accent
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         let right = frame.width - Self.inset
-        for (index, button) in [settingsButton, filterButton, searchButton].enumerated() {
+        for (index, button) in [settingsButton, filterButton, searchButton, addButton].enumerated() {
             button.frame = NSRect(x: right - 28 - CGFloat(index) * 34, y: (frame.height - 28) / 2, width: 28, height: 28)
             button.target = self
             addSubview(button)
@@ -46,6 +56,17 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
         searchButton.action = #selector(pickSearch)
         filterButton.action = #selector(pickFilter)
         settingsButton.action = #selector(pickSettings)
+        addButton.action = #selector(pickAdd)
+
+        doneButton.frame.origin = NSPoint(x: right - doneButton.frame.width, y: (frame.height - doneButton.frame.height) / 2)
+        doneButton.target = self
+        doneButton.action = #selector(pickDone)
+        addSubview(doneButton)
+        staysOpen.font = .systemFont(ofSize: 13)
+        staysOpen.textColor = Self.secondary
+        staysOpen.sizeToFit()
+        staysOpen.frame.origin = NSPoint(x: doneButton.frame.minX - 12 - staysOpen.frame.width, y: ((frame.height - staysOpen.frame.height) / 2).rounded())
+        addSubview(staysOpen)
 
         magnifier.frame = NSRect(x: Self.inset, y: (frame.height - 16) / 2, width: 16, height: 16)
         magnifier.contentTintColor = Self.grey300
@@ -115,7 +136,7 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
         self.searching = searching
         self.accent = accent
         filterActive = filter != nil
-        for button in [searchButton, filterButton, settingsButton] { button.isHidden = searching }
+        showControls()
         magnifier.isHidden = !searching
         field.isHidden = !searching
         esc.isHidden = !searching
@@ -146,6 +167,12 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
         }
     }
 
+    private func showControls() {
+        for button in [searchButton, filterButton, settingsButton] { button.isHidden = searching || adding }
+        addButton.isHidden = searching || adding || !canAdd
+        for view in [doneButton, staysOpen] { view.isHidden = searching || !adding }
+    }
+
     /// The filter button sits on the selected fill with its glyph in the page's accent while a filter applies or its menu
     /// is open (Paper 14b, 14c).
     func setFilterHighlight(_ on: Bool) {
@@ -168,6 +195,8 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
     @objc private func pickSearch() { onAction?(.search) }
     @objc private func pickFilter() { onAction?(.filter) }
     @objc private func pickSettings() { onAction?(.settings) }
+    @objc private func pickAdd() { onAction?(.add) }
+    @objc private func pickDone() { onAction?(.done) }
     @objc private func pickClear() { onAction?(.clearFilter) }
 
     /// A 28 pt button with a 16 pt glyph in the secondary label colour (Paper 15, Controls).

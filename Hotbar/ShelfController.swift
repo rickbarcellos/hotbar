@@ -38,15 +38,15 @@ final class ShelfController {
     private var dockAnchors: [CGDirectDisplayID: CGPoint] = [:]
     /// Free placement's origin per display, relative to the screen's bottom-left corner, saved when a drag ends.
     private var freeOrigins = ShelfController.readFreeOrigins()
-    private var outsideClickMonitor: Any?
-    private var mouseUpMonitor: Any?
+    private var outsideMouseMonitor: Any?
+    private var outsidePress: OutsidePress?
     /// Closes on Pointer leaves: the leave rule, the tracking area's owner and the check due when the wait ends.
     private var pointerStay: PointerStay?
     private var pointerWatcher: PointerWatcher?
     private var pointerMonitor: Any?
     private var pointerInside = false
     private var pointerCheck: DispatchWorkItem?
-    /// The page menu, a context menu or an icon drag is up: Pointer leaves waits for it to end.
+    /// The page menu, a context menu or a drag over the shelf is up: Pointer leaves waits for it to end.
     private var menuOpen = false
     private var dragging = false
     private var fileTray: FileTray?
@@ -155,7 +155,9 @@ final class ShelfController {
 
     /// Onboarding finished with the shelf open: it takes keyboard focus as if just opened.
     func takeKeyIfShown() {
-        if state.isShown { panel.makeKey() }
+        guard state.isShown else { return }
+        panel.makeKey()
+        turned(to: lastPage)
     }
 
     // MARK: Show and hide
@@ -167,10 +169,11 @@ final class ShelfController {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         view.open(on: page)
+        lastPage = page
+        if takesKeyOnShow { turned(to: page) }
         CATransaction.commit()
         panel.orderFrontRegardless()
         finishShowPending = true
-        lastPage = page
         signposter.endInterval("show", interval)
         stateLog?.record(.show, trigger: trigger, page: pages[page].id)
     }
@@ -184,7 +187,7 @@ final class ShelfController {
         CATransaction.commit()
     }
 
-    /// makeKey and the outside-click monitor are WindowServer round trips the first frame doesn't need.
+    /// makeKey and the outside-mouse monitor are WindowServer round trips the first frame doesn't need.
     private func finishShow() {
         guard state.isShown else { return }
         let interval = signposter.beginInterval("finishShow", id: signposter.makeSignpostID())
@@ -193,12 +196,12 @@ final class ShelfController {
         takesKeyOnShow = true
         view.syncMenu()
         countAskDay()
-        if outsideClickMonitor == nil {
-            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
-                [weak self] event in self?.outsideClick(event)
+        if outsideMouseMonitor == nil {
+            outsideMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown, .otherMouseDown]) {
+                [weak self] event in self?.outsideMouse(event)
             }
         }
-        if library.settings.stayOpen.closesWhenPointerLeaves { watchPointer() }
+        if stayOpen.closesWhenPointerLeaves { watchPointer() }
         fileTray?.showRow()
         signposter.endInterval("finishShow", interval)
     }
@@ -210,15 +213,17 @@ final class ShelfController {
     /// opens next.
     private func hide(_ dismissal: Dismissal, logged: String? = nil, handsBack: Bool = true) {
         finishShowPending = false
-        if let monitor = outsideClickMonitor {
+        if let monitor = outsideMouseMonitor {
             NSEvent.removeMonitor(monitor)
-            outsideClickMonitor = nil
+            outsideMouseMonitor = nil
         }
+        outsidePress = nil
         stopWatchingPointer()
         closePopover()
         panel.orderOut(nil)
         endSession()
         view.reset()
+        syncAdding("close")
         stateLog?.record(.hide, reason: logged ?? dismissal.reason.rawValue, page: pages[lastPage].id)
         decideAskCard()
         switch dismissal {
@@ -231,45 +236,61 @@ final class ShelfController {
         onHide?(dismissal.reason)
     }
 
-    /// Only a left press in the Dock band can be a Dock click on Hotbar, so only it arms the swallow window. A right or
-    /// middle press there still hands focus back, but never waits for a left mouse-up that belongs to a later click.
-    /// A shelf kept until clicked stays open (Paper 20l); a click on Hotbar's Dock icon then closes it as a trigger.
-    private func outsideClick(_ event: NSEvent) {
-        guard !ignoresOutsideClicks, library.settings.stayOpen.closesOnOutsideClick else { return }
+    /// A left press outside may be the start of a drag onto the shelf, so the shelf waits for the button to come up. The
+    /// other buttons, and a press on the menu bar, close it as they go down: nothing there drags, and a menu is opening. A
+    /// shelf kept until clicked stays open (Paper 20l); a click on Hotbar's Dock icon then closes it as a trigger.
+    private func outsideMouse(_ event: NSEvent) {
+        if event.type == .leftMouseUp { return outsideRelease(at: event.timestamp) }
+        guard !ignoresOutsideClicks, stayOpen.closesOnOutsideClick else { return }
         let pointer = NSEvent.mouseLocation
-        let inDockBand = Self.screen(containing: pointer).map { band(on: $0).contains(pointer) } ?? false
-        let armed = inDockBand && event.type == .leftMouseDown
-        guard state.dismiss(.outsideClick(inDockBand: armed, at: event.timestamp)) else { return }
-        if armed { watchMouseUp() }
-        hide(.outsideClick(inDockBand: inDockBand, at: event.timestamp))
+        let screen = Self.screen(containing: pointer)
+        let inDockBand = screen.map { band(on: $0).contains(pointer) } ?? false
+        let inMenuBar = screen.map { pointer.y >= $0.visibleFrame.maxY } ?? false
+        guard event.type == .leftMouseDown, !inMenuBar else {
+            guard state.dismiss(.outsideClick(inDockBand: false, at: event.timestamp)) else { return }
+            return hide(.outsideClick(inDockBand: inDockBand, at: event.timestamp))
+        }
+        outsidePress = OutsidePress(inDockBand: inDockBand, at: event.timestamp, dragCount: Self.dragCount)
+        if inDockBand { activatePreviousApp() }
     }
 
-    /// The Dock sends its reopen after the click's mouse-up, so the swallow window runs from there.
-    private func watchMouseUp() {
-        if let monitor = mouseUpMonitor { NSEvent.removeMonitor(monitor) }
-        mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-            guard let self else { return }
-            state.mouseUp(at: event.timestamp)
-            if let monitor = mouseUpMonitor { NSEvent.removeMonitor(monitor) }
-            mouseUpMonitor = nil
+    /// The button came up: a click closes the shelf, and a drag leaves it as it was. Only a left click in the Dock band can
+    /// be a Dock click on Hotbar, so only it arms the swallow window, which runs from here because the Dock sends its
+    /// reopen after the mouse-up.
+    private func outsideRelease(at time: TimeInterval) {
+        guard let press = outsidePress else { return }
+        outsidePress = nil
+        guard stayOpen.closesOnOutsideClick, press.isClick(dragCount: Self.dragCount) else {
+            if pointerStay?.armed == true { recheckPointer() }
+            return
         }
+        let dismissal = Dismissal.outsideClick(inDockBand: press.inDockBand, at: press.at)
+        guard state.dismiss(dismissal) else { return }
+        state.mouseUp(at: time)
+        hide(dismissal)
     }
+
+    private static var dragCount: Int { NSPasteboard(name: .drag).changeCount }
 
     /// A Dock click activated Hotbar, so closing hands focus back to the app that was in front before, unless another
     /// Hotbar window is open. With no such app, one that quit or refuses, or one with no window on this Space (activating
     /// it would switch Spaces), Hotbar hides and macOS picks. After a launch the launched app takes focus instead, so this
     /// runs only if the launch fails.
     private func handBack() {
-        guard NSApp.isActive, !otherWindowOpen else { return }
-        if let app = previousApp, !app.isTerminated, Self.hasWindowOnScreen(app) {
-            NSApp.yieldActivation(to: app)
-            if app.activate(from: .current, options: []) {
-                stateLog?.record(.handBack, app: app.bundleIdentifier)
-                return
-            }
-        }
+        guard NSApp.isActive, !otherWindowOpen, !activatePreviousApp() else { return }
         NSApp.hide(nil)
         stateLog?.record(.handBack, reason: "hide")
+    }
+
+    /// Also runs as a press in the Dock goes down, before the shelf closes: the Dock activates the clicked app at the
+    /// mouse-up, and a hand-back then could take the focus from it.
+    @discardableResult
+    private func activatePreviousApp() -> Bool {
+        guard NSApp.isActive, !otherWindowOpen, let app = previousApp, !app.isTerminated, Self.hasWindowOnScreen(app) else { return false }
+        NSApp.yieldActivation(to: app)
+        guard app.activate(from: .current, options: []) else { return false }
+        stateLog?.record(.handBack, app: app.bundleIdentifier)
+        return true
     }
 
     /// Only on close, never on the open path: one window-list read, with no window names, so no permission.
@@ -373,7 +394,16 @@ final class ShelfController {
             if fileTray == nil { fileTray = FileTray(shelf: self) }
             fileTray?.offer(url, sequence: sequence)
         case let .fileDragEnded(sequence): fileTray?.ended(sequence)
-        case let .edit(edits, reason): apply(edits, reason: reason)
+        case let .edit(edits, reason):
+            apply(edits, reason: reason)
+            if edits.contains(where: \.addsApp) { startAdding("drop") }
+        case .addApps:
+            endSession()
+            startAdding("plus")
+        case .doneAdding:
+            state.endAdding()
+            syncAdding("done")
+        case .addApp: addApp(to: pages[view.strip.page].id)
         case let .notice(action): closeNotice(showingFile: action == .showFile)
         case .moved:
             saveFreeOrigin()
@@ -398,7 +428,41 @@ final class ShelfController {
         _ = state.select(pages[page].id)
         lastPage = page
         stateLog?.record(.page, reason: change.rawValue, page: pages[page].id)
+        turned(to: page)
         closePopover()
+    }
+
+    // MARK: Adding apps
+
+    /// Closes on as it holds now: while adding, the shelf stays open and floats like a Click Hotbar one.
+    private var stayOpen: StayOpen { library.settings.stayOpen.during(state.adding) }
+
+    /// Not with a library that can't save, nor with Click Hotbar, which stays open by itself.
+    private var canAdd: Bool { writer != nil && library.settings.stayOpen != .untilClicked }
+
+    private func turned(to page: Int) {
+        state.turned(toEmptyPage: canAdd && pages[page].items.isEmpty)
+        syncAdding(state.adding == nil ? "page" : "empty_page")
+    }
+
+    private func startAdding(_ reason: String) {
+        guard canAdd else { return }
+        state.startAdding()
+        syncAdding(reason)
+    }
+
+    /// The header, the panel's level and Pointer leaves follow the state when adding starts or ends.
+    private func syncAdding(_ reason: String) {
+        let adding = state.adding != nil
+        guard adding != view.adding else { return }
+        view.setAdding(adding)
+        applyLevel()
+        if stayOpen.closesWhenPointerLeaves, state.isShown { watchPointer() } else { stopWatchingPointer() }
+        stateLog?.record(adding ? .addingStarted : .addingEnded, reason: reason, page: pages[lastPage].id)
+    }
+
+    private func applyLevel() {
+        panel.setFloats(stayOpen.floats, keyOnlyIfNeeded: library.settings.stayOpen.floats)
     }
 
     /// The header's Settings button: the shelf closes without handing focus back, since the Settings window takes it.
@@ -408,7 +472,8 @@ final class ShelfController {
     }
 
     /// Mouse-up on an icon. The launch request goes out first, then the shelf closes in the same run-loop turn, unless
-    /// it's pinned (Paper 20m). The app opens from its saved path, never another copy that shares its bundle ID.
+    /// it's pinned (Paper 20m). Opening an app means the adding is over, so that ends first and Closes on decides. The app
+    /// opens from its saved path, never another copy that shares its bundle ID.
     func launch(_ app: AppRef, reason: String) {
         let interval = signposter.beginInterval("launch", id: signposter.makeSignpostID())
         let configuration = NSWorkspace.OpenConfiguration()
@@ -421,7 +486,9 @@ final class ShelfController {
         }
         signposter.endInterval("launch", interval)
         stateLog?.record(.launch, reason: reason, app: app.bundleID)
-        if library.settings.stayOpen.closesOnLaunch { dismiss(.launch) }
+        state.endAdding()
+        syncAdding("launch")
+        if stayOpen.closesOnLaunch { dismiss(.launch) }
     }
 
     /// Rasterizes every page's icons off the main actor at the sharpest screen's scale, each app once however many pages
@@ -457,7 +524,9 @@ final class ShelfController {
 
     private func dragged(_ drag: ShelfView.DragEvent) {
         switch drag {
-        case let .entered(app): stateLog?.record(.dragEntered, app: app.bundleID, page: pages[view.strip.page].id)
+        case let .entered(app):
+            dragging = true
+            stateLog?.record(.dragEntered, app: app.bundleID, page: pages[view.strip.page].id)
         case let .began(app, page, index):
             dragging = true
             stateLog?.record(.dragBegan, app: app.bundleID, page: page, index: index)
@@ -496,8 +565,10 @@ final class ShelfController {
             stateLog?.record(line.event, reason: line.reason, app: line.app.bundleID, page: line.page, index: line.index, from: line.from,
                              path: line.path)
         }
+        if edits.contains(where: \.addsApp) { state.appLanded() }
         applySettings()
         if view.update(library, page: lastPage), state.isShown { place(savingDockAnchor: false, on: panel.screen) }
+        if pages[lastPage].id != committed { turned(to: lastPage) }
         if session.isActive { refreshResults() }
         renderIcons(view.unrendered(allApps))
         checkPresence()
@@ -513,7 +584,8 @@ final class ShelfController {
 
     /// The settings the shelf draws or behaves by, from the library. Placement is read on the next open.
     private func applySettings() {
-        panel.setPinned(library.settings.stayOpen.floats)
+        applyLevel()
+        view.header.canAdd = canAdd
         view.setOpacity(library.settings.opacity)
         view.movable = library.settings.placement == .free
         view.numberKeys = library.settings.numberKeys
@@ -734,9 +806,14 @@ final class ShelfController {
             pointerInside = true
             return
         }
-        guard !menuOpen, !dragging, !openPanelUp, !popover.isShown, !session.filterMenuOpen, fileTray?.holdsPointer != true else { return }
+        guard !menuOpen, !dragging, !pressHolds, !openPanelUp, !popover.isShown, !session.filterMenuOpen,
+              fileTray?.holdsPointer != true else { return }
         dismiss(.pointerLeft)
     }
+
+    /// A press outside may still become a drag onto the shelf. The button itself is read too, because a drag let go on the
+    /// shelf may never report its mouse-up to the outside monitor.
+    private var pressHolds: Bool { outsidePress != nil && NSEvent.pressedMouseButtons & 1 != 0 }
 
     /// Something that held the shelf open ended: if the pointer is still away, the wait starts over.
     func recheckPointer() {
@@ -934,6 +1011,10 @@ extension Relink {
 }
 
 extension Edit {
+    var addsApp: Bool {
+        if case .addApp = self { true } else { false }
+    }
+
     /// The app an app edit is about.
     var app: AppRef? {
         switch self {

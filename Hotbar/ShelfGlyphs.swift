@@ -15,6 +15,13 @@ enum ShelfGlyph {
         path.addLine(to: CGPoint(x: 14, y: 14))
     }
 
+    static let plus = stroked(side: 16, width: 1.5) { path in
+        path.move(to: CGPoint(x: 8, y: 2.5))
+        path.addLine(to: CGPoint(x: 8, y: 13.5))
+        path.move(to: CGPoint(x: 2.5, y: 8))
+        path.addLine(to: CGPoint(x: 13.5, y: 8))
+    }
+
     static let filter = filterGlyph(side: 16, width: 1.5)
     /// The filter token's 12 pt glyph (Paper 14d).
     static let filterSmall = filterGlyph(side: 12, width: 1.8)

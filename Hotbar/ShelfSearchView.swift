@@ -44,6 +44,8 @@ extension ShelfView {
             case .search: beginSearch("")
             case .filter: onEvent?(.filterMenu)
             case .settings: onEvent?(.settings)
+            case .add: onEvent?(.addApps)
+            case .done: onEvent?(.doneAdding)
             case .clearFilter: onEvent?(.clearFilter)
             case let .text(text): onEvent?(.search(text))
             }

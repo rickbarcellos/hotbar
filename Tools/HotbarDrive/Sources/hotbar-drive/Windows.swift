@@ -136,9 +136,9 @@ extension Run {
         try click(CGPoint(x: f.midX, y: f.midY), on: .window)
     }
 
-    /// An item of Hotbar's menu bar by title, while Hotbar is the menu-bar app.
-    func menuBarItem(_ title: String) -> (el: AXUIElement, frame: CGRect)? {
-        guard let bar: AXUIElement = AX.get(AXUIElementCreateApplication(targetPID), kAXMenuBarAttribute) else { return nil }
+    /// An item of the menu bar by title, Hotbar's unless pid names another app, while that app is the menu-bar app.
+    func menuBarItem(_ title: String, pid: Int32? = nil) -> (el: AXUIElement, frame: CGRect)? {
+        guard let bar: AXUIElement = AX.get(AXUIElementCreateApplication(pid ?? targetPID), kAXMenuBarAttribute) else { return nil }
         return AX.children(bar).lazy.compactMap { el in
             (AX.get(el, kAXTitleAttribute) as String?) == title ? AX.frame(el).map { (el, $0) } : nil
         }.first
