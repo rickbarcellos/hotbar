@@ -390,9 +390,9 @@ final class ShelfController {
             recheckPointer()
         case let .contextMenu(index, event): contextMenu(index, event: event)
         case let .drag(drag): dragged(drag)
-        case let .fileOffer(url, sequence):
+        case let .fileOffer(sequence):
             if fileTray == nil { fileTray = FileTray(shelf: self) }
-            fileTray?.offer(url, sequence: sequence)
+            fileTray?.offer(sequence: sequence)
         case let .fileDragEnded(sequence): fileTray?.ended(sequence)
         case let .edit(edits, reason):
             apply(edits, reason: reason)

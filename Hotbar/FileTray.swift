@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 final class FileTray {
     private enum Item {
         case empty
-        case offer(Int, URL)
+        case offer(Int)
         case checking(UUID, URL)
         case held(TrayFile, retry: Bool)
         case exporting(TrayPromise)
@@ -85,37 +85,44 @@ final class FileTray {
               let items = info.draggingPasteboard.pasteboardItems, items.count == 1, let first = items.first,
               !first.types.contains(.hotbarTile),
               !first.types.contains(where: { NSFilePromiseReceiver.readableDraggedTypes.contains($0.rawValue) }),
-              let raw = first.string(forType: .fileURL), let url = URL(string: raw), url.isFileURL,
-              !url.hasDirectoryPath, (url.host ?? "").isEmpty, url.pathExtension.lowercased() != "app",
-              !url.lastPathComponent.hasPrefix(".") else { return nil }
+              let raw = first.string(forType: .fileURL), let url = URL(string: raw), accepts(url) else { return nil }
         return url
     }
 
-    func offer(_ url: URL, sequence: Int) {
+    private static func accepts(_ url: URL) -> Bool {
+        url.isFileURL && !url.hasDirectoryPath && (url.host ?? "").isEmpty && url.pathExtension.lowercased() != "app"
+            && !url.lastPathComponent.hasPrefix(".")
+    }
+
+    func offer(sequence: Int) {
         #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
         guard !HotbarUpdates.shared.isInstalling else { return }
         #endif
         guard filename == nil, shelf.state.isShown else { return }
-        item = .offer(sequence, url)
+        item = .offer(sequence)
         showRow()
     }
 
     func accepts(_ info: NSDraggingInfo) -> Bool {
-        guard case let .offer(sequence, _) = item else { return false }
+        guard case let .offer(sequence) = item else { return false }
         return sequence == info.draggingSequenceNumber && info.draggingSourceOperationMask.contains(.copy)
     }
 
     func ended(_ sequence: Int) {
-        guard case let .offer(active, _) = item, sequence == active else { return }
+        guard case let .offer(active) = item, sequence == active else { return }
         item = .empty
         close(clear: false)
         recheckPointer()
     }
 
     func park(_ info: NSDraggingInfo) -> Bool {
-        guard accepts(info), case let .offer(_, url) = item, shelf.state.isShown, !shelf.view.showsResults,
-              Self.candidate(info) == url else { return false }
+        guard accepts(info), shelf.state.isShown, !shelf.view.showsResults, let url = Self.candidate(info) else { return false }
         dropX = info.draggingLocation.x
+        check(url)
+        return true
+    }
+
+    private func check(_ url: URL) {
         let id = UUID()
         item = .checking(id, url)
         panel.refresh()
@@ -125,7 +132,6 @@ final class FileTray {
             item = file.map { .held($0, retry: false) } ?? .unavailable(url)
             panel.refresh()
         }
-        return true
     }
 
     func showRow() {
@@ -168,21 +174,33 @@ final class FileTray {
         let promise = TrayPromise(file: file) { [weak self] in self?.completed($0) }
         item = .exporting(promise)
         let type = UTType(filenameExtension: file.url.pathExtension) ?? .data
-        return NSFilePromiseProvider(fileType: type.identifier, delegate: promise)
+        let provider = TrayFileProvider(fileType: type.identifier, delegate: promise)
+        provider.userInfo = file.url
+        return provider
     }
 
     func finish(copy: Bool) {
+        defer { if compact && shelf.state.isShown { showRow() } }
         guard case let .exporting(promise) = item else { return }
         let transfer = promise.transfer
         transfer.finish(copy: copy)
         if copy {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.handedOver(transfer) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
                 transfer.expire()
                 self?.completed(transfer)
             }
         }
         completed(transfer)
-        if compact && shelf.state.isShown { showRow() }
+    }
+
+    /// The app took the drop and never asked for the promise, so it read the file itself, as Slack and browsers do. A late
+    /// request is still answered until the transfer expires.
+    private func handedOver(_ transfer: TrayTransfer) {
+        guard case let .exporting(promise) = item, promise.transfer === transfer, transfer.state == .accepted else { return }
+        item = .empty
+        close(clear: false)
+        recheckPointer()
     }
 
     private func completed(_ transfer: TrayTransfer) {
@@ -198,6 +216,21 @@ final class FileTray {
         }
         panel.refresh()
         recheckPointer()
+    }
+}
+
+/// The promise gives Finder a checked copy. The file itself is for apps that read only files, as Slack and browsers do.
+private nonisolated final class TrayFileProvider: NSFilePromiseProvider {
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        super.writableTypes(for: pasteboard) + [.fileURL]
+    }
+
+    override func writingOptions(forType type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
+        type == .fileURL ? [] : super.writingOptions(forType: type, pasteboard: pasteboard)
+    }
+
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        type == .fileURL ? (userInfo as? NSURL)?.pasteboardPropertyList(forType: type) : super.pasteboardPropertyList(forType: type)
     }
 }
 
