@@ -227,13 +227,20 @@ private let finderCopies = Case("T9", "file-tray", "Finder copies the original o
 
         let old = Data("Already here.\n".utf8)
         for (button, want) in [("Stop", [name]), ("Keep Both", [name, "Report 2.txt"]), ("Replace", [name])] {
-            place.emptyOut()
-            try old.write(to: copy)
-            try park(r, place.item)
-            try dropOut(r, place.item, on: place.out)
-            try answer(r, button)
             let kept = button == "Replace" ? try Data(contentsOf: place.item.app) : old
-            _ = try waitUntil(5) { place.received == want.sorted() && (try? Data(contentsOf: copy)) == kept }
+            // On the hosted Mac Finder's Replace sometimes fails, in plain drags of its own too, so it gets more tries.
+            for attempt in 1...5 {
+                place.emptyOut()
+                try old.write(to: copy)
+                try park(r, place.item)
+                try dropOut(r, place.item, on: place.out)
+                try answer(r, button)
+                let done = try waitUntil(5) { place.received == want.sorted() && (try? Data(contentsOf: copy)) == kept }
+                guard !done, button == "Replace", attempt < 5, let alert = try finderAlert(r), alert.contains("already exists") else { break }
+                r.note("Replace, try \(attempt): Finder failed with \(alert)")
+                expectUntouched(r, "after Finder's failed Replace", place.item, before)
+                if tray(r, rowSize) != nil { try clearTray(r) }
+            }
             r.check("outside: \(button) leaves \(want)", place.received == want.sorted(), "\(place.received)")
             r.check("outside: \(button) \(button == "Replace" ? "replaces" : "keeps") the file that was there", (try? Data(contentsOf: copy)) == kept)
             expectUntouched(r, "after \(button)", place.item, before)
