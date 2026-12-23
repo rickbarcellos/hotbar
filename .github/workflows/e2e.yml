@@ -196,6 +196,9 @@ jobs:
 
       - name: Results
         if: always() && inputs.cases != ''
+        env:
+          # macOS 26 runs exist to prove something there, so a case that couldn't start fails too.
+          FAILING: fail,aborted,not run${{ inputs.macos26 && ',blocked' || '' }}
         run: |
           python3 - <<'EOF'
           import json, os, sys
@@ -209,7 +212,7 @@ jobs:
           extra = [f"guard: {json.dumps(s['guard'])}", f"settings match snapshot: {s['settings_match_snapshot']}", f"screenshots: {s.get('screenshots')}"]
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
               f.write("\n".join(["## hotbar-drive", "", *rows, "", *extra, ""]))
-          bad = [c["id"] for c in s["cases"] if c["status"] in ("fail", "aborted", "not run")]
+          bad = [c["id"] for c in s["cases"] if c["status"] in os.environ["FAILING"].split(",")]
           if bad or s.get("aborted"):
               print(f"::error::failed or aborted: {' '.join(bad)}")
               sys.exit(1)

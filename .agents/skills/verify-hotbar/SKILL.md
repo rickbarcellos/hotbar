@@ -19,7 +19,7 @@ Drive on the hosted CI runner by default (*Where to drive*). The default target 
 - `installer` runs `Tools/Distribution/preview-image.sh`. It makes the same Release, disk image and copied-app checks, without the size limit. Then it opens the mounted image in Finder in light and in dark appearance, captures each window and fails if the two captures are identical. It runs no cases. It uploads only the encrypted captures, as `finder-<run id>`, kept for one day.
 - `languages` runs the `smoke` script with two additions: the copied Release app must open its Portuguese welcome window, and R1 to R4 join the cases. It uploads one encrypted capture of the Pages settings window, as `localization-<run id>`, kept for one day. It runs only on the `beta-localization-check` branch with `screenshots` and `bench` both off, and `screenshots` is on by default. Otherwise both jobs are skipped and nothing is checked.
 
-With `macos26` on, a first job builds the Debug app and hotbar-drive on `xcode-27`, and the cases run on the `macos-26` image, which has no Xcode 27. That is the oldest macOS Hotbar supports. It takes two Macs, and it can't be combined with `updater` or `bench`.
+With `macos26` on, a first job builds the Debug app and hotbar-drive on `xcode-27`, and the cases run on the `macos-26` image, which has no Xcode 27. That is the oldest macOS Hotbar supports. It takes two Macs, and it can't be combined with `updater` or `bench`. There a `blocked` case fails the job too.
 
 For any other `cases` value, the job does these steps:
 
