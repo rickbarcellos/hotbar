@@ -14,7 +14,7 @@
 			<string>None</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>public.data</string>
+				<string>public.item</string>
 			</array>
 		</dict>
 	</array>

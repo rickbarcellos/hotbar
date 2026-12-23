@@ -13,11 +13,8 @@ final class FileTray {
         case empty
         case offer(Int)
         case receiving(UUID)
-        case checking(UUID, URL)
-        case held(TrayFile, retry: Bool)
-        case exporting(TrayPromise)
-        case unavailable(URL)
-        case uncertain(TrayFile)
+        case held(URL)
+        case dragging(URL)
     }
 
     unowned let shelf: ShelfController
@@ -50,28 +47,17 @@ final class FileTray {
         switch item {
         case .empty, .offer: nil
         case .receiving: ""
-        case let .checking(_, url), let .unavailable(url): url.lastPathComponent
-        case let .held(file, _), let .uncertain(file): file.url.lastPathComponent
-        case let .exporting(promise): promise.file.url.lastPathComponent
+        case let .held(url), let .dragging(url): url.lastPathComponent
         }
     }
 
     var status: String? {
-        switch item {
-        case .receiving, .checking: hotbarText("Checking…")
-        case .held(_, retry: true): hotbarText("Couldn't copy")
-        case .exporting where !panel.dragging: hotbarText("Copying…")
-        case .unavailable: hotbarText("Unavailable")
-        case .uncertain: hotbarText("Check folder")
-        default: nil
-        }
+        if case .receiving = item { return hotbarText("Checking…") }
+        return nil
     }
 
     var canClear: Bool {
-        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
-        if case .checking = item { return false }
-        #endif
-        if case .exporting = item { return false }
+        if case .dragging = item { return false }
         return filename != nil
     }
 
@@ -81,8 +67,7 @@ final class FileTray {
     }
 
     var canPress: Bool {
-        if case .checking = item { return true }
-        return canDrag
+        canDrag
     }
 
     var holdsPointer: Bool {
@@ -107,8 +92,7 @@ final class FileTray {
     }
 
     private static func accepts(_ url: URL) -> Bool {
-        url.isFileURL && !url.hasDirectoryPath && (url.host ?? "").isEmpty && url.pathExtension.lowercased() != "app"
-            && !url.lastPathComponent.hasPrefix(".")
+        url.isFileURL && (url.host ?? "").isEmpty && url.pathExtension.lowercased() != "app"
     }
 
     func offer(sequence: Int) {
@@ -171,8 +155,8 @@ final class FileTray {
         guard !HotbarUpdates.shared.isInstalling else { return false }
         #endif
         guard Self.accepts(url) else { return false }
-        if case let .exporting(promise) = item, promise.file.url.path == url.path {
-            item = .held(promise.file, retry: false)
+        if case let .dragging(held) = item, held.path == url.path {
+            item = .held(held)
             panel.refresh()
             return true
         }
@@ -183,16 +167,8 @@ final class FileTray {
     }
 
     private func check(_ url: URL, madeIn folder: URL? = nil) {
-        let id = UUID()
-        item = .checking(id, url)
+        item = .held(url)
         panel.refresh()
-        Task { [weak self] in
-            let file = await Task.detached(priority: .userInitiated) { try? TrayFile(url: url) }.value
-            guard let self, case let .checking(pending, _) = item, pending == id else { return }
-            item = file.map { .held($0, retry: false) } ?? .unavailable(url)
-            if file == nil, let folder { try? FileManager.default.removeItem(at: folder) }
-            panel.refresh()
-        }
     }
 
     func showRow() {
@@ -230,97 +206,24 @@ final class FileTray {
         panel.refresh()
     }
 
-    func begin() -> NSFilePromiseProvider? {
-        guard case let .held(file, _) = item else { return nil }
-        let promise = TrayPromise(file: file) { [weak self] in self?.completed($0) }
-        item = .exporting(promise)
+    /// The original's own address, which the app it's dropped on copies from.
+    func begin() -> NSURL? {
+        guard case let .held(url) = item else { return nil }
+        item = .dragging(url)
         shelf.stateLog?.record(.trayDragBegan)
-        let type = UTType(filenameExtension: file.url.pathExtension) ?? .data
-        let provider = TrayFileProvider(fileType: type.identifier, delegate: promise)
-        provider.userInfo = file.url
-        return provider
+        return url as NSURL
     }
 
     func finish(copy: Bool) {
         shelf.stateLog?.record(.trayDragEnded, reason: copy ? "copy" : "none")
         defer { if compact && shelf.state.isShown { showRow() } }
-        guard case let .exporting(promise) = item else { return }
-        let transfer = promise.transfer
-        transfer.finish(copy: copy)
+        guard case let .dragging(url) = item else { return }
         if copy {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.handedOver(transfer) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-                transfer.expire()
-                self?.completed(transfer)
-            }
-        }
-        completed(transfer)
-    }
-
-    /// The app took the drop and never asked for the promise, so it read the file itself, as Slack and browsers do. A late
-    /// request is still answered until the transfer expires.
-    private func handedOver(_ transfer: TrayTransfer) {
-        guard case let .exporting(promise) = item, promise.transfer === transfer, transfer.state == .accepted else { return }
-        item = .empty
-        close(clear: false)
-        recheckPointer()
-    }
-
-    private func completed(_ transfer: TrayTransfer) {
-        guard case let .exporting(promise) = item, promise.transfer === transfer else { return }
-        switch transfer.state {
-        case .cancelled: item = .held(promise.file, retry: false)
-        case .failed: item = .held(promise.file, retry: true)
-        case .unconfirmed: item = .uncertain(promise.file)
-        case .copied:
             item = .empty
             close(clear: false)
-        case .dragging, .accepted, .writing, .written: return
+        } else {
+            item = .held(url)
+            panel.refresh()
         }
-        panel.refresh()
-        recheckPointer()
-    }
-}
-
-/// The promise gives Finder a checked copy. The file itself is for apps that read only files, as Slack and browsers do.
-private nonisolated final class TrayFileProvider: NSFilePromiseProvider {
-    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
-        super.writableTypes(for: pasteboard) + [.fileURL]
-    }
-
-    override func writingOptions(forType type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
-        type == .fileURL ? [] : super.writingOptions(forType: type, pasteboard: pasteboard)
-    }
-
-    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
-        type == .fileURL ? (userInfo as? NSURL)?.pasteboardPropertyList(forType: type) : super.pasteboardPropertyList(forType: type)
-    }
-}
-
-private nonisolated final class TrayPromise: NSObject, NSFilePromiseProviderDelegate {
-    let transfer = TrayTransfer()
-    let file: TrayFile
-    private let queue = OperationQueue()
-    private let done: @MainActor @Sendable (TrayTransfer) -> Void
-
-    init(file: TrayFile, done: @escaping @MainActor @Sendable (TrayTransfer) -> Void) {
-        self.file = file
-        self.done = done
-        super.init()
-    }
-
-    nonisolated func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { queue }
-
-    nonisolated func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-        file.url.lastPathComponent
-    }
-
-    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL,
-                             completionHandler handler: @escaping (Error?) -> Void) {
-        var receipt: TrayFile.Receipt?
-        let ok = !Thread.isMainThread && transfer.fulfill { receipt = try file.copy(to: url) }
-        handler(ok ? nil : TrayFile.Failure.refused)
-        if ok { transfer.confirm(verified: receipt?.verified() == true) }
-        Task { @MainActor [done, transfer] in done(transfer) }
     }
 }

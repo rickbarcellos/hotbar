@@ -121,6 +121,8 @@ final class Input {
     let trace: (String, [String: Any]) -> Void
     private let source = CGEventSource(stateID: .hidSystemState)
     private var heldKeys: [(CGKeyCode, CGEventFlags)] = []
+    /// The modifiers holding() keeps down, which every mouse event carries as hardware's would.
+    private var heldFlags: CGEventFlags = []
     private var heldMouse: CGPoint?
     private var heldOther: (point: CGPoint, button: CGMouseButton)?
     private var swiping = false
@@ -209,6 +211,33 @@ final class Input {
         }
     }
 
+    /// Keeps modifiers down through body, as fingers do during a drag.
+    func holding(_ names: [String], _ body: () throws -> Void) throws {
+        let mods = try names.map { name -> (code: CGKeyCode, flag: CGEventFlags) in
+            guard let m = modifierKeys[name] else { throw DriveError.usage("unknown modifier \(name)") }
+            return m
+        }
+        trace("holding", ["names": names])
+        do {
+            for m in mods {
+                heldFlags.insert(m.flag)
+                try post(key(m.code, down: true, flags: heldFlags, modifier: true))
+                heldKeys.append((m.code, heldFlags))
+                try pause(0.012)
+            }
+            try body()
+            for m in mods.reversed() {
+                heldFlags.remove(m.flag)
+                try post(key(m.code, down: false, flags: heldFlags, modifier: true))
+                heldKeys.removeLast()
+                try pause(0.012)
+            }
+        } catch {
+            releaseAll()
+            throw error
+        }
+    }
+
     func type(_ text: String) throws {
         trace("type", ["text": text])
         do {
@@ -262,7 +291,9 @@ final class Input {
     }
 
     private func mouse(_ type: CGEventType, _ p: CGPoint) -> CGEvent {
-        CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!
+        let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!
+        if !heldFlags.isEmpty { e.flags = heldFlags }
+        return e
     }
 
     /// Glides the pointer in 10 ms steps, so hover-driven UI (Dock reveal, magnification) sees real motion.
@@ -435,6 +466,7 @@ final class Input {
 
     /// Lets go of anything still held after an abort. Unchecked on purpose: a stuck key is worse.
     func releaseAll() {
+        heldFlags = []
         if swiping { try? post(scroll(.pixel, dy: 0, dx: 0, phase: .cancelled), checked: false) }
         swiping = false
         if let p = heldMouse { try? post(mouse(.leftMouseUp, p), checked: false) }

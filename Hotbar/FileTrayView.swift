@@ -217,9 +217,9 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         let point = convert(event.locationInWindow, from: nil)
         guard let press, let window, session == nil, tray.canDrag,
               let frame = press.lift(at: point, screenPoint: window.convertPoint(toScreen: event.locationInWindow), threshold: ShelfView.dragThreshold),
-              let image = icon.image, let promise = tray.begin() else { return }
+              let image = icon.image, let original = tray.begin() else { return }
         self.press = nil
-        let item = NSDraggingItem(pasteboardWriter: promise)
+        let item = NSDraggingItem(pasteboardWriter: original)
         item.setDraggingFrame(frame, contents: image)
         session = beginDraggingSession(with: [item], event: event, source: self)
         session?.animatesToStartingPositionsOnCancelOrFail = false
