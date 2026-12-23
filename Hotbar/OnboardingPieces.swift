@@ -310,30 +310,6 @@ final class FanView: NSView {
     }
 }
 
-/// Goes behind apps that drag. Setup's window moves when its background is dragged, and macOS 26 counts a drag that starts
-/// on an app too, so while this is on screen only the title bar moves the window.
-struct WindowHold: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Hold() }
-    func updateNSView(_ view: NSView, context: Context) {}
-
-    private final class Hold: NSView {
-        private weak var held: NSWindow?
-
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let held, held !== window {
-                held.isMovableByWindowBackground = true
-                self.held = nil
-            }
-            guard let window, window.isMovableByWindowBackground else { return }
-            window.isMovableByWindowBackground = false
-            held = window
-        }
-    }
-}
-
 /// The desktop behind a picture tile.
 struct PictureWallpaper: View {
     var body: some View {
