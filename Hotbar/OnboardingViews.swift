@@ -414,7 +414,7 @@ struct FirstPageStep: View {
             }
             .padding(.top, 28)
         }
-        .onAppear { naming = true }
+        .onAppear { DispatchQueue.main.async { naming = true } }
     }
 
     private var picked: some View {
@@ -456,7 +456,6 @@ struct FirstPageStep: View {
         .coordinateSpace(.named("well"))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { wellSize = $0 }
         .gesture(drag)
-        .background(WindowHold())
         .overlay(alignment: .topLeading) {
             if let lift, !lift.cancelled {
                 AppIcon(path: lift.app.path, size: 52)

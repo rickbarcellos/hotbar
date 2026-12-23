@@ -1,5 +1,16 @@
 import Foundation
 
+extension Dismissal {
+    public func keepsFileCard(in mode: StayOpen) -> Bool {
+        switch self {
+        case .outsideClick(inDockBand: false, _): mode.closesOnOutsideClick
+        case .pointerLeft: mode.closesWhenPointerLeaves
+        case .launch: mode.closesOnLaunch
+        default: false
+        }
+    }
+}
+
 public struct TrayLayout: Sendable {
     public static let rowSize = CGSize(width: 544, height: 52)
     public static let cardSize = CGSize(width: 240, height: 52)

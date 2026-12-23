@@ -104,7 +104,7 @@ def update_table(language, mode):
 
 def check_localizations(resources, mode=REHEARSAL):
     for language in ["en.lproj", "pt-BR.lproj"]:
-        for table, count in [("Localizable.strings", 293), ("Updates.strings", 21)]:
+        for table, count in [("Localizable.strings", 292), ("Updates.strings", 21)]:
             path = resources / language / table
             source = update_table(language, mode) if table == "Updates.strings" else strings(ROOT / "Hotbar" / language / table)
             actual = strings(path)
@@ -146,7 +146,7 @@ def check_layout(app, build, key, mode=REHEARSAL):
     require(list(binary.parent.iterdir()) == [binary], "Unexpected app executable")
     require(run("lipo", "-archs", binary) == "arm64", "Wrong app architecture")
     executable = binary.read_bytes()
-    require(b"NSFilePromiseProvider" in executable and b"FileTrayPanel" in executable, "Missing File Tray")
+    require(b"NSFilePromiseReceiver" in executable and b"FileTrayPanel" in executable, "Missing File Tray")
     if mode != REHEARSAL:
         require(mode.config["SUFeedURL"].encode() in executable and b"127.0.0.1:41738" not in executable
                 and b"local test server" not in executable, "Wrong updater executable")

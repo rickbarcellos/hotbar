@@ -459,7 +459,8 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = hotbarText("Welcome to Hotbar")
-        window.isMovableByWindowBackground = true
+        // On macOS 26 this also takes drags that start on an app, so there only the title bar moves the window.
+        if #available(macOS 27, *) { window.isMovableByWindowBackground = true }
         window.backgroundColor = NSColor(srgbRed: 0x1E / 255, green: 0x1E / 255, blue: 0x1E / 255, alpha: 1)
         window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
         window.standardWindowButton(.zoomButton)?.isEnabled = false

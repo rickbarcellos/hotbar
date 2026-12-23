@@ -48,7 +48,6 @@
 "Cancel" = "Cancel";
 "Category" = "Category";
 "Center" = "Center";
-"Check folder" = "Check folder";
 "Check the email." = "Check the email.";
 "Checking…" = "Checking…";
 "Choose Page" = "Choose Page";
@@ -65,8 +64,6 @@
 "Companion pages" = "Companion pages";
 "Continue" = "Continue";
 "Copy" = "Copy";
-"Copying…" = "Copying…";
-"Couldn't copy" = "Couldn't copy";
 "Couldn't read your library. Restored the backup." = "Couldn't read your library. Restored the backup.";
 "Couldn't read your library. Started a new one." = "Couldn't read your library. Started a new one.";
 "Couldn’t send." = "Couldn’t send.";
@@ -167,6 +164,7 @@
 "Not Used in 30 Days" = "Not Used in 30 Days";
 "Not Used" = "Not Used";
 "Not much history yet, so this starts from your Dock." = "Not much history yet, so this starts from your Dock.";
+"Not found" = "Not found";
 "Not set" = "Not set";
 "Nothing running on this page" = "Nothing running on this page";
 "Nothing running" = "Nothing running";
@@ -178,6 +176,7 @@
 "Off" = "Off";
 "On this Mac" = "On this Mac";
 "On" = "On";
+"Online only" = "Online only";
 "Opacity" = "Opacity";
 "Open at login" = "Open at login";
 "Open" = "Open";

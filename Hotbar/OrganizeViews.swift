@@ -189,7 +189,6 @@ struct ArrangementEditor: View {
         .frame(width: Self.shelf.maxX)
         .coordinateSpace(.named(Self.space))
         .background(EditorArea(anchor: anchor, handle: handle))
-        .background(WindowHold())
         .overlay(alignment: .topLeading) {
             if let held {
                 AppIcon(path: held.app.path, size: Self.icon)
