@@ -68,6 +68,7 @@ public enum Onboarding {
     /// (6c aUSY).
     public static let recommendedNumberKeys = false
     public static let recommendedStayOpen = StayOpen.standard
+    public static let recommendedPick = PagesPick.mostUsed
     /// The first page's title when it's skipped or before it's named: Settings' name for a new page.
     public static let untitled = hotbarText("Untitled")
     /// How long Try it waits after the shortcut's modifiers go down before saying the press didn't come through.

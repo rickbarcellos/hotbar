@@ -22,6 +22,11 @@ final class OnboardingModel {
     private(set) var dockEdge = DockEdge.bottom
     private(set) var offersRecommended = false
     private(set) var dockApps: [AppRef] = []
+    /// The apps + offers beside the pages made, nil until they're read.
+    private(set) var apps: [InstalledApp]?
+    /// Continue was pressed on a pick that reads this Mac's apps, and the pages aren't made yet.
+    private(set) var isOrganizing = false
+    @ObservationIgnored private var reading: Task<Void, Never>?
     /// The Welcome fan plays once per launch, the first time Welcome shows.
     private(set) var playsFan = false
     @ObservationIgnored private var fanPlayed = false
@@ -69,7 +74,14 @@ final class OnboardingModel {
     }
 
     var canContinue: Bool {
-        Onboarding.canContinue(step, library: library, draft: draft)
+        !isOrganizing && Onboarding.canContinue(step, library: library, draft: draft)
+    }
+
+    var canSkip: Bool { Onboarding.canSkip(step, draft: draft) }
+
+    /// A page's name is being typed, so Return keeps it instead of continuing.
+    var isNaming: Bool {
+        step == .firstPage && draft.firstPageScreen == .pages && draft.organized?.arrangement.typedName != nil
     }
 
     // MARK: Moving between steps
@@ -92,13 +104,7 @@ final class OnboardingModel {
             offersRecommended = Onboarding.offersRecommendedShortcut(in: library, system: system, carbonTaken: taken)
             if library.toggleShortcut == nil { recorder.start(.toggle) } else { startTrial() }
         case .firstPage:
-            let own = Bundle.main.bundleIdentifier
-            dockApps = LibraryFile.dockApps().filter { $0.bundleID != own && !$0.bundleID.hasPrefix("app.hotbar.") }
-            if draft.title.isEmpty, draft.apps.isEmpty {
-                let page = Onboarding.Draft.firstPage(of: library)
-                draft.title = page.title
-                draft.apps = page.apps
-            }
+            show(draft.firstPageScreen)
         case .icon:
             if let icon = draft.icon { previewIcon?(icon) }
         case .look:
@@ -118,6 +124,7 @@ final class OnboardingModel {
     private func leave() {
         recorder.stop()
         stopTrial()
+        stopReading()
         switch step {
         case .icon: previewIcon?(nil)
         case .look:
@@ -130,18 +137,22 @@ final class OnboardingModel {
 
     func goBack() {
         guard step.hasBack else { return }
-        enter(step.previous)
+        if step == .firstPage, draft.firstPageScreen != .offer {
+            draft.organized?.arrangement.finishNaming()
+            show(.offer)
+        } else {
+            enter(step.previous)
+        }
     }
 
     func skip() {
-        guard step.skippable else { return }
+        guard canSkip else { return }
         switch step {
         case .shortcut:
             draft.numberKeys = nil
             answer(.skipShortcuts, log: "shortcut=none")
         case .firstPage:
-            draft.title = ""
-            draft.apps = []
+            draft.pick = nil
             answer(.skipFirstPage, log: "first_page=skipped")
         default: break
         }
@@ -155,7 +166,7 @@ final class OnboardingModel {
             shelf.stateLog?.record(.onboardingAnswer, reason: "shortcut=\(library.toggleShortcut?.display ?? "none")")
             if let on = draft.numberKeys { answer(.numberKeys(on), log: "number_keys=\(on ? "on" : "off")") }
         case .firstPage:
-            answer(.firstPage(title: draft.title, apps: draft.apps), log: "first_page=\(draft.apps.count)")
+            guard answerFirstPage() else { return }
         case .icon:
             if let icon = draft.icon { answer(.icon(icon), log: "icon=\(icon.rawValue)") }
         case .look:
@@ -177,7 +188,9 @@ final class OnboardingModel {
     }
 
     private func answer(_ answer: Onboarding.Answer, log: String) {
-        shelf.apply(Onboarding.edits(for: answer, in: library), reason: nil)
+        let edits = Onboarding.edits(for: answer, in: library, written: draft.written)
+        if step == .firstPage { draft.written = Onboarding.written(by: edits, in: library, before: draft.written) }
+        shelf.apply(edits, reason: nil)
         library = shelf.library
         shelf.stateLog?.record(.onboardingAnswer, reason: log)
     }
@@ -254,6 +267,86 @@ final class OnboardingModel {
     }
 
     // MARK: First page
+
+    /// Picking reads nothing. Another pick drops the pages being made for the last one.
+    func choose(_ pick: PagesPick) {
+        guard pick != draft.pick else { return }
+        stopReading()
+        draft.pick = pick
+    }
+
+    /// Continue on First page: writes what's on screen, or leads from the offer to the pick's screen. Returns whether the
+    /// step is answered.
+    private func answerFirstPage() -> Bool {
+        switch draft.firstPageScreen {
+        case .offer:
+            guard let pick = draft.pick else { return false }
+            let screen = Onboarding.screen(for: pick)
+            if screen == .pages, let version = pick.version { organize(version) } else { show(screen) }
+            return false
+        case .pages:
+            draft.organized?.arrangement.finishNaming()
+            guard let pages = draft.organized?.arrangement.pages else { return false }
+            answer(.pages(pages), log: "pages=\(pages.count)")
+            return true
+        case .own:
+            answer(.firstPage(title: draft.title, apps: draft.apps), log: "first_page=\(draft.apps.count)")
+            return true
+        }
+    }
+
+    /// Shows one of First page's screens. Making their own page starts from the library's first until First page has written
+    /// any, and offers the Dock's apps as they are now. The pages made need the app list again after a quit.
+    private func show(_ screen: FirstPageScreen) {
+        stopReading()
+        draft.screen = screen
+        switch screen {
+        case .offer: break
+        case .pages:
+            if apps == nil { read { _ in } }
+        case .own:
+            dockApps = LibraryFile.dockApps().filter { !AppUsageReader.isHotbar($0.bundleID) }
+            if draft.written == nil, draft.title.isEmpty, draft.apps.isEmpty {
+                let page = Onboarding.Draft.firstPage(of: library)
+                draft.title = page.title
+                draft.apps = page.apps
+            }
+        }
+    }
+
+    /// Makes the version's pages and shows them. The version already made keeps its edits.
+    private func organize(_ version: Organize.Version) {
+        guard draft.organized?.version != version else { return show(.pages) }
+        read { [weak self] usage in
+            guard let self else { return }
+            let result = Organize.pages(version, from: usage, besides: Onboarding.otherPages(in: library, written: draft.written))
+            guard let arrangement = try? PageArrangement(pages: result.pages) else { return }
+            draft.organized = Onboarding.Draft.Organized(version: version, basis: result.basis, arrangement: arrangement)
+            shelf.stateLog?.record(.onboardingOrganize, reason: "made:\(version.rawValue):\(result.basis.rawValue)", index: result.pages.count)
+            show(.pages)
+        }
+        isOrganizing = true
+    }
+
+    /// Reads this Mac's apps off the main actor. Leaving the screen or changing the pick first drops what it finds.
+    private func read(then use: @escaping (AppUsage) -> Void) {
+        stopReading()
+        shelf.stateLog?.record(.onboardingOrganize, reason: "read")
+        reading = Task { [weak self] in
+            let usage = await AppUsageReader.read()
+            guard let self, !Task.isCancelled else { return }
+            isOrganizing = false
+            let elsewhere = Set(Onboarding.otherPages(in: library, written: draft.written).flatMap(\.items).map(\.path))
+            apps = usage.installed.filter { !elsewhere.contains($0.app.path) }
+            use(usage)
+        }
+    }
+
+    private func stopReading() {
+        reading?.cancel()
+        reading = nil
+        isOrganizing = false
+    }
 
     func toggleDockApp(_ app: AppRef) {
         draft.toggle(app)
