@@ -31,7 +31,7 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 ## Features
 
 - [App language](./localization.md): Portuguese setup, Portuguese Settings and Feedback, a Companion pair across language changes, and an English library read in Portuguese and in the English fallback (R1–R4).
-- [File Tray](./file-tray.md): park one file from Finder, another app or the Dock icon, navigate, then drag out a copy to a folder, an app or a web page, with each way of closing, on another desktop and over a full-screen app (T1–T8).
+- [File Tray](./file-tray.md): park one file or folder from Finder, another app or the Dock icon, navigate, then drag out a copy to a folder, an app or a web page, with each way of closing, on another desktop and over a full-screen app, between disks, at 1 GB, and after the original moved (T1–T12).
 - [Shortcut](./shortcut.md): ⌃⌥⌘H opens without stealing focus, keys go to the shelf, Esc and the same shortcut close, and keys typed during a launch stay with the front app (A1–A4, A11).
 - [Dock click](./dock-click.md): open above the clicked icon, close and hand focus back to the app in front before, reopen swallow, magnification, auto-hide, left and right Dock, another button in the Dock band, another app's icon (A5–A7, A10, A12, B1–B7).
 - [Outside click and launch](./outside-click-and-launch.md): a click elsewhere closes and leaves focus there, a menu-bar click closes and keeps the menu, and an icon darkens on mouse-down and launches on mouse-up (A8, A9, A13).

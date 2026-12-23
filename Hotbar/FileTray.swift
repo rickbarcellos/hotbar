@@ -1,6 +1,5 @@
 import AppKit
 import HotbarCore
-import UniformTypeIdentifiers
 
 final class FileTray {
     enum Candidate {
@@ -13,11 +12,10 @@ final class FileTray {
         case empty
         case offer(Int)
         case receiving(UUID)
-        case checking(UUID, URL)
-        case held(TrayFile, retry: Bool)
-        case exporting(TrayPromise)
-        case unavailable(URL)
-        case uncertain(TrayFile)
+        /// An app never made the file it promised.
+        case failed
+        case held(TrayFile)
+        case dragging(TrayFile)
     }
 
     unowned let shelf: ShelfController
@@ -36,53 +34,51 @@ final class FileTray {
     private lazy var panel = FileTrayPanel(tray: self)
     private(set) var dropX: CGFloat = 0
     private(set) var compact = false
-    /// Promised files are made here. They outlive a drop, because an app may read a file well after taking it, and go when
-    /// the tray is next used after a relaunch.
-    private static let received = FileManager.default.temporaryDirectory
-        .appending(path: "\(Bundle.main.bundleIdentifier ?? "Hotbar").tray", directoryHint: .isDirectory)
+    private let inbox = TrayInbox(root: FileManager.default.temporaryDirectory
+        .appending(path: "\(Bundle.main.bundleIdentifier ?? "Hotbar").tray", directoryHint: .isDirectory))
 
     init(shelf: ShelfController) {
         self.shelf = shelf
-        try? FileManager.default.removeItem(at: Self.received)
+        inbox.tidy()
     }
 
     var filename: String? {
         switch item {
         case .empty, .offer: nil
-        case .receiving: ""
-        case let .checking(_, url), let .unavailable(url): url.lastPathComponent
-        case let .held(file, _), let .uncertain(file): file.url.lastPathComponent
-        case let .exporting(promise): promise.file.url.lastPathComponent
+        case .receiving, .failed: ""
+        case let .held(file), let .dragging(file): file.url.lastPathComponent
+        }
+    }
+
+    var isFolder: Bool {
+        switch item {
+        case let .held(file), let .dragging(file): file.url.hasDirectoryPath
+        default: false
         }
     }
 
     var status: String? {
         switch item {
-        case .receiving, .checking: hotbarText("Checking…")
-        case .held(_, retry: true): hotbarText("Couldn't copy")
-        case .exporting where !panel.dragging: hotbarText("Copying…")
-        case .unavailable: hotbarText("Unavailable")
-        case .uncertain: hotbarText("Check folder")
-        default: nil
+        case .receiving: hotbarText("Checking…")
+        case .failed: hotbarText("Unavailable")
+        case let .held(file):
+            switch file.problem {
+            case .missing: hotbarText("Not found")
+            case .notDownloaded: hotbarText("Online only")
+            case nil: nil
+            }
+        case .empty, .offer, .dragging: nil
         }
     }
 
     var canClear: Bool {
-        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
-        if case .checking = item { return false }
-        #endif
-        if case .exporting = item { return false }
+        if case .dragging = item { return false }
         return filename != nil
     }
 
     var canDrag: Bool {
-        if case .held = item { return true }
+        if case let .held(file) = item { return file.problem == nil }
         return false
-    }
-
-    var canPress: Bool {
-        if case .checking = item { return true }
-        return canDrag
     }
 
     var holdsPointer: Bool {
@@ -99,16 +95,14 @@ final class FileTray {
               !first.types.contains(.hotbarTile) else { return nil }
         // The promise first: a screenshot's thumbnail offers both, and its file is a temporary one.
         if let promise = info.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self])?.first as? NSFilePromiseReceiver {
-            guard promise.fileTypes.count == 1, UTType(promise.fileTypes[0])?.conforms(to: .directory) != true else { return nil }
-            return .promise(promise)
+            return promise.fileTypes.count == 1 ? .promise(promise) : nil
         }
         guard let raw = first.string(forType: .fileURL), let url = URL(string: raw), accepts(url) else { return nil }
         return .file(url)
     }
 
     private static func accepts(_ url: URL) -> Bool {
-        url.isFileURL && !url.hasDirectoryPath && (url.host ?? "").isEmpty && url.pathExtension.lowercased() != "app"
-            && !url.lastPathComponent.hasPrefix(".")
+        url.isFileURL && (url.host ?? "").isEmpty && url.pathExtension.lowercased() != "app"
     }
 
     func offer(sequence: Int) {
@@ -136,7 +130,7 @@ final class FileTray {
         guard accepts(info), shelf.state.isShown, !shelf.view.showsResults, let dropped = Self.candidate(info) else { return false }
         dropX = info.draggingLocation.x
         switch dropped {
-        case let .file(url): check(url)
+        case let .file(url): hold(url)
         case let .promise(promise): receive(promise)
         }
         return true
@@ -144,8 +138,7 @@ final class FileTray {
 
     private func receive(_ promise: NSFilePromiseReceiver) {
         let id = UUID()
-        let folder = Self.received.appending(path: id.uuidString, directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let folder = inbox.newFolder()
         item = .receiving(id)
         panel.refresh()
         promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, error in
@@ -158,39 +151,50 @@ final class FileTray {
     }
 
     private func received(_ url: URL, in folder: URL, id: UUID) {
-        guard case let .receiving(pending) = item, pending == id else {
+        guard case .receiving(id) = item else {
             try? FileManager.default.removeItem(at: folder)
             return
         }
-        check(url, madeIn: folder)
+        let file = TrayFile(at: url)
+        if file.problem == nil {
+            item = .held(file)
+        } else {
+            item = .failed
+            try? FileManager.default.removeItem(at: folder)
+        }
+        panel.refresh()
     }
 
-    /// A file let go on Hotbar's Dock icon. As in the tray, never over the one it holds.
+    /// A file or folder let go on Hotbar's Dock icon. As in the tray, never over the one it holds.
     func take(_ url: URL) -> Bool {
         #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
         guard !HotbarUpdates.shared.isInstalling else { return false }
         #endif
         guard Self.accepts(url) else { return false }
-        if case let .exporting(promise) = item, promise.file.url.path == url.path {
-            item = .held(promise.file, retry: false)
+        if case let .dragging(file) = item, file.url.path == url.path {
+            item = .held(file)
             panel.refresh()
             return true
         }
         guard filename == nil else { return false }
         dropX = 0
-        check(url)
+        hold(url)
         return true
     }
 
-    private func check(_ url: URL, madeIn folder: URL? = nil) {
-        let id = UUID()
-        item = .checking(id, url)
+    private func hold(_ url: URL) {
+        item = .held(TrayFile(at: url))
         panel.refresh()
+    }
+
+    /// Looks at the held file again as the tray appears and as the pointer reaches it. Off the main thread, because a
+    /// network disk can stall.
+    func look() {
+        guard case let .held(file) = item else { return }
         Task { [weak self] in
-            let file = await Task.detached(priority: .userInitiated) { try? TrayFile(url: url) }.value
-            guard let self, case let .checking(pending, _) = item, pending == id else { return }
-            item = file.map { .held($0, retry: false) } ?? .unavailable(url)
-            if file == nil, let folder { try? FileManager.default.removeItem(at: folder) }
+            let now = await Task.detached(priority: .userInitiated) { TrayFile(at: file.url) }.value
+            guard let self, case .held(file) = item, now != file else { return }
+            item = .held(now)
             panel.refresh()
         }
     }
@@ -202,6 +206,7 @@ final class FileTray {
         panel.setFrame(TrayLayout.rowFrame(attachedTo: shelf.panel.frame, in: area), display: false)
         panel.refresh()
         panel.orderFrontRegardless()
+        look()
     }
 
     func reposition() {
@@ -221,6 +226,7 @@ final class FileTray {
         panel.setFrame(panel.cardFrame(in: area), display: false)
         panel.refresh()
         panel.orderFrontRegardless()
+        look()
     }
 
     func close(clear: Bool) {
@@ -230,97 +236,31 @@ final class FileTray {
         panel.refresh()
     }
 
-    func begin() -> NSFilePromiseProvider? {
-        guard case let .held(file, _) = item else { return nil }
-        let promise = TrayPromise(file: file) { [weak self] in self?.completed($0) }
-        item = .exporting(promise)
-        shelf.stateLog?.record(.trayDragBegan)
-        let type = UTType(filenameExtension: file.url.pathExtension) ?? .data
-        let provider = TrayFileProvider(fileType: type.identifier, delegate: promise)
-        provider.userInfo = file.url
-        return provider
+    /// The original's own address, for the app it's dropped on to read or copy.
+    func begin() -> URL? {
+        guard case let .held(held) = item else { return nil }
+        let file = TrayFile(at: held.url)
+        guard file.problem == nil else {
+            item = .held(file)
+            panel.refresh()
+            return nil
+        }
+        item = .dragging(file)
+        shelf.stateLog?.record(.trayDragBegan, path: file.url.path)
+        return file.url
     }
 
+    /// The tray empties once the app takes the drop. If its copy then fails, the original is still in place.
     func finish(copy: Bool) {
         shelf.stateLog?.record(.trayDragEnded, reason: copy ? "copy" : "none")
         defer { if compact && shelf.state.isShown { showRow() } }
-        guard case let .exporting(promise) = item else { return }
-        let transfer = promise.transfer
-        transfer.finish(copy: copy)
+        guard case let .dragging(file) = item else { return }
         if copy {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.handedOver(transfer) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-                transfer.expire()
-                self?.completed(transfer)
-            }
-        }
-        completed(transfer)
-    }
-
-    /// The app took the drop and never asked for the promise, so it read the file itself, as Slack and browsers do. A late
-    /// request is still answered until the transfer expires.
-    private func handedOver(_ transfer: TrayTransfer) {
-        guard case let .exporting(promise) = item, promise.transfer === transfer, transfer.state == .accepted else { return }
-        item = .empty
-        close(clear: false)
-        recheckPointer()
-    }
-
-    private func completed(_ transfer: TrayTransfer) {
-        guard case let .exporting(promise) = item, promise.transfer === transfer else { return }
-        switch transfer.state {
-        case .cancelled: item = .held(promise.file, retry: false)
-        case .failed: item = .held(promise.file, retry: true)
-        case .unconfirmed: item = .uncertain(promise.file)
-        case .copied:
             item = .empty
             close(clear: false)
-        case .dragging, .accepted, .writing, .written: return
+        } else {
+            item = .held(file)
+            panel.refresh()
         }
-        panel.refresh()
-        recheckPointer()
-    }
-}
-
-/// The promise gives Finder a checked copy. The file itself is for apps that read only files, as Slack and browsers do.
-private nonisolated final class TrayFileProvider: NSFilePromiseProvider {
-    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
-        super.writableTypes(for: pasteboard) + [.fileURL]
-    }
-
-    override func writingOptions(forType type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
-        type == .fileURL ? [] : super.writingOptions(forType: type, pasteboard: pasteboard)
-    }
-
-    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
-        type == .fileURL ? (userInfo as? NSURL)?.pasteboardPropertyList(forType: type) : super.pasteboardPropertyList(forType: type)
-    }
-}
-
-private nonisolated final class TrayPromise: NSObject, NSFilePromiseProviderDelegate {
-    let transfer = TrayTransfer()
-    let file: TrayFile
-    private let queue = OperationQueue()
-    private let done: @MainActor @Sendable (TrayTransfer) -> Void
-
-    init(file: TrayFile, done: @escaping @MainActor @Sendable (TrayTransfer) -> Void) {
-        self.file = file
-        self.done = done
-        super.init()
-    }
-
-    nonisolated func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { queue }
-
-    nonisolated func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-        file.url.lastPathComponent
-    }
-
-    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL,
-                             completionHandler handler: @escaping (Error?) -> Void) {
-        var receipt: TrayFile.Receipt?
-        let ok = !Thread.isMainThread && transfer.fulfill { receipt = try file.copy(to: url) }
-        handler(ok ? nil : TrayFile.Failure.refused)
-        if ok { transfer.confirm(verified: receipt?.verified() == true) }
-        Task { @MainActor [done, transfer] in done(transfer) }
     }
 }
