@@ -126,8 +126,8 @@ private func dropOut(_ r: Run, _ item: FinderCopy, on out: FinderCopy, holding k
     let target = try r.finderItem(out), name = item.app.lastPathComponent, m = r.mark()
     try dragOut(r, to: CGPoint(x: target.x, y: target.y + 90), name: name)
     try r.input.holding(keys) {
-        try r.input.drag(to: target, duration: 0.15)
-        try r.input.hold(0.4)
+        try r.input.drag(to: target, duration: 0.08)
+        try r.input.hold(0.1)
         try r.require(.finder, at: target, "letting go")
         try r.input.mouseUp()
         try pause(0.3)

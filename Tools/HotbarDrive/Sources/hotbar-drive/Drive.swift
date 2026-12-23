@@ -929,6 +929,15 @@ final class Run {
     func finderItem(_ copy: FinderCopy) throws -> CGPoint {
         guard !dry else { return .zero }
         guard let w = copy.window else { throw DriveError.setup("no Finder window shows \(copy.dir.path)") }
+        let folder = copy.dir.lastPathComponent
+        if let title = AX.get(w, kAXTitleAttribute) as String?, title != folder {
+            // A drag that rests on a folder opens it, and a drop there leaves the window in it.
+            record("finder-back", ["from": title, "to": folder])
+            AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+            try input.press("cmd+[")
+            guard try waitUntil(3, { (AX.get(w, kAXTitleAttribute) as String?) == folder }) else { throw DriveError.setup("Finder's window shows \(title), not \(folder)") }
+            try pause(0.5)
+        }
         let names: Set = [copy.app.lastPathComponent, copy.app.deletingPathExtension().lastPathComponent]
         let labels = [kAXTitleAttribute, kAXFilenameAttribute, kAXValueAttribute, kAXDescriptionAttribute]
         var hits: [(role: String, frame: CGRect)] = []
