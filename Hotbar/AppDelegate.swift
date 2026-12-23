@@ -80,6 +80,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !resumeOnboarding() { shelf.openFiles(urls) }
     }
 
+    /// None until setup is done, when a drop on the icon does nothing for the tray either.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        if case .at = OnboardingModel.record, writable { return nil }
+        return onboarding == nil ? shelf?.dockMenu() : nil
+    }
+
     private func resumeOnboarding() -> Bool {
         if let onboarding {
             onboarding.raise()
