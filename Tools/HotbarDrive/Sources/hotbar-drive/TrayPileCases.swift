@@ -13,7 +13,7 @@ private struct Batch {
     let before: [[String]]
 
     init(_ r: Run) throws {
-        place = try Place(r, scratch(r, "batch"), text("Report.txt"))
+        place = try Place(r, scratch(r, "batch"), text("Report.txt"), height: 390)
         var items = [place.item]
         for sample in [text("Notes.txt"), text("Plan.txt"), .folder] {
             let url = place.item.dir.appending(path: sample.name)
@@ -57,7 +57,7 @@ private func dropOnShelf(_ r: Run, _ items: [FinderCopy], saying: String? = nil)
     guard let open = shown else { throw DriveError.setup("the shelf never opened") }
     try lift(r, items)
     let at = r.shelfIconPoint(3, open)
-    try r.input.drag(to: at, duration: 0.2)
+    try r.bringDrag(to: at)
     try r.input.hold(0.4)
     if let saying { try expectHeld(r, rowSize, "with \(items.count) over the shelf,", name: saying) }
     try r.require(.shelf, at: at, "letting go")
@@ -221,7 +221,7 @@ private let card = Case("T16", "file-tray", "Open File Tray in the Dock menu sho
         guard let empty = tray(r, cardSize)?.bounds else { throw DriveError.setup("no card to drop on") }
         let at = CGPoint(x: empty.midX - 20, y: empty.midY)
         try lift(r, [items[0], items[1]])
-        try r.input.drag(to: at, duration: 0.3)
+        try r.bringDrag(to: at, duration: 0.3)
         try r.input.hold(0.4)
         r.observe("two over the card")
         try r.require(.shelf, at: at, "letting go")
@@ -264,7 +264,7 @@ private let card = Case("T16", "file-tray", "Open File Tray in the Dock menu sho
         try lift(r, [app, items[0]])
         guard let open = try show(r) else { return }
         let cell = r.shelfIconPoint(3, open), m3 = r.mark()
-        try r.input.drag(to: cell, duration: 0.2)
+        try r.bringDrag(to: cell)
         try r.input.hold(0.4)
         r.observe("an app and a file over the shelf")
         try r.require(.shelf, at: cell, "letting go")

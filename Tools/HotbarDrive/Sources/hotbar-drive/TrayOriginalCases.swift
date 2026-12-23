@@ -71,12 +71,12 @@ struct Place {
     var item: FinderCopy
     var out: FinderCopy
 
-    init(_ r: Run, _ dir: URL, _ sample: Sample, second: Bool = false) throws {
+    init(_ r: Run, _ dir: URL, _ sample: Sample, second: Bool = false, height: CGFloat = 260) throws {
         item = FinderCopy(dir: dir, app: dir.appending(path: sample.name))
         out = FinderCopy(dir: dir, app: dir.appending(path: "Out"))
         try FileManager.default.createDirectory(at: out.app, withIntermediateDirectories: true)
         try sample.make(item.app)
-        try r.showInFinder(&item, second: second)
+        try r.showInFinder(&item, second: second, height: height)
         out.window = item.window
     }
 
