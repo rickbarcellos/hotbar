@@ -2,6 +2,7 @@
 "%@ is full" = "A página %@ está cheia";
 "%@ is missing" = "%@ não foi encontrado";
 "%@ moved" = "%@ mudou de lugar";
+"%@ of %@" = "%@ de %@";
 "%@ opens" = "%@ abre";
 "%@ percent" = "%@ por cento";
 "%@ shortcut" = "Atalho de %@";
@@ -122,6 +123,8 @@
 "Message" = "Mensagem";
 "Minimize" = "Minimizar";
 "Mission Control" = "Mission Control";
+"Move Down" = "Mover para baixo";
+"Move Up" = "Mover para cima";
 "Music" = "Música";
 "Name it, then add apps." = "Dê um nome à página e adicione apps.";
 "Needs approval" = "Requer permissão";

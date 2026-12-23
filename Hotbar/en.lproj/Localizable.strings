@@ -2,6 +2,7 @@
 "%@ is full" = "%@ is full";
 "%@ is missing" = "%@ is missing";
 "%@ moved" = "%@ moved";
+"%@ of %@" = "%@ of %@";
 "%@ opens" = "%@ opens";
 "%@ percent" = "%@ percent";
 "%@ shortcut" = "%@ shortcut";
@@ -122,6 +123,8 @@
 "Message" = "Message";
 "Minimize" = "Minimize";
 "Mission Control" = "Mission Control";
+"Move Down" = "Move Down";
+"Move Up" = "Move Up";
 "Music" = "Music";
 "Name it, then add apps." = "Name it, then add apps.";
 "Needs approval" = "Needs approval";
