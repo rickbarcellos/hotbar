@@ -135,17 +135,22 @@ final class FileTrayNames: NSView {
         return elements
     }
 
+    /// An element's place in its parent counts up from the bottom, and this view's lines run down from the top.
+    private func inParent(_ area: CGRect) -> CGRect {
+        CGRect(x: area.minX, y: bounds.height - area.maxY, width: area.width, height: area.height)
+    }
+
     private func makeElements() -> [NSAccessibilityElement] {
         lines.enumerated().flatMap { index, line -> [NSAccessibilityElement] in
             let frame = list.line(index), cross = TrayList.cross(in: frame)
             let text = NSAccessibilityElement()
             text.setAccessibilityRole(.staticText)
             text.setAccessibilityValue([line.name, line.status ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
-            text.setAccessibilityFrameInParentSpace(CGRect(x: frame.minX, y: frame.minY, width: cross.minX - frame.minX, height: frame.height))
+            text.setAccessibilityFrameInParentSpace(inParent(CGRect(x: frame.minX, y: frame.minY, width: cross.minX - frame.minX, height: frame.height)))
             let remove = ShelfPressElement()
             remove.setAccessibilityRole(.button)
             remove.setAccessibilityLabel(hotbarText("Remove %@", line.name))
-            remove.setAccessibilityFrameInParentSpace(cross)
+            remove.setAccessibilityFrameInParentSpace(inParent(cross))
             remove.press = { [weak self] in self?.tray.remove(line.id) }
             for element in [text, remove] { element.setAccessibilityParent(self) }
             return [text, remove]
