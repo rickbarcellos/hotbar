@@ -15,7 +15,9 @@
 "1 page" = "1 página";
 "About Hotbar" = "Sobre o Hotbar";
 "Accessibility" = "Acessibilidade";
+"Add %@ pages" = "Adicionar %@ páginas";
 "Add %@ to %@" = "Adicionar %@ a %@";
+"Add 1 page" = "Adicionar 1 página";
 "Add App" = "Adicionar app";
 "Add App…" = "Adicionar app…";
 "Add apps" = "Adicionar apps";
@@ -24,7 +26,10 @@
 "Add ⌘, ⌥ or ⌃" = "Inclua ⌘, ⌥ ou ⌃";
 "Add" = "Adicionar";
 "Added %@" = "Você adicionou %@";
+"Added %@ pages" = "%@ páginas adicionadas";
+"Added 1 page" = "1 página adicionada";
 "Added a page" = "Você adicionou uma página";
+"Adds new pages. Yours stay as they are." = "Adiciona páginas novas. As suas ficam como estão.";
 "Alignment" = "Alinhamento";
 "All Apps" = "Todos os apps";
 "All Pages" = "Todas as páginas";
@@ -151,6 +156,7 @@
 "Name it, then add apps." = "Dê um nome à página e adicione apps.";
 "Needs approval" = "Requer permissão";
 "New page" = "Nova página";
+"New pages" = "Novas páginas";
 "News" = "Notícias";
 "No %@ apps on this page" = "Nenhum app da categoria %@ nesta página";
 "No %@ apps" = "Nenhum app da categoria %@";
@@ -164,6 +170,7 @@
 "Not set" = "Não definido";
 "Nothing running on this page" = "Nenhum app em execução nesta página";
 "Nothing running" = "Nenhum app em execução";
+"Nothing to add" = "Nada para adicionar";
 "Nothing used in 7 days on this page" = "Nenhum app desta página foi usado nos últimos 7 dias";
 "Nothing used in 7 days" = "Nenhum app usado nos últimos 7 dias";
 "Notification Center" = "Central de Notificações";
@@ -175,6 +182,8 @@
 "Open at login" = "Abrir ao iniciar a sessão";
 "Open" = "Abrir";
 "Opens the shelf from anywhere." = "Abra o painel de onde estiver.";
+"Organize" = "Organizar";
+"Organize…" = "Organizar…";
 "Original" = "Original";
 "Other" = "Outros";
 "Page Down" = "Pág. abaixo";
@@ -253,6 +262,7 @@
 "Thanks. Sent." = "Mensagem enviada. Agradecemos!";
 "This Page" = "Esta página";
 "This library is from a newer Hotbar. Changes won't be saved." = "Biblioteca de uma versão mais nova. As alterações não serão salvas.";
+"Those apps are already on your pages." = "Esses apps já estão nas suas páginas.";
 "Tide" = "Maré";
 "Title" = "Título";
 "Top" = "Topo";

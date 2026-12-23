@@ -15,7 +15,9 @@
 "1 page" = "1 page";
 "About Hotbar" = "About Hotbar";
 "Accessibility" = "Accessibility";
+"Add %@ pages" = "Add %@ pages";
 "Add %@ to %@" = "Add %@ to %@";
+"Add 1 page" = "Add 1 page";
 "Add App" = "Add App";
 "Add App…" = "Add App…";
 "Add apps" = "Add apps";
@@ -24,7 +26,10 @@
 "Add ⌘, ⌥ or ⌃" = "Add ⌘, ⌥ or ⌃";
 "Add" = "Add";
 "Added %@" = "Added %@";
+"Added %@ pages" = "Added %@ pages";
+"Added 1 page" = "Added 1 page";
 "Added a page" = "Added a page";
+"Adds new pages. Yours stay as they are." = "Adds new pages. Yours stay as they are.";
 "Alignment" = "Alignment";
 "All Apps" = "All Apps";
 "All Pages" = "All Pages";
@@ -151,6 +156,7 @@
 "Name it, then add apps." = "Name it, then add apps.";
 "Needs approval" = "Needs approval";
 "New page" = "New page";
+"New pages" = "New pages";
 "News" = "News";
 "No %@ apps on this page" = "No %@ apps on this page";
 "No %@ apps" = "No %@ apps";
@@ -164,6 +170,7 @@
 "Not set" = "Not set";
 "Nothing running on this page" = "Nothing running on this page";
 "Nothing running" = "Nothing running";
+"Nothing to add" = "Nothing to add";
 "Nothing used in 7 days on this page" = "Nothing used in 7 days on this page";
 "Nothing used in 7 days" = "Nothing used in 7 days";
 "Notification Center" = "Notification Center";
@@ -175,6 +182,8 @@
 "Open at login" = "Open at login";
 "Open" = "Open";
 "Opens the shelf from anywhere." = "Opens the shelf from anywhere.";
+"Organize" = "Organize";
+"Organize…" = "Organize…";
 "Original" = "Original";
 "Other" = "Other";
 "Page Down" = "Page Down";
@@ -253,6 +262,7 @@
 "Thanks. Sent." = "Thanks. Sent.";
 "This Page" = "This Page";
 "This library is from a newer Hotbar. Changes won't be saved." = "This library is from a newer Hotbar. Changes won't be saved.";
+"Those apps are already on your pages." = "Those apps are already on your pages.";
 "Tide" = "Tide";
 "Title" = "Title";
 "Top" = "Top";

@@ -35,6 +35,8 @@ final class SettingsModel {
     private(set) var dockEdge = DockEdge.bottom
     let recorder: ShortcutRecorder
     var writable: Bool { shelf.view.writable }
+    /// The pages Organize added last, until Settings closes or Organize opens again.
+    private(set) var organized: [Page] = []
     @ObservationIgnored var showShortcuts: (() -> Void)?
     @ObservationIgnored let openFeedback: () -> Void
     @ObservationIgnored private let shelf: ShelfController
@@ -94,6 +96,34 @@ final class SettingsModel {
         let page = Page.added()
         change([.addPage(page)], log: "page_added", page: page.id)
         return page.id
+    }
+
+    // MARK: Organize
+
+    /// Reads this Mac's apps and how often each was opened, only once someone picks and presses Continue.
+    func readUsage() async -> AppUsage {
+        shelf.stateLog?.record(.organize, reason: "read")
+        return await AppUsageReader.read()
+    }
+
+    /// Puts the new pages after the ones there are. False when nothing was added.
+    func add(_ pages: [Page]) -> Bool {
+        change(pages.map { .addPage($0) }, log: "pages_organized=\(pages.count)")
+        guard let last = pages.last, library.page(last.id) != nil else { return false }
+        organized = pages
+        return true
+    }
+
+    /// What Undo beside Organize… does; nil when it isn't offered.
+    var undoOrganize: [Edit]? { Organize.undo(adding: organized, in: library) }
+
+    func takeBackOrganized() {
+        if let edits = undoOrganize { change(edits, log: "pages_organized_undone") }
+        forgetOrganized()
+    }
+
+    func forgetOrganized() {
+        organized = []
     }
 }
 
@@ -164,6 +194,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         HotbarUpdates.shared.closeSettings()
         #endif
         model.recorder.stop()
+        model.forgetOrganized()
         onClose?()
     }
 
