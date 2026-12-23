@@ -102,6 +102,11 @@ const allFaq: Faq[] = [
     a: 'The Dock is one short row. Hotbar holds pages of up to 24 apps, each with its own shortcut and color.',
   },
   {
+    q: 'Miss arranging apps in the old Launchpad grid?',
+    schemaQ: 'Miss arranging apps in the old Launchpad grid?',
+    a: 'With Hotbar, you can put up to 24 apps on each page behind one Dock icon.',
+  },
+  {
     q: 'How do I install it?',
     schemaQ: 'How do I install Hotbar?',
     ...(BREW_COMMAND
