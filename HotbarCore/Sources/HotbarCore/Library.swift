@@ -94,6 +94,11 @@ public struct Library: Hashable, Sendable {
         pages.first { $0.id == id }
     }
 
+    /// The Dock icon's color on a page: the page's own, or the one from Settings › General.
+    public func iconColorway(on page: Page) -> Colorway {
+        page.colorway ?? settings.icon
+    }
+
     public var companionShortcut: Shortcut? {
         pages.count > 1 && settings.globalShortcuts ? toggleShortcut : nil
     }

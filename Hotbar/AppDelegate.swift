@@ -13,6 +13,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var updatePrompt: UpdatePromptWindow?
     #endif
     private var dockIcon = Colorway.original
+    /// The color picked on onboarding's Icon step, until the step is left.
+    private var dockIconPreview: Colorway?
+    private var dockIconWait: DispatchWorkItem?
+    /// How long a page rests before the Dock icon takes its color: the time a swipe takes to land (PageStrip.release). A
+    /// quick scroll through several pages then changes the icon once, where it stops.
+    private static let dockIconRest = 0.4
     private var writable = false
     /// Files that launched Hotbar: macOS hands them over before the shelf exists.
     private var launchFiles: [URL] = []
@@ -38,11 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys.reconcile(shelf.library)
         self.hotKeys = hotKeys
         shelf.onLibraryChange = { [weak self] library in self?.libraryChanged(library) }
+        shelf.onPageChange = { [weak self] in self?.pageChanged() }
         shelf.onOpenSettings = { [weak self] in self?.openSettings(reason: "gear") }
         shelf.onOpenFeedback = { [weak self] reason in self?.openFeedback(reason: reason) }
-        if shelf.library.settings.icon != .original {
-            DispatchQueue.main.async { [weak self] in self?.updateDockIcon(shelf.library.settings.icon) }
-        }
+        DispatchQueue.main.async { [weak self] in self?.updateDockIcon() }
         bench = OpenBench(shelf: shelf)
         flipBench = FlipBench(shelf: shelf)
         let step = Onboarding.launchStep(record: OnboardingModel.record, freshLibrary: loaded.fresh, writable: loaded.writer != nil)
@@ -122,14 +127,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys?.reconcile(library)
         settings?.model.libraryChanged(library)
         onboarding?.model.libraryChanged(library)
-        updateDockIcon(library.settings.icon)
+        updateDockIcon()
     }
 
-    /// Off the open path: after launch and on a change of the setting only.
-    private func updateDockIcon(_ colorway: Colorway) {
+    /// An open or a flip only starts the wait, and another page starts it over.
+    private func pageChanged() {
+        dockIconWait?.cancel()
+        let wait = DispatchWorkItem { [weak self] in self?.updateDockIcon() }
+        dockIconWait = wait
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.dockIconRest, execute: wait)
+    }
+
+    /// The Dock icon takes the color of the page a Dock click opens. Off the open and flip paths: after launch, once a page
+    /// has rested, and at once for a change in Settings or onboarding.
+    private func updateDockIcon() {
+        dockIconWait?.cancel()
+        dockIconWait = nil
+        guard let shelf else { return }
+        let colorway = dockIconPreview ?? shelf.iconColorway
         guard colorway != dockIcon else { return }
         dockIcon = colorway
         IconColorway.applyToDock(colorway)
+        shelf.stateLog?.record(.dockIcon, reason: colorway.rawValue)
     }
 
     /// Built on first use, never at launch.
@@ -151,10 +170,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openOnboarding(at step: OnboardingStep) {
         guard let shelf, let hotKeys else { return }
         let model = OnboardingModel(step: step, shelf: shelf, hotKeys: hotKeys)
-        model.previewIcon = { [weak self, weak shelf] colorway in
-            guard let self, let shelf else { return }
-            dockIcon = colorway ?? shelf.library.settings.icon
-            IconColorway.applyToDock(dockIcon)
+        model.previewIcon = { [weak self] colorway in
+            self?.dockIconPreview = colorway
+            self?.updateDockIcon()
         }
         let window = OnboardingWindow(model: model)
         window.onClose = { [weak self, weak window] in

@@ -30,4 +30,4 @@ Preconditions:
 - The shelf the Look and Done steps show is the real shelf, opened as a `reopen_other` trigger that leaves key with the window. With a Dock placement and no Dock click yet it anchors at the Dock's middle, not at Hotbar's icon.
 - Open at login is never switched on: it changes a system setting outside the run's snapshot. O1 reads the switch and leaves it off.
 - The trial's 3 s clock starts at the shortcut's modifiers, so a press with all modifiers and the key (`press`) proves Works within milliseconds, and only `tapModifiers` with no key exercises the failure.
-- The Dock icon preview on Icon and the wash have no outside check; the screenshots show them.
+- The wash has no outside check; the screenshots show it. O1 reads the Dock icon preview from the log (`dock_icon` `tide`) and from pixels, on Icon and again on Look.
