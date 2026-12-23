@@ -561,7 +561,7 @@ struct ColorwayButton: View {
     @State private var hovered: Colorway?
 
     var body: some View {
-        let current = page.colorway ?? .original
+        let current = model.library.iconColorway(on: page)
         Button { open = true } label: {
             HStack(spacing: 5) {
                 Image(nsImage: IconColorway.image(current, size: 18))

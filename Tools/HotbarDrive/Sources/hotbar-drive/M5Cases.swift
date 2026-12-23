@@ -42,7 +42,7 @@ func openShelf(_ r: Run) throws -> StateEvent? {
 }
 
 /// The shelf's header gear: it closes the shelf, then Settings opens and Hotbar comes to the front.
-private func openSettingsFromGear(_ r: Run, _ e: StateEvent?) throws -> HotbarWindow? {
+func openSettingsFromGear(_ r: Run, _ e: StateEvent?) throws -> HotbarWindow? {
     let shelf = r.dry ? nil : r.shelfAX(e)
     let m = r.mark()
     guard try r.click(shelf?.control("Settings", roles: [kAXButtonRole]), "the shelf's Settings button", in: shelf, on: .shelf) else { return nil }
@@ -460,6 +460,91 @@ private let pageDelete = Case("K6", "settings", "\u{2212} on a page with apps as
         r.check("AX: the alert is gone and \(third.title) has no row", r.dry ? nil : deleteAlert(r, third) == nil && tab.map { pill($0, third) == nil } == true, pill(tab, third)?.summary ?? "")
         r.observe("deleted")
         try closeSettings(r, tab ?? w)
+    }
+}
+
+// MARK: The Dock icon's color from Settings
+
+/// Opens a page's color pop-up on the Pages tab and clicks a color in it.
+private func pickColor(_ r: Run, _ page: Fixture.Page, _ name: String) throws {
+    let w = r.dry ? nil : r.settingsWindow
+    guard try r.click(w?.control("\(page.title) colorway", roles: [kAXButtonRole]), "\(page.title)'s color", in: w, on: .window), !r.dry else { return }
+    @MainActor func tile() -> CGRect? {
+        r.targetWindows.lazy.compactMap { AX.find($0, depth: 24) { AX.role($0) == kAXButtonRole && AX.label($0) == name } }.first.flatMap(AX.frame)
+    }
+    guard try waitUntil(2, { tile() != nil }) else { return r.check("AX: the pop-up offers \(name)", false, "windows \(r.targetWindows.map(AX.role))") }
+    try pause(0.4)
+    guard let frame = tile() else { return }
+    try r.click(CGPoint(x: frame.midX, y: frame.midY), on: .popover)
+}
+
+/// Drags a page's row on the Pages tab to just below another one.
+private func dragRow(_ r: Run, _ page: Fixture.Page, below other: Fixture.Page) throws {
+    guard !r.dry else { return r.record("would-drag-row", [:]) }
+    guard let w = r.settingsWindow, let from = w.control(page.title)?.frame, let to = w.control(other.title)?.frame else {
+        throw DriveError.setup("the Pages tab lacks \(page.title) or \(other.title)")
+    }
+    let start = CGPoint(x: from.midX, y: from.midY), end = CGPoint(x: from.midX, y: to.midY + 18)
+    try r.require(.window, at: start, "picking up \(page.title)'s row")
+    try r.input.move(to: start)
+    try r.input.mouseDown(at: start)
+    try r.input.hold(0.2)
+    try r.input.drag(to: CGPoint(x: start.x, y: start.y + 12), duration: 0.2)
+    try r.input.drag(to: end, duration: 0.4)
+    try r.input.hold(0.4)
+    try r.input.mouseUp()
+}
+
+private let dockIconSettings = Case("K8", "dock-icon", "Settings changes the Dock icon at once: the shown page's color, the next page's when it's deleted, and General's on a page with no color; another page's color and a reorder leave it alone", blocked: { r in
+    standIn(r) ?? (Shots.allowed ? nil : "screen capture is not granted to this process, and K8 reads the icon from pixels")
+}) { r in
+    let pages = Fixture.colored(Fixture.pages(), ["ember", nil, "frost"])
+    try r.restoringFixture {
+        try r.relaunch("K8") { try Fixture.write(pages, to: $0, settings: ["icon": "tide"]) }
+        try r.expectDockIcon("ember", since: r.launchMark, "at launch")
+        var e = try openShelf(r)
+        var w = try openSettingsFromGear(r, e)
+        try r.click(w?.control("Pages", roles: [kAXButtonRole, kAXRadioButtonRole, kAXCheckBoxRole]), "the Pages tab", in: w, on: .window)
+        try pause(0.4)
+        w = r.dry ? nil : r.settingsWindow
+        let own = w?.control("\(pages[1].title) colorway", roles: [kAXButtonRole])
+        r.check("AX: a page with no color reads General's, Tide", r.dry ? nil : own?.value == "Tide", own?.summary ?? "no \(pages[1].title) colorway button")
+
+        var m = r.mark()
+        try pickColor(r, pages[2], "Fern")
+        _ = try r.next("saved", since: m)
+        try r.expectDockIconKept("ember", since: m, "another page's color picked")
+        m = r.mark()
+        try pickColor(r, pages[0], "Frost")
+        try r.expectDockIcon("frost", since: m, "the shown page's color picked")
+        r.observe("page color picked")
+
+        m = r.mark()
+        try dragRow(r, pages[0], below: pages[1])
+        let moved = try r.next("setting_changed", since: m) { $0.reason == "page_moved" }
+        r.check("app log: \(pages[0].title) moves below \(pages[1].title)", moved.map { $0.page == pages[0].id }, moved?.summary ?? "no page_moved within 1.5 s; \(saw(r, m))")
+        try r.expectDockIconKept("frost", since: m, "the shown page moved")
+
+        let alert = try askToDelete(r, pages[0])
+        m = r.mark()
+        try r.click(alert?.control("Delete", roles: [kAXButtonRole]), "the alert's Delete", in: alert, on: .window)
+        try r.expectDockIcon("fern", since: m, "the shown page deleted")
+        try closeSettings(r, r.dry ? nil : r.settingsWindow)
+
+        try r.clickTextEdit(avoiding: nil)
+        m = r.mark()
+        try r.pageShortcut(2)
+        e = try r.expectShow("page_shortcut", since: m)
+        try r.expectDockIcon("tide", since: m, "on a page with no color")
+        w = try openSettingsFromGear(r, e)
+        try r.click(w?.control("General", roles: [kAXButtonRole, kAXRadioButtonRole, kAXCheckBoxRole]), "the General tab", in: w, on: .window)
+        try pause(0.4)
+        w = r.dry ? nil : r.settingsWindow
+        m = r.mark()
+        try r.click(w?.control("Ember", roles: [kAXButtonRole]), "General's Ember", in: w, on: .window)
+        try r.expectDockIcon("ember", since: m, "General's color picked")
+        r.observe("general color picked")
+        try closeSettings(r, w)
     }
 }
 
@@ -1227,4 +1312,4 @@ private let spaceNeutral = Case("E3", "spaces", "Nothing in Hotbar switches Spac
     if r.dry || Spaces.current()[sw.uuid] != sw.from { try r.switchBack(sw) }
 }
 
-let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, companionPage, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick, dockTiming, spaceNeutral]
+let m5Cases: [Case] = [settingsFromGear, settingsFromMenu, shortcutRecorder, recorderClear, recorderReplace, pageDelete, companionPage, dockIconSettings, search, numberKeys, filter, emptySearch, askCardCase, feedbackFromCard, feedbackFromHelp, feedbackSend, feedbackEmail, pinOpen, pointerLeaves, rightClick, dockTiming, spaceNeutral]
