@@ -3,6 +3,7 @@
 "%@ is full" = "%@ is full";
 "%@ is missing" = "%@ is missing";
 "%@ moved" = "%@ moved";
+"%@ of %@" = "%@ of %@";
 "%@ on %@." = "%@ on %@.";
 "%@ opens" = "%@ opens";
 "%@ pages" = "%@ pages";
@@ -141,6 +142,8 @@
 "Minimize" = "Minimize";
 "Mission Control" = "Mission Control";
 "Most used" = "Most used";
+"Move Down" = "Move Down";
+"Move Up" = "Move Up";
 "Move to" = "Move to";
 "Moved %@ to %@" = "Moved %@ to %@";
 "Moved %@" = "Moved %@";
