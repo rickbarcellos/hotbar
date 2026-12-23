@@ -502,7 +502,7 @@ struct AppIcon: View {
         return image
     }
 
-    static func name(_ path: String) -> String {
+    nonisolated static func name(_ path: String) -> String {
         FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
     }
 }
