@@ -155,6 +155,22 @@ private func proceed(_ r: Run, to step: String, title: String) throws {
     try expectStep(r, step, title: title, since: m)
 }
 
+/// First page opens with the cursor in the name. Typing needs no click, and a double click on the word selects it.
+private func nameThePage(_ r: Run) throws {
+    r.check("AX: the page's name is ready to type", r.dry ? nil : World.focused()["role"] as? String == kAXTextFieldRole, "\(World.focused())")
+    try r.type("Work")
+    try pause(0.2)
+    let typed = control(r, "Page name", roles: [kAXTextFieldRole])
+    r.check("AX: the name field reads Work", r.dry ? nil : typed?.value == "Work", typed?.summary ?? "no name field")
+    guard let typed else { return }
+    try r.click(CGPoint(x: typed.frame.minX + 24, y: typed.frame.midY), on: .window, count: 2)
+    try pause(0.3)
+    let app = AXUIElementCreateApplication(r.targetPID)
+    let selected = (AX.get(app, kAXFocusedUIElementAttribute) as AXUIElement?).flatMap { AX.get($0, kAXSelectedTextAttribute) as String? }
+    r.check("AX: a double click in the name field selects Work", selected == "Work", "selected \(selected ?? "nothing")")
+    if typed.value != "Work" { try r.type("Work") }
+}
+
 /// The Dock apps First page offers, by AX identifier.
 private func dockApps(_ r: Run) -> [AXUIElement] {
     guard !r.dry, let w = r.onboardingWindow else { return [] }
@@ -237,11 +253,7 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         let field = control(r, "Page name", roles: [kAXTextFieldRole])
         r.check("AX: the empty name field's placeholder is Page name", r.dry ? nil : field.map { $0.value.isEmpty && $0.placeholder == "Page name" }, field?.summary ?? "no name field")
         r.observe("first page waiting")
-        if let name = control(r, "Page name") { try r.click(name, "Page name", in: r.onboardingWindow, on: .window) }
-        try r.type("Work")
-        try pause(0.2)
-        let typed = control(r, "Page name", roles: [kAXTextFieldRole])
-        r.check("AX: the name field reads Work", r.dry ? nil : typed?.value == "Work", typed?.summary ?? "no name field")
+        try nameThePage(r)
         let apps = Array(dockApps(r).prefix(3))
         var bundles: [String] = []
         for app in apps {
