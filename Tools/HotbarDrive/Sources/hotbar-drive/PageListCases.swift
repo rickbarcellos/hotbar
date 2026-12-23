@@ -166,7 +166,7 @@ private let longList = Case("K10", "settings", "With twelve pages the list in Se
 }
 
 private let plainDrag = Case("K11", "settings", "With Reduce Motion a dragged page follows the pointer in Settings \u{203A} Pages and everything else changes place at once, on a drop and on Esc", blocked: standIn) { r in
-    var pages = Fixture.pages(6)
+    var pages = Fixture.pages(12)
     try r.restoringFixture {
         let w = try pagesTab(r, "K11", pages, env: ["HOTBAR_REDUCE_MOTION": "1"])
         let fifth = pages[4], sixth = pages[5]
@@ -178,6 +178,8 @@ private let plainDrag = Case("K11", "settings", "With Reduce Motion a dragged pa
         r.check("AX: \(fifth.title) is under the pointer and the pages it passed are a row lower at once", r.dry ? nil :
                     abs(held[4] - Input.pointer().y) < 1.5 && [1, 2, 3].allSatisfy { abs(held[$0] - before[$0] - rowHeight) < 0.6 } && [0, 5].allSatisfy { abs(held[$0] - before[$0]) < 0.6 },
                 "before \(before.map { Int($0) }), held \(held.map { Int($0) }), pointer \(point(Input.pointer()))")
+        let pills = r.dry ? [] : [fifth, sixth].compactMap { pill(r.settingsWindow, $0)?.frame.midX }
+        r.check("AX: \(fifth.title)'s shortcut stays in its column beside a scroll bar", r.dry ? nil : pills.count == 2 && abs(pills[0] - pills[1]) < 1, "\(pills)")
         r.observe("held")
         try r.input.mouseUp()
         try expectMoved(r, fifth, since: m, "a drop")
