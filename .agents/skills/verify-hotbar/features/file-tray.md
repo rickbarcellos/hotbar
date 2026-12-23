@@ -21,12 +21,13 @@ One file shows its icon and name. Several show as a pile with a count. The chevr
 - `T8` drops a file on the Dock icon, switches desktops and drags it out at once. Then an app opened from the shelf leaves the card, and Esc puts it away.
 - `T9` drops a file and a folder on a Finder folder. It answers Finder's question about a name that's already there with Stop, Keep Both and Replace, repeats the drop with Command, Option and both held, presses Esc mid-drag, and drops on the Dock's Downloads folder. The original must stay the same file, by its number, time and contents.
 - `T10` does the same with a 1 GB file, and with a disk image as source and destination, also read-only. Command moves a file between disks in a drag from Finder, so it's held here too.
-- `T11` takes a file from Desktop, Documents, Downloads, a disk image and another app's folder to Finder and to TextEdit, which is sandboxed as Mail and Messages are. Then it reads macOS's privacy log, which must show no question for Hotbar.
+- `T11` takes a file from Desktop, Documents, Downloads, a disk image and another app's folder to Finder and to TextEdit, which is sandboxed as Mail and Messages are. Then it reads macOS's privacy log, which must show no question for Hotbar. GitHub's Mac lets even an app that lists Desktop through without asking, so check this by hand on a Mac that has never run this build.
 - `T12` moves a held file away, deletes one and ejects the disk of another. The tray must say **Not found** and start no drag, and take the file again once it's back. A locked, runnable file goes through.
 - `T13` lets a file go on an app's icon, an empty cell, the header, the bottom edge, the open search field and a search result. The tray must hold it each time, and no app may open. The shelf's edge lights up only while the file is over it. Esc, or a drop back in Finder, puts nothing in.
 - `T14` drops three files and a folder at once, drops two of them again, presses Esc on the way out, and drops the pile in Finder and in an app. Then it moves one away: the tray must say **3 of 4 ready**, hand over the three, and keep the fourth as **Not found**.
 - `T15` opens the list, drags one name to Finder, and takes two out with ×. The rest must stay, and the list closes at the last one.
 - `T16` picks **Open File Tray** in the Dock menu, clicks around in Finder, fills the card from Finder and the Dock icon with the shelf closed, hides it, brings it back, and drags the pile from it. Then an app and a file dropped together go on the page and in the tray.
+- After every copy, T9 to T12 and T14 to T16 read any alert Finder has up. One fails the case.
 - T9 to T12 make files outside hotbar-drive's own folder or mount disks, so they run only on the hosted Mac.
 - A1, A3, A4, A5 and K7 exercise ordinary shelf and Companion behavior. They do not prove Finder transfers.
 
