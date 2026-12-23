@@ -878,9 +878,28 @@ final class Run {
     /// Teardown: closes the copy's Finder window and deletes its folder. Not a check.
     func removeCopy(_ copy: FinderCopy) {
         guard !dry else { return }
+        cancelDrag()
         if let w = copy.window, let close: AXUIElement = AX.get(w, kAXCloseButtonAttribute) { AX.press(close) }
         try? FileManager.default.removeItem(at: copy.dir)
         record("copy-removed", ["dir": copy.dir.path, "gone": !FileManager.default.fileExists(atPath: copy.dir.path)])
+    }
+
+    /// Ends a drag that a stopped case left going, with Esc so nothing is dropped. Finder hangs in a drag whose file is
+    /// deleted under it, and then opens no window for any later case.
+    func cancelDrag() {
+        guard input.isDragging else { return }
+        try? input.press("esc")
+        try? pause(0.3)
+        input.releaseAll()
+        try? pause(0.5)
+    }
+
+    /// Brings a drag to a spot as a hand does, slowing over the last few points. When the pointer stops dead as it gets
+    /// there, the window can hear nothing of the drag until the button comes up.
+    func bringDrag(to p: CGPoint, duration: Double = 0.2) throws {
+        try input.drag(to: CGPoint(x: p.x - 8, y: p.y), duration: duration)
+        try pause(0.1)
+        try input.drag(to: p, duration: 0.1)
     }
 
     /// Presses the copy's icon in its Finder window and drags it 30 pt, so Finder starts a drag session. The button stays

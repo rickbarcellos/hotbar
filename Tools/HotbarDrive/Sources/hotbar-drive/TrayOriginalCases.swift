@@ -82,6 +82,7 @@ private struct Place {
 
     func close(_ r: Run, deleting: Bool = true) {
         if deleting { return r.removeCopy(item) }
+        r.cancelDrag()
         if let w = item.window, let close: AXUIElement = AX.get(w, kAXCloseButtonAttribute) { AX.press(close) }
     }
 
@@ -106,13 +107,13 @@ private func park(_ r: Run, _ item: FinderCopy) throws {
     let open = r.last?.panelVisible == true ? r.openState(since: r.launchMark) : try show(r)
     try r.startFinderDrag(item)
     guard let open else { return }
-    try r.input.drag(to: r.shelfIconPoint(3, open), duration: 0.15)
+    try r.bringDrag(to: r.shelfIconPoint(3, open), duration: 0.15)
     guard try waitUntil(2, { tray(r, rowSize) != nil }), let row = tray(r, rowSize)?.bounds else {
         try r.input.mouseUp()
         throw DriveError.setup("the tray never opened for \(name)")
     }
     let slot = CGPoint(x: row.midX, y: row.midY)
-    try r.input.drag(to: slot, duration: 0.1)
+    try r.bringDrag(to: slot, duration: 0.1)
     try r.input.hold(0.3)
     try r.require(.shelf, at: slot, "letting go")
     try r.input.mouseUp()
@@ -514,7 +515,10 @@ private let anywhere = Case("T13", "file-tray", "A file let go anywhere on the s
         @MainActor func bring(over what: String, _ spot: CGPoint, _ open: StateEvent, end: (_ from: CGPoint) throws -> Void) throws {
             let from = try r.finderItem(place.item), dark = edge(open, "before \(what)")
             try r.startFinderDrag(place.item)
-            try r.input.drag(to: spot, duration: 0.2)
+            try r.input.drag(to: CGPoint(x: spot.x - 8, y: spot.y), duration: 0.2)
+            try r.input.hold(0.4)
+            r.note("\(what): with the pointer stopped dead, the tray is \(tray(r, rowSize) == nil ? "not on screen" : "on screen")")
+            try r.bringDrag(to: spot, duration: 0.05)
             try r.input.hold(0.4)
             r.check("outside: over \(what), the tray is on screen", tray(r, rowSize) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
             let lit = edge(open, "over \(what)")
@@ -523,6 +527,7 @@ private let anywhere = Case("T13", "file-tray", "A file let go anywhere on the s
             try r.require(.shelf, at: spot, "letting go")
             try end(from)
             try pause(0.3)
+            guard r.last?.panelVisible == true else { return r.note("\(what): the shelf closed") }
             let after = edge(open, "after \(what)")
             r.check("outside: after \(what), the shelf's edge is dark again", abs(after - dark) < 20, "luma \(dark) before, \(after) after")
         }
@@ -559,7 +564,8 @@ private let anywhere = Case("T13", "file-tray", "A file let go anywhere on the s
             try r.input.mouseUp()
         }
         r.check("outside: after Esc the tray is gone", try waitUntil(1.5) { tray(r, rowSize) == nil }, "AX \(trayTexts(r, rowSize))")
-        try bring(over: "an icon, then back to Finder", r.shelfIconPoint(0, open), open) { try r.input.drag(to: $0, duration: 0.2) }
+        guard let again = r.last?.panelVisible == true ? open : try show(r) else { return }
+        try bring(over: "an icon, then back to Finder", r.shelfIconPoint(0, again), again) { try r.input.drag(to: $0, duration: 0.2) }
         try r.input.mouseUp()
         r.check("outside: after a drop back in Finder the tray is gone", try waitUntil(1.5) { tray(r, rowSize) == nil }, "AX \(trayTexts(r, rowSize))")
         r.check("app log: no app opened", r.events(since: start).allSatisfy { $0.event != "launch" }, saw(r, start))
