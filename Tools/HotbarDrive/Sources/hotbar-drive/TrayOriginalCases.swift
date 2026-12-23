@@ -498,4 +498,74 @@ private let gone = Case("T12", "file-tray", "A held file that was moved or delet
     }
 }
 
-let trayOriginalCases: [Case] = [finderCopies, disks, privacy, gone]
+private let anywhere = Case("T13", "file-tray", "A file let go anywhere on the shelf goes to the tray: on an app's icon, an empty cell, the header, the bottom edge, the open search field and its results. The shelf lights up only while the file is over it, Esc and a drop elsewhere put nothing in, and no app opens", blocked: needsHotbar) { r in
+    try whole(r) {
+        let place = try Place(r, scratch(r, "file"), .file), name = Sample.file.name
+        defer { place.close(r) }
+        let before = survey(place.item.app, identity: true), start = r.mark()
+
+        @MainActor func edge(_ open: StateEvent, _ label: String) -> Double {
+            let area = CGRect(x: open.cg.minX, y: open.cg.midY - 10, width: 20, height: 20)
+            let file = URL(fileURLWithPath: r.s.out).appending(path: "screens/\(r.caseID)_edge_\(label.replacingOccurrences(of: " ", with: "-")).png")
+            return Shots.capture(area, to: file)?.luma(at: CGPoint(x: area.minX + 1, y: area.midY)) ?? -1
+        }
+
+        /// Brings the file over a spot, checks that the shelf and the tray are ready for it, and hands over to end the drag.
+        @MainActor func bring(over what: String, _ spot: CGPoint, _ open: StateEvent, end: (_ from: CGPoint) throws -> Void) throws {
+            let from = try r.finderItem(place.item), dark = edge(open, "before \(what)")
+            try r.startFinderDrag(place.item)
+            try r.input.drag(to: spot, duration: 0.2)
+            try r.input.hold(0.4)
+            r.check("outside: over \(what), the tray is on screen", tray(r, rowSize) != nil, "target windows \(World.windows(pid: r.targetPID).map { rect($0.bounds) })")
+            let lit = edge(open, "over \(what)")
+            r.check("outside: over \(what), the shelf's edge lights up", dark >= 0 && lit > dark + 60, "luma \(dark) before, \(lit) over it")
+            r.observe("over \(what)")
+            try r.require(.shelf, at: spot, "letting go")
+            try end(from)
+            try pause(0.3)
+            let after = edge(open, "after \(what)")
+            r.check("outside: after \(what), the shelf's edge is dark again", abs(after - dark) < 20, "luma \(dark) before, \(after) after")
+        }
+
+        @MainActor func drop(on what: String, searching text: String? = nil, at spot: (StateEvent) throws -> CGPoint) throws {
+            guard let open = try show(r) else { return }
+            if let text {
+                let shelf = r.shelfAX(open)
+                try r.click(shelf?.control("Search", roles: [kAXButtonRole]), "the header's Search button", in: shelf, on: .shelf)
+                try pause(0.3)
+                try r.input.type(text)
+                try pause(0.5)
+            }
+            try bring(over: what, try spot(open), open) { _ in try r.input.mouseUp() }
+            try expectHeld(r, rowSize, "after a drop on \(what),", name: name)
+            expectUntouched(r, "after a drop on \(what)", place.item, before)
+            try clearTray(r)
+        }
+
+        try drop(on: "an app's icon") { r.shelfIconPoint(0, $0) }
+        try drop(on: "an empty cell") { r.shelfIconPoint(4, $0) }
+        try drop(on: "the header") { CGPoint(x: $0.cg.midX, y: $0.cg.minY + 28) }
+        try drop(on: "the bottom edge") { CGPoint(x: $0.cg.midX, y: $0.cg.maxY - 8) }
+        try drop(on: "the search field", searching: "calc") { open in
+            guard let field = r.shelfAX(open)?.control(where: { [kAXTextFieldRole, "AXSearchField"].contains($0.role) && $0.label == "Search" }) else { throw DriveError.setup("no search field") }
+            return field.mid
+        }
+        try drop(on: "a search result", searching: "calc") { r.shelfIconPoint(0, $0) }
+
+        guard let open = try show(r) else { return }
+        try bring(over: "an icon, then Esc", r.shelfIconPoint(0, open), open) { _ in
+            try r.input.press("esc")
+            try pause(0.3)
+            try r.input.mouseUp()
+        }
+        r.check("outside: after Esc the tray is gone", try waitUntil(1.5) { tray(r, rowSize) == nil }, "AX \(trayTexts(r, rowSize))")
+        try bring(over: "an icon, then back to Finder", r.shelfIconPoint(0, open), open) { try r.input.drag(to: $0, duration: 0.2) }
+        try r.input.mouseUp()
+        r.check("outside: after a drop back in Finder the tray is gone", try waitUntil(1.5) { tray(r, rowSize) == nil }, "AX \(trayTexts(r, rowSize))")
+        r.check("app log: no app opened", r.events(since: start).allSatisfy { $0.event != "launch" }, saw(r, start))
+        expectUntouched(r, "at the end", place.item, before)
+        try hideWithShortcut(r)
+    }
+}
+
+let trayOriginalCases: [Case] = [finderCopies, disks, privacy, gone, anywhere]
