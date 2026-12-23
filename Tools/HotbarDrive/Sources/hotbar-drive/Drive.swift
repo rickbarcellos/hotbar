@@ -851,8 +851,8 @@ final class Run {
     }
 
     /// Opens the copy's folder in its own Finder window and puts that window at the main display's top-left, 440 × 260,
-    /// so the icon is clear of TextEdit and above where the shelf opens.
-    func showInFinder(_ copy: inout FinderCopy) throws {
+    /// so the icon is clear of TextEdit and above where the shelf opens. A second window goes beside the first.
+    func showInFinder(_ copy: inout FinderCopy, second: Bool = false) throws {
         record("action", ["open": copy.dir.path])
         guard !dry else { return }
         guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else {
@@ -868,7 +868,7 @@ final class Run {
         guard let window else { throw DriveError.setup("Finder opened no window titled \(copy.dir.lastPathComponent)") }
         copy.window = window
         let main = CGDisplayBounds(CGMainDisplayID())
-        var origin = CGPoint(x: main.minX + 16, y: main.minY + 40), size = CGSize(width: 440, height: 260)
+        var origin = CGPoint(x: main.minX + (second ? 524 : 16), y: main.minY + 40), size = CGSize(width: 440, height: 260)
         AX.set(window, kAXPositionAttribute, AXValueCreate(.cgPoint, &origin)!)
         AX.set(window, kAXSizeAttribute, AXValueCreate(.cgSize, &size)!)
         try pause(0.6)
@@ -885,16 +885,23 @@ final class Run {
 
     /// Presses the copy's icon in its Finder window and drags it 30 pt, so Finder starts a drag session. The button stays
     /// down. A Finder drag starts only on a Finder window. The first one on a fresh Mac can take a second to begin, and
-    /// moving on before it has begun drags nothing.
+    /// moving on before it has begun drags nothing. A press Finder ignores is tried once more.
     func startFinderDrag(_ copy: FinderCopy) throws {
         let p = try finderItem(copy)
         try require(.finder, at: p, "a Finder drag")
         let drags = NSPasteboard(name: .drag).changeCount
-        try input.move(to: p)
-        try input.mouseDown(at: p)
-        try pause(0.2)
-        try input.drag(to: CGPoint(x: p.x + 30, y: p.y), duration: 0.1)
-        if !dry, try !waitUntil(3, { NSPasteboard(name: .drag).changeCount != drags }) { record("finder-drag", ["began": false]) }
+        for attempt in 1...2 {
+            try input.move(to: p)
+            try input.mouseDown(at: p)
+            try pause(0.2)
+            try input.drag(to: CGPoint(x: p.x + 30, y: p.y), duration: 0.1)
+            if try dry || waitUntil(3, { NSPasteboard(name: .drag).changeCount != drags }) { break }
+            record("finder-drag", ["began": false, "attempt": attempt, "windows": World.windows().filter { $0.owner == "Finder" }.map(\.json)])
+            observe("no Finder drag \(attempt)")
+            guard attempt == 1 else { break }
+            try input.mouseUp()
+            try pause(1)
+        }
         try pause(0.2)
     }
 
