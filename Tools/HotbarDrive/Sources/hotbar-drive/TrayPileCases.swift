@@ -41,14 +41,28 @@ private struct Batch {
     }
 }
 
-/// Selects items as a hand does: a click on the first and Command-clicks on the rest. Then lifts them all by the first.
+/// Selects items as a hand does: a click on empty space, one on the first item and Command-clicks on the rest. Then lifts
+/// them all by the first. A click that only brings Finder forward leaves the old selection, so a drag that carries the
+/// wrong number is put back and tried again.
 private func lift(_ r: Run, _ items: [FinderCopy]) throws {
-    for (index, item) in items.enumerated() where items.count > 1 {
-        let at = try r.finderItem(item)
-        try r.input.holding(index == 0 ? [] : ["cmd"]) { try r.click(at, on: .finder) }
-        try pause(0.2)
+    for attempt in 1...3 {
+        if items.count > 1, let window = items[0].window.flatMap(AX.frame) {
+            try r.click(CGPoint(x: window.maxX - 30, y: window.midY), on: .finder)
+            try pause(0.3)
+            for (index, item) in items.enumerated() {
+                let at = try r.finderItem(item)
+                try r.input.holding(index == 0 ? [] : ["cmd"]) { try r.click(at, on: .finder) }
+                try pause(0.2)
+            }
+        }
+        try r.startFinderDrag(items[0])
+        let carried = NSPasteboard(name: .drag).pasteboardItems?.count
+        if carried == items.count { return }
+        r.record("finder-selection", ["attempt": attempt, "want": items.count, "carried": carried ?? NSNull()])
+        r.observe("Finder drags \(carried ?? 0)")
+        r.cancelDrag()
     }
-    try r.startFinderDrag(items[0])
+    throw DriveError.setup("Finder never dragged all \(items.count) items")
 }
 
 /// Lets go of items on an app's cell of the open shelf. The tray says what a drop would do while they're over it.
