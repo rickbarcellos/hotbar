@@ -132,6 +132,8 @@ final class Input {
         self.trace = trace
     }
 
+    var isDragging: Bool { heldMouse != nil }
+
     static func pointer() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
 
     private func post(_ event: CGEvent, checked: Bool = true) throws {
