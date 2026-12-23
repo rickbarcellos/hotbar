@@ -2,7 +2,7 @@ import AppKit
 
 // MARK: First run (Onboarding, Paper PaA)
 
-private let windowTitle = "Welcome to Hotbar"
+let windowTitle = "Welcome to Hotbar"
 private let recommended = "\u{2325}\u{21E7} Space"
 private let promptTitle = "Updates"
 private let updatesKey = "HotbarAutomaticUpdateChecks"
@@ -723,19 +723,22 @@ private let updated = Case("U8", "updates", "Updated from 1.0.1, a window tells 
 
 // MARK: Organize for me (First page)
 
-private let privacyLine = "Hotbar looks at your apps and how often you open them. That stays on your Mac. No tracking."
+let privacyLine = "Hotbar looks at your apps and how often you open them. That stays on your Mac. No tracking."
 private let dockLine = "Not much history yet, so this starts from your Dock."
 
-/// The onboarding window's elements whose AX identifier starts with prefix, in AX order.
-private func elements(_ r: Run, _ prefix: String, title: String = windowTitle) -> [(id: String, el: AXUIElement, frame: CGRect)] {
-    guard !r.dry, let w = r.hotbarWindows.first(where: { $0.title == title }) else { return [] }
-    return AX.all(w.ax, depth: 24) { ((AX.get($0, kAXIdentifierAttribute) as String?) ?? "").hasPrefix(prefix) }.compactMap { el in
-        guard let id: String = AX.get(el, kAXIdentifierAttribute), let frame = AX.frame(el) else { return nil }
-        return (id, el, frame)
-    }
+/// The elements whose AX identifier starts with prefix, in AX order, in the window with this title. With no title, in the
+/// first of Hotbar's windows and sheets that has any.
+func elements(_ r: Run, _ prefix: String, title: String? = windowTitle) -> [(id: String, el: AXUIElement, frame: CGRect)] {
+    guard !r.dry else { return [] }
+    return r.hotbarWindows.lazy.filter { title == nil || $0.title == title }.map { w in
+        AX.all(w.ax, depth: 24) { ((AX.get($0, kAXIdentifierAttribute) as String?) ?? "").hasPrefix(prefix) }.compactMap { el in
+            guard let id: String = AX.get(el, kAXIdentifierAttribute), let frame = AX.frame(el) else { return nil }
+            return (id, el, frame)
+        }
+    }.first { !$0.isEmpty } ?? []
 }
 
-private func clickElement(_ r: Run, _ id: String, title: String = windowTitle) throws {
+func clickElement(_ r: Run, _ id: String, title: String? = windowTitle) throws {
     guard !r.dry else { return r.record("would-click-element", ["id": id]) }
     guard let hit = elements(r, id, title: title).first(where: { $0.id == id }) else { return r.check("AX: \(id) is there", false, "not in the window") }
     try r.click(CGPoint(x: hit.frame.midX, y: hit.frame.midY), on: .window)
@@ -751,9 +754,9 @@ private func shownApps(_ r: Run, title: String = windowTitle) -> [String] {
 private func makePages(_ r: Run, _ version: String) throws -> (basis: String, pages: Int) {
     let m = r.mark()
     try press(r, "Continue")
-    let read = try r.next("onboarding_organize", since: m, timeout: 3) { $0.reason == "read" }
+    let read = try r.next("organize", since: m, timeout: 3) { $0.reason == "read" }
     r.check("app log: reading starts with Continue", read != nil, read?.summary ?? saw(r, m))
-    let made = try r.next("onboarding_organize", since: m, timeout: 15) { $0.reason?.hasPrefix("made:\(version):") == true }
+    let made = try r.next("organize", since: m, timeout: 15) { $0.reason?.hasPrefix("made:\(version):") == true }
     r.check("app log: the pages are made", made != nil, made?.summary ?? saw(r, m))
     if let read, let made { r.note("\(version): read and sorted in \((made.tNs - read.tNs) / 1_000_000) ms") }
     try pause(0.5)
@@ -821,7 +824,7 @@ private let organize = Case("O5", "onboarding", "Organize makes pages only after
         try press(r, "Most used, recommended")
         try pause(0.5)
         expectPrimary(r, "Continue", enabled: true)
-        r.check("app log: nothing was read, even with Most used picked", r.dry ? nil : !r.events(since: launched).contains { $0.event == "onboarding_organize" }, saw(r, launched))
+        r.check("app log: nothing was read, even with Most used picked", r.dry ? nil : !r.events(since: launched).contains { $0.event == "organize" }, saw(r, launched))
         r.observe("offer picked")
 
         let most = try makePages(r, "mostUsed")
@@ -961,7 +964,7 @@ private let organizePT = Case("O6", "onboarding", "Organize in Brazilian Portugu
             try pick(name)
             let m = r.mark()
             try pick("Continuar")
-            _ = try r.next("onboarding_organize", since: m, timeout: 15) { $0.reason?.hasPrefix("made:") == true }
+            _ = try r.next("organize", since: m, timeout: 15) { $0.reason?.hasPrefix("made:") == true }
             try pause(0.6)
             shows(["Suas páginas"], what)
             if what == "pt most used" { try pick("Voltar") }

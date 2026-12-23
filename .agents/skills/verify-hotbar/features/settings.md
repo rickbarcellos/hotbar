@@ -14,6 +14,8 @@ The shelf's gear, or ⌘, while Hotbar is the menu-bar app, opens the Settings w
 - `K9` drags a page to another place, drops one drag with Esc, and moves pages with ⌃⌘↓, ⌃⌘↑ and VoiceOver's Move Up, with motion on.
 - `K10` holds a page at the bottom edge of a twelve-page list until it scrolls to its end, and goes back to the top with ⌥↑.
 - `K11` makes K9's drag and its Esc with Reduce Motion on, where everything but the held row changes place at once.
+- `K12` adds pages with Organize… under the Pages list: nothing is read before Continue, your pages stay first and unchanged, none of your apps is repeated, and Undo removes just the new pages.
+- `K13` shows Organize… in Brazilian Portuguese.
 
 ## How to get to it (user POV)
 
@@ -24,7 +26,7 @@ The shelf's gear, or ⌘, while Hotbar is the menu-bar app, opens the Settings w
 
 Preconditions:
 
-- Baseline. K1, K3 to K7 and K9 to K11 relaunch on their own copy of the fixture (`libraries/K1/` and so on), because Settings writes the library, and every K case relaunches on the fixture when it ends, so the cases after it get the legacy toggle, the Dock placement and the default opacity back.
+- Baseline. K1, K3 to K7 and K9 to K13 relaunch on their own copy of the fixture (`libraries/K1/` and so on), because Settings writes the library, and every K case relaunches on the fixture when it ends, so the cases after it get the legacy toggle, the Dock placement and the default opacity back.
 
 - **Gear, Opacity, Placement.** Run `run K1`. It opens with the shortcut and clicks the AX button named Settings inside the shelf. The log gains `settings_opened` reason `gear` and a `hide`, and the shelf's window leaves the screen within 1 s; the Settings window (the AX window with the General, Pages and Shortcuts tabs) sits on screen at its AX frame and Hotbar is frontmost. AX lists the Opacity slider, the Placement segments (Dock icon, Screen center, Free), the Alignment segments (Left, Center, Right) and Send feedback. A click 80% along the slider logs one `setting_changed` `opacity=<value>` away from 0.6, then `saved`, and `settings.opacity` in the library file matches. A click on the middle of the Placement control (Screen center) logs `setting_changed` `placement=screen_centre`, the file's `settings.placement.kind` is `screenCentre`, and the Alignment segments and label leave the AX tree. The window's close button logs `settings_closed` and the window goes. The next shortcut open is centred on the visible frame of its screen, within 1 pt.
 - **⌘,.** Run `run K2`. A real Dock click opens the shelf and Hotbar takes the menu bar; ⌘, then logs `settings_opened` reason `menu` and the window appears. Whether the shelf closed is a note.
@@ -37,6 +39,7 @@ Preconditions:
 - **Dragging a page.** Run `run K9`. The app relaunches on six pages with `HOTBAR_REDUCE_MOTION=0`. Second is selected with a click, then Fifth is carried up to Second's row and held there: AX has Fifth's name within 8 pt of the pointer, Second, Third and Fourth 42 pt lower than before, and Fixture and Sixth where they were, with no `page_moved` yet. The release logs `setting_changed` `page_moved` page `fixture-5` and `saved`, the file has Fifth second, the rows settle 42 pt apart and Second is still selected. A second drag gets Esc over Sixth: the rows are back in place with the button still down, and moving on and letting go logs no `page_moved`. ⌃⌘↓ and ⌃⌘↑ each log `page_moved` page `fixture-2`. Tab, ⇧Tab and ↓ select the page under it, and a note names what Tab reached. Sixth, the last page, offers Rename and Move Up in AX and no Move Down, and performing Move Up logs `page_moved` page `fixture-6`.
 - **A long list.** Run `run K10`. With twelve pages, Page 12 starts below the list's edge. Fixture is held 10 pt above that edge until Page 12 has scrolled into view, and the drop puts Fixture last in the file. ⌥↑ then selects the first page and scrolls it into view.
 - **Reduce Motion.** Run `run K11`. The same drag as K9 with `HOTBAR_REDUCE_MOTION=1`: Fifth's name stays within 1.5 pt of the pointer, and the first AX read after the last drag event, and after the drop, has every other row in its place.
+- **Organize.** Run `run K12 K13`. K12 relaunches on two pages, opens the sheet with Organize… (AX identifier `settings.organize`) and closes it with Esc. It opens it again and picks All apps, which logs nothing; Continue (`organize.primary`) logs `organize` `read`, and the sheet turns into New pages, with setup's own page editor and identifiers ([Onboarding](./onboarding.md)). Return while naming a page keeps the name and leaves the sheet open. The primary button then logs `setting_changed` `pages_organized=<count>`. In the file your pages are equal to what they were, the new ones follow, and they share no bundle ID with yours. Undo (`settings.organize.undo`) logs `pages_organized_undone`, and the file's pages are equal to the ones before. Undo goes away once a new page changes or Settings closes.
 
 ## Gotchas
 
