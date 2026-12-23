@@ -765,11 +765,16 @@ private func makePages(_ r: Run, _ version: String) throws -> (basis: String, pa
 /// Every page's apps, by bundle ID, shown in turn. None holds more than 24.
 private func checkPages(_ r: Run, _ what: String) throws -> [[String]] {
     var pages: [[String]] = []
-    for row in elements(r, "onboarding.pages.row.").map(\.id).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
-        try clickElement(r, row)
-        try pause(0.2)
-        pages.append(shownApps(r))
+    var listed: [Int] = []
+    for row in elements(r, "onboarding.pages.row.").sorted(by: { $0.id.localizedStandardCompare($1.id) == .orderedAscending }) {
+        try clickElement(r, row.id)
+        let count = Int(((AX.get(row.el, kAXValueAttribute) as String?) ?? "").prefix { $0.isNumber }) ?? -1
+        var shown: [String] = []
+        _ = try waitUntil(1.5) { shown = shownApps(r); return shown.count == count }
+        pages.append(shown)
+        listed.append(count)
     }
+    r.check("AX: \(what): every page shows as many apps as the list says", r.dry ? nil : pages.map(\.count) == listed, "shown \(pages.map(\.count)), listed \(listed)")
     let all = pages.flatMap { $0 }
     r.check("AX: \(what): 24 apps or fewer on every page", r.dry ? nil : !pages.isEmpty && pages.allSatisfy { $0.count <= 24 },
             "counts \(pages.map(\.count))")
