@@ -47,8 +47,8 @@ final class FileTray {
     private lazy var panel = FileTrayPanel(tray: self)
     private let inbox = TrayInbox(root: FileManager.default.temporaryDirectory
         .appending(path: "\(Bundle.main.bundleIdentifier ?? "Hotbar").tray", directoryHint: .isDirectory))
-    /// The files other apps still have to make, by the folder each app makes them in.
-    private var awaited: [URL: [UUID]] = [:]
+    /// The files other apps still have to make, by the dragged item that promised them.
+    private var awaited: [UUID: [UUID]] = [:]
 
     init(shelf: ShelfController) {
         self.shelf = shelf
@@ -190,32 +190,38 @@ final class FileTray {
             dropX = compact ? 0 : (x ?? panel.frame.midX) - panel.frame.minX
         }
         contents.add(dropped.compactMap { if case let .file(url) = $0 { url } else { nil } })
-        for case let .promise(promise) in dropped { receive(promise) }
+        receive(dropped.compactMap { if case let .promise(promise) = $0 { promise } else { nil } })
         isAskedFor = false
         refresh()
         return true
     }
 
-    private func receive(_ promise: NSFilePromiseReceiver) {
+    private func receive(_ promises: [NSFilePromiseReceiver]) {
+        guard !promises.isEmpty else { return }
+        // macOS wants every promise in a drop made in the same folder.
         let folder = inbox.newFolder()
-        promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, error in
-            let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
-            Task { @MainActor in
-                if let failure { self?.shelf.stateLog?.record(.trayPromiseFailed, reason: failure) }
-                self?.received(url, in: folder)
+        for promise in promises {
+            let item = UUID()
+            promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, error in
+                let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
+                Task { @MainActor in
+                    if let failure { self?.shelf.stateLog?.record(.trayPromiseFailed, reason: failure) }
+                    // With an error, the address means nothing.
+                    self?.received(failure == nil ? url : nil, from: item)
+                }
             }
+            // An older app can promise several files at once, and their names are known only now.
+            let files = (0..<max(1, promise.fileNames.count)).map { _ in UUID() }
+            awaited[item] = files
+            files.forEach { contents.expect($0) }
         }
-        // An older app can promise several files at once, and their names are known only now.
-        let files = (0..<max(1, promise.fileNames.count)).map { _ in UUID() }
-        awaited[folder] = files
-        files.forEach { contents.expect($0) }
     }
 
-    private func received(_ url: URL, in folder: URL) {
-        guard let promise = awaited[folder]?.first else { return }
-        awaited[folder]?.removeFirst()
-        if awaited[folder]?.isEmpty == true { awaited[folder] = nil }
-        if !contents.arrive(TrayFile(at: url), for: promise) { try? FileManager.default.removeItem(at: url) }
+    private func received(_ url: URL?, from item: UUID) {
+        guard let promise = awaited[item]?.first else { return }
+        awaited[item]?.removeFirst()
+        if awaited[item]?.isEmpty == true { awaited[item] = nil }
+        contents.arrive(url.map { TrayFile(at: $0) }, for: promise)
         refresh()
     }
 

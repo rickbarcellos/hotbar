@@ -44,7 +44,8 @@ public struct TrayContents: Hashable, Sendable {
 
     /// Looks at each file as it goes in. One that's already in keeps its place.
     public mutating func add(_ urls: [URL]) {
-        var places = Dictionary(uniqueKeysWithValues: entries.enumerated().map { ($1.id, $0) })
+        // Two entries can come to share an id: macOS drops /private from an address only while the file is there.
+        var places = Dictionary(entries.enumerated().map { ($1.id, $0) }) { first, _ in first }
         for url in urls {
             let entry = Entry.file(TrayFile(at: url))
             if let place = places[entry.id] {
@@ -60,11 +61,13 @@ public struct TrayContents: Hashable, Sendable {
         entries.append(.arriving(promise))
     }
 
-    /// Puts the file an app made in its place. False when it was removed from the tray before it came.
-    public mutating func arrive(_ file: TrayFile, for promise: UUID) -> Bool {
-        guard let place = entries.firstIndex(of: .arriving(promise)) else { return false }
-        entries[place] = file.problem == nil ? .file(file) : .failed(promise)
-        return true
+    /// Puts the file an app made in its place, or says there that it made none. A file that's already in isn't added again,
+    /// and one removed from the tray before it came stays out.
+    public mutating func arrive(_ file: TrayFile?, for promise: UUID) {
+        guard let place = entries.firstIndex(of: .arriving(promise)) else { return }
+        guard let file, file.problem == nil else { return entries[place] = .failed(promise) }
+        let made = Entry.file(file)
+        if entries.contains(where: { $0.id == made.id }) { entries.remove(at: place) } else { entries[place] = made }
     }
 
     public mutating func remove(_ ids: Set<Entry.ID>) {

@@ -80,8 +80,7 @@ final class TrayContentsTests {
         tray.add([try file("c.txt")])
         #expect(tray.entries.count == 3)
         #expect(tray.readyCount == 2)
-        let kept = tray.arrive(TrayFile(at: try file("b.txt")), for: promise)
-        #expect(kept)
+        tray.arrive(TrayFile(at: try file("b.txt")), for: promise)
         #expect(names(tray) == ["a.txt", "b.txt", "c.txt"])
         #expect(tray.readyCount == 3)
     }
@@ -90,19 +89,51 @@ final class TrayContentsTests {
         let promise = UUID()
         var tray = TrayContents()
         tray.expect(promise)
-        let kept = tray.arrive(TrayFile(at: root.appending(path: "never.txt")), for: promise)
-        #expect(kept)
+        tray.arrive(TrayFile(at: root.appending(path: "never.txt")), for: promise)
         #expect(tray.entries == [.failed(promise)])
         #expect(tray.readyCount == 0 && tray.files.isEmpty)
     }
+
+    @Test func aFilePromisedTwiceIsInOnce() throws {
+        let first = UUID(), second = UUID(), made = try file("made.txt")
+        var tray = TrayContents()
+        tray.expect(first)
+        tray.expect(second)
+        tray.arrive(TrayFile(at: made), for: first)
+        tray.arrive(TrayFile(at: made), for: second)
+        #expect(names(tray) == ["made.txt"])
+        tray.add([try file("next.txt")])
+        #expect(names(tray) == ["made.txt", "next.txt"])
+    }
+
+    @Test func aPromiseThatFailedShowsNoFile() {
+        let promise = UUID()
+        var tray = TrayContents()
+        tray.expect(promise)
+        tray.arrive(nil, for: promise)
+        #expect(tray.entries == [.failed(promise)])
+        #expect(tray.readyCount == 0)
+    }
+
+    #if canImport(Darwin)
+    @Test func twoAddressesOfOneFileDontStopTheNextDrop() throws {
+        let short = root.appending(path: "back.txt"), long = URL(filePath: "/private" + short.path)
+        var tray = TrayContents()
+        tray.add([short, long])
+        try #require(tray.entries.count == 2)
+        _ = try file("back.txt")
+        try #require(tray.entries[0].id == tray.entries[1].id)
+        tray.add([try file("next.txt")])
+        #expect(names(tray).last == "next.txt")
+    }
+    #endif
 
     @Test func aPromiseRemovedBeforeItCameIsTurnedAway() throws {
         let promise = UUID()
         var tray = TrayContents()
         tray.expect(promise)
         tray.remove([tray.entries[0].id])
-        let kept = tray.arrive(TrayFile(at: try file("late.txt")), for: promise)
-        #expect(!kept)
+        tray.arrive(TrayFile(at: try file("late.txt")), for: promise)
         #expect(tray.isEmpty)
     }
 }
