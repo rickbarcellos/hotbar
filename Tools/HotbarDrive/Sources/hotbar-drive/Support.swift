@@ -189,6 +189,18 @@ enum Shots {
         pending = []
     }
 
+    /// Films the screen inside rect (CG points) alongside the caller, and stops by itself. False without the grant.
+    static func film(_ rect: CGRect, seconds: Int, to file: URL) -> Bool {
+        guard allowed else { return false }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let p = Process(), r = rect.integral
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-v", "-V\(seconds)", "-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))", file.path]
+        guard (try? p.run()) != nil else { return false }
+        pending.append(p)
+        return true
+    }
+
     /// The screen inside rect (CG points) saved as a PNG at file and read back. Nil without the grant or when it fails.
     static func capture(_ rect: CGRect, to file: URL) -> Pixels? {
         guard allowed else { return nil }
