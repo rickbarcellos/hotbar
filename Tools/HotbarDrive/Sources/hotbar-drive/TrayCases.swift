@@ -291,8 +291,9 @@ private let messagesFolder = Case("T4", "file-tray", "Measures whether a file dr
 
 private let chrome = "/Applications/Google Chrome.app"
 
-/// A used file in Finder, with TextEdit moved below Finder's window: a hand-back to it would bring it over the icons.
-private func withClearSample(_ r: Run, _ body: (_ file: FinderCopy, _ folder: FinderCopy) throws -> Void) throws {
+/// Runs a case with TextEdit moved below Finder's window. A hand-back to it, or a slow drag across it, brings it forward,
+/// where it would cover the icons.
+func withTextEditBelow(_ r: Run, _ body: () throws -> Void) throws {
     let text = r.dry ? nil : World.mainWindow(pid: r.textPID)
     let before = text.flatMap(AX.frame)?.origin
     func place(_ origin: CGPoint?) {
@@ -302,7 +303,11 @@ private func withClearSample(_ r: Run, _ body: (_ file: FinderCopy, _ folder: Fi
     let main = CGDisplayBounds(CGMainDisplayID())
     place(CGPoint(x: main.minX + 80, y: main.minY + 360))
     defer { place(before) }
-    try withSample(r, body)
+    try body()
+}
+
+private func withClearSample(_ r: Run, _ body: (_ file: FinderCopy, _ folder: FinderCopy) throws -> Void) throws {
+    try withTextEditBelow(r) { try withSample(r, body) }
 }
 
 private func withStandIn(_ r: Run, _ body: (StandIn) throws -> Void) throws {
