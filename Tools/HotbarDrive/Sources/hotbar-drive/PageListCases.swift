@@ -194,6 +194,9 @@ private let plainDrag = Case("K11", "settings", "With Reduce Motion a dragged pa
 
 private func organizeText(_ r: Run, _ text: String) -> Bool? { r.dry ? nil : r.hotbarWindows.contains { $0.has(text) } }
 
+/// A page's ID, title and apps. The first save also writes the shortcuts an older file gets when it's read.
+private func whole(_ page: [String: Any]) -> [String] { [page["id"] as? String ?? "", page["title"] as? String ?? ""] + appsIn(page, "path") }
+
 private func appsIn(_ page: [String: Any], _ key: String) -> [String] { (page["items"] as? [[String: Any]])?.compactMap { $0[key] as? String } ?? [] }
 
 private let organizeAgain = Case("K12", "settings", "Organize\u{2026} in Settings \u{203A} Pages adds pages after yours without your apps, reads nothing before Continue, and Undo removes just the new ones", blocked: standIn) { r in
@@ -241,7 +244,7 @@ private let organizeAgain = Case("K12", "settings", "Organize\u{2026} in Setting
         _ = try r.next("saved", since: m)
         try pause(0.6)
         let after = r.dry ? [] : filePages(r)
-        r.check("outside: your pages are first and unchanged", r.dry ? nil : NSArray(array: Array(after.prefix(own.count))).isEqual(to: before), "\(after.count) pages")
+        r.check("outside: your pages are first and unchanged", r.dry ? nil : after.prefix(own.count).map(whole) == before.map(whole), "\(after.count) pages")
         let new = after.dropFirst(own.count)
         r.check("outside: the new pages follow, the first one renamed", r.dry ? nil : new.count == made && new.first?["title"] as? String == "Fresh", "\(new.count) new")
         let mine = Set(before.flatMap { appsIn($0, "bundleID") })
@@ -251,10 +254,11 @@ private let organizeAgain = Case("K12", "settings", "Organize\u{2026} in Setting
 
         m = r.mark()
         try clickElement(r, "settings.organize.undo", title: nil)
+        let kept = Array(after.prefix(own.count))
         let undone = try r.next("setting_changed", since: m) { $0.reason == "pages_organized_undone" }
         r.check("app log: Undo takes them back", undone != nil, undone?.summary ?? saw(r, m))
         _ = try r.next("saved", since: m)
-        r.check("outside: only your pages are left, unchanged", r.dry ? nil : NSArray(array: filePages(r)).isEqual(to: before), "\(filePages(r).count) pages")
+        r.check("outside: only your pages are left, unchanged", r.dry ? nil : NSArray(array: filePages(r)).isEqual(to: kept), "\(filePages(r).count) pages")
         r.check("AX: Undo is gone", r.dry ? nil : elements(r, "settings.organize.undo", title: nil).isEmpty, "")
         r.observe("undone")
         try closeSettings(r, r.dry ? nil : r.settingsWindow)
