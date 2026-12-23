@@ -78,27 +78,24 @@ extension ShelfView {
             finishDrag("cancelled")
         }
         if drag == nil {
-            let apps = Self.apps(on: info.draggingPasteboard)
-            guard let first = apps.first else {
-                if FileTray.candidate(info) != nil {
-                    onEvent?(.fileOffer(sequence: info.draggingSequenceNumber))
-                }
-                return dragUpdated(info)
+            onEvent?(.fileOffer(info))
+            let apps = showsResults ? [] : Self.apps(on: info.draggingPasteboard)
+            if let first = apps.first {
+                update { $0.leave() }
+                setMarkerAccent(pages[strip.page].accent)
+                drag = ShelfDragState(source: .outside(apps), sequence: info.draggingSequenceNumber)
+                onEvent?(.drag(.entered(first)))
             }
-            guard !showsResults else { return [] }
-            update { $0.leave() }
-            setMarkerAccent(pages[strip.page].accent)
-            drag = ShelfDragState(source: .outside(apps), sequence: info.draggingSequenceNumber)
-            onEvent?(.drag(.entered(first)))
         }
         return dragUpdated(info)
     }
 
-    /// Runs on every move and periodically while the pointer rests, which is what times a hold at an edge or a dot. A file
-    /// goes to the tray wherever it is over the shelf. An app needs a page, so it can't drop on a search's or filter's results.
+    /// Runs on every move and periodically while the pointer rests, which is what times a hold at an edge or a dot. Files go
+    /// to the tray wherever they are over the shelf. An app needs a page, so it can't drop on a search's or filter's results.
+    /// A drag can carry both.
     func dragUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
-        guard var drag else { return fileTray?.hover(info) ?? [] }
-        guard !showsResults else { return [] }
+        let files = fileTray?.hover(info) ?? []
+        guard var drag, !showsResults else { return files }
         let point = convert(info.draggingLocation, from: nil)
         var zone = layout.dragZone(at: point, bounds: bounds, page: strip.page, pageCount: strip.count)
         if let target = drag.dwell.update(zone, at: ProcessInfo.processInfo.systemUptime) {
@@ -112,7 +109,7 @@ extension ShelfView {
         self.drag = drag
         showPreview()
         showRefusal()
-        guard case .apply = drag.outcome else { return [] }
+        guard case .apply = drag.outcome else { return files }
         if case .shelf = drag.source { return .move }
         let offered = info.draggingSourceOperationMask
         return [NSDragOperation.copy, .link, .generic].first { offered.contains($0) } ?? []
@@ -121,10 +118,8 @@ extension ShelfView {
     /// AppKit also sends this when a drag it won't drop here is let go over the shelf; then the pointer is still inside
     /// and the drag keeps its outcome, so the end callback can tell a refused release from a cancelled one.
     func dragExited(_ info: (any NSDraggingInfo)?) {
-        guard var drag else {
-            fileTray?.hoverEnded()
-            return
-        }
+        fileTray?.hoverEnded()
+        guard var drag else { return }
         if let info, bounds.contains(convert(info.draggingLocation, from: nil)) { return }
         drag.zone = .outside
         drag.outcome = .nothing
@@ -137,8 +132,12 @@ extension ShelfView {
 
     /// A drop on a full page lands at the end of the next page with room, which the shelf switches to at once (Paper 7b).
     func performDrop(_ info: NSDraggingInfo) -> Bool {
-        guard let drag else { return fileTray?.park(info) == true }
-        guard case let .apply(edits) = drag.outcome, case let .cell(cell) = drag.zone else { return false }
+        let tookFiles = fileTray?.park(info) == true
+        guard let drag else { return tookFiles }
+        guard case let .apply(edits) = drag.outcome, case let .cell(cell) = drag.zone else {
+            if tookFiles { NSSound.beep() }
+            return tookFiles
+        }
         let point = convert(info.draggingLocation, from: nil)
         let from = CGPoint(x: point.x - drag.grab.x, y: point.y - drag.grab.y)
         if let target = pages.firstIndex(where: { $0.id == edits.first?.destination }), target != strip.page {

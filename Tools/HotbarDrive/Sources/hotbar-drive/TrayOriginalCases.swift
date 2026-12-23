@@ -8,14 +8,14 @@ private let hosted = ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "t
 
 private func saw(_ r: Run, _ m: Int) -> String { "saw \(r.events(since: m).map(\.summary))" }
 
-private struct Stopped: Error, CustomStringConvertible { let description: String }
+struct Stopped: Error, CustomStringConvertible { let description: String }
 
-/// Runs a case on a shelf that stays open. Stopping partway fails it instead of leaving it blocked, so a green run means
+/// Runs a case on a small shelf. Stopping partway fails it instead of leaving it blocked, so a green run means
 /// every check ran.
-private func whole(_ r: Run, _ body: () throws -> Void) throws {
+func whole(_ r: Run, stayOpen: String = "untilClicked", _ body: () throws -> Void) throws {
     guard !r.dry else { return }
     do {
-        try onSmallShelf(r, stayOpen: "untilClicked") { try withTextEditBelow(r, body) }
+        try onSmallShelf(r, stayOpen: stayOpen) { try withTextEditBelow(r, body) }
     } catch DriveError.setup(let why), DriveError.refused(let why) {
         throw Stopped(description: "stopped partway: \(why)")
     }
@@ -24,7 +24,7 @@ private func whole(_ r: Run, _ body: () throws -> Void) throws {
 private func hostedOnly(_ r: Run) -> String? { hosted ? needsHotbar(r) : "makes test files outside hotbar-drive's own folder, so only on the hosted Mac" }
 
 /// What a case drags: a name and how to make it.
-private struct Sample {
+struct Sample {
     let name: String
     let make: (URL) throws -> Void
 
@@ -44,7 +44,7 @@ private struct Sample {
 
 /// Every item in a tree by its path from the root, with its contents. With identity, also what a move or a rewrite would
 /// change: the file number, the permissions and the time of the last change to its contents.
-private func survey(_ root: URL, identity: Bool) -> [String] {
+func survey(_ root: URL, identity: Bool) -> [String] {
     let inner = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
     return ([root] + inner).filter { $0.lastPathComponent != ".DS_Store" }.map { url in
         var info = stat()
@@ -66,17 +66,18 @@ private func hash(_ url: URL) -> String {
     return "\(size) \(digest.finalize().prefix(8).map { String(format: "%02x", $0) }.joined())"
 }
 
-/// A folder in its own Finder window with the sample and an empty folder Out.
-private struct Place {
+/// A folder in its own Finder window with the sample and a folder Out, empty unless a file of that name is already there.
+struct Place {
     var item: FinderCopy
     var out: FinderCopy
 
-    init(_ r: Run, _ dir: URL, _ sample: Sample, second: Bool = false) throws {
+    init(_ r: Run, _ dir: URL, _ sample: Sample, second: Bool = false, height: CGFloat = 260, already: Data? = nil) throws {
         item = FinderCopy(dir: dir, app: dir.appending(path: sample.name))
         out = FinderCopy(dir: dir, app: dir.appending(path: "Out"))
         try FileManager.default.createDirectory(at: out.app, withIntermediateDirectories: true)
         try sample.make(item.app)
-        try r.showInFinder(&item, second: second)
+        try already?.write(to: out.app.appending(path: sample.name))
+        try r.showInFinder(&item, second: second, height: height)
         out.window = item.window
     }
 
@@ -97,7 +98,7 @@ private struct Place {
     }
 }
 
-private func scratch(_ r: Run, _ label: String, in parent: URL = Store.dir.appending(path: "finder")) -> URL {
+func scratch(_ r: Run, _ label: String, in parent: URL = Store.dir.appending(path: "finder")) -> URL {
     parent.appending(path: "\(r.caseID)-\(label)")
 }
 
@@ -139,7 +140,7 @@ private func dropOut(_ r: Run, _ item: FinderCopy, on out: FinderCopy, holding k
 
 /// Finder's copy has the original's contents, and the original is the same file as before, where it was. Finder warns about
 /// permission after it copies a locked file whole, in a plain drag of its own too.
-private func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String], at copy: URL, timeout: Double = 15, locked: Bool = false) throws {
+func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String], at copy: URL, timeout: Double = 15, locked: Bool = false) throws {
     let want = survey(item.app, identity: false), start = nowNs()
     let copied = try waitUntil(timeout) { survey(copy, identity: false) == want }
     r.check("outside: \(what), Finder makes a whole copy", copied, "after \((nowNs() - start) / 1_000_000) ms; want \(want), got \(survey(copy, identity: false))")
@@ -166,7 +167,7 @@ private func finderAlert(_ r: Run) throws -> String? {
     return nil
 }
 
-private func expectUntouched(_ r: Run, _ what: String, _ item: FinderCopy, _ before: [String]) {
+func expectUntouched(_ r: Run, _ what: String, _ item: FinderCopy, _ before: [String]) {
     let after = survey(item.app, identity: true)
     r.check("outside: \(what), the original is the same one, unchanged", !before.isEmpty && !before.contains("missing") && after == before, after == before ? "" : "before \(before), after \(after)")
 }
@@ -203,9 +204,30 @@ private let finderCopies = Case("T9", "file-tray", "Finder copies the original o
             }
         }
 
+        let name = Sample.file.name, old = Data("Already here.\n".utf8)
+        for (index, (button, want)) in [("Stop", [name]), ("Keep Both", [name, "Report 2.txt"]), ("Replace", [name]), ("Replace", [name]), ("Replace", [name])].enumerated() {
+            // The other file is there before Finder first sees the folder. Finder's Replace often fails, in plain drags of
+            // its own too, on one that was deleted and made again behind its back.
+            let place = try Place(r, scratch(r, "clash-\(index)"), .file, already: old)
+            defer { place.close(r) }
+            let before = survey(place.item.app, identity: true), there = place.out.app.appending(path: name), what = "\(button), drop \(index + 1)"
+            let kept = button == "Replace" ? try Data(contentsOf: place.item.app) : old
+            try park(r, place.item)
+            try dropOut(r, place.item, on: place.out)
+            try answer(r, button)
+            _ = try waitUntil(8) { place.received == want.sorted() && (try? Data(contentsOf: there)) == kept }
+            let alert = try finderAlert(r)
+            r.check("outside: \(what), Finder reports no problem", alert == nil, alert ?? "")
+            r.check("outside: \(what), leaves \(want)", place.received == want.sorted(), "\(place.received)")
+            r.check("outside: \(what), \(button == "Replace" ? "replaces" : "keeps") the file that was there", (try? Data(contentsOf: there)) == kept)
+            expectUntouched(r, "after \(what)", place.item, before)
+            r.note("\(what): the tray says \(trayTexts(r, rowSize))")
+            if tray(r, rowSize) != nil { try clearTray(r) }
+        }
+
         let place = try Place(r, scratch(r, "file"), .file)
         defer { place.close(r) }
-        let name = Sample.file.name, before = survey(place.item.app, identity: true), copy = place.out.app.appending(path: name)
+        let before = survey(place.item.app, identity: true), copy = place.out.app.appending(path: name)
 
         try park(r, place.item)
         for keys in [[], ["cmd"]] {
@@ -224,29 +246,6 @@ private let finderCopies = Case("T9", "file-tray", "Finder copies the original o
         try dropOut(r, place.item, on: place.out)
         try expectCopy(r, "a file", of: place.item, before: before, at: copy)
         try expectGone(r, "after the file drop")
-
-        let old = Data("Already here.\n".utf8)
-        for (button, want) in [("Stop", [name]), ("Keep Both", [name, "Report 2.txt"]), ("Replace", [name])] {
-            let kept = button == "Replace" ? try Data(contentsOf: place.item.app) : old
-            // On the hosted Mac Finder's Replace sometimes fails, in plain drags of its own too, so it gets more tries.
-            for attempt in 1...5 {
-                place.emptyOut()
-                try old.write(to: copy)
-                try park(r, place.item)
-                try dropOut(r, place.item, on: place.out)
-                try answer(r, button)
-                let done = try waitUntil(5) { place.received == want.sorted() && (try? Data(contentsOf: copy)) == kept }
-                guard !done, button == "Replace", attempt < 5, let alert = try finderAlert(r), alert.contains("already exists") else { break }
-                r.note("Replace, try \(attempt): Finder failed with \(alert)")
-                expectUntouched(r, "after Finder's failed Replace", place.item, before)
-                if tray(r, rowSize) != nil { try clearTray(r) }
-            }
-            r.check("outside: \(button) leaves \(want)", place.received == want.sorted(), "\(place.received)")
-            r.check("outside: \(button) \(button == "Replace" ? "replaces" : "keeps") the file that was there", (try? Data(contentsOf: copy)) == kept)
-            expectUntouched(r, "after \(button)", place.item, before)
-            r.note("\(button): the tray says \(trayTexts(r, rowSize))")
-            if tray(r, rowSize) != nil { try clearTray(r) }
-        }
 
         for keys in [["cmd"], ["opt"], ["cmd", "opt"]] {
             place.emptyOut()
@@ -454,7 +453,7 @@ private let privacy = Case("T11", "file-tray", "Files in Desktop, Documents, Dow
 }
 
 /// Moves the pointer off the tray and back onto it, as a hand reaching for the file does.
-private func reach(_ r: Run) throws {
+func reach(_ r: Run) throws {
     guard let row = tray(r, rowSize)?.bounds else { throw DriveError.setup("no tray to reach for") }
     try r.input.move(to: CGPoint(x: row.midX, y: row.minY - 60))
     try r.input.move(to: CGPoint(x: row.midX, y: row.midY))
