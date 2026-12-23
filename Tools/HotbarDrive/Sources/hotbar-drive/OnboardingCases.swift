@@ -254,8 +254,9 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         r.check("AX: Original is tagged Recommended", r.dry ? nil : control(r, "Original, recommended") != nil,
                 "texts \(r.onboardingWindow?.texts.prefix(40) ?? [])")
         r.observe("icon waiting")
+        m = r.mark()
         try press(r, "Tide")
-        try pause(0.3)
+        try r.expectDockIcon("tide", since: m, "picked on the Icon step")
         r.observe("icon tide")
         m = r.mark()
         try proceed(r, to: "look", title: "Look")
@@ -263,6 +264,7 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         let shown = try r.next("show", since: m)
         r.check("app log: the shelf opens beside Look without taking key", shown.map { !$0.panelKey }, shown?.summary ?? saw(r, m))
         try pause(0.4)
+        try r.expectDockIconKept("tide", since: m, "saved and with the shelf open beside Look")
         r.check("app log: the shelf never took key on Look", r.dry ? nil : !r.events(since: m).contains { $0.event == "became_key" }, saw(r, m))
         expectPrimary(r, "Continue", enabled: false)
         let track = control(r, "Opacity")
@@ -586,8 +588,8 @@ private func answer(_ r: Run, _ prompt: HotbarWindow?, _ name: String, reason: S
     try r.expectWindowGone("update question", prompt) { r.updatePromptWindow }
 }
 
-/// Setup skipped First page, so the shelf shows an empty page and is adding apps, with Done in place of the header's
-/// buttons. A click on Done brings them back and leaves the shelf open.
+/// Setup skipped First page, so the shelf shows an empty page and is adding apps, with Done in place of Search and
+/// Filter. A click on Done brings them back and leaves the shelf open.
 private func doneAdding(_ r: Run, shelf e: StateEvent?) throws {
     let shelf = r.dry ? nil : r.shelfAX(e)
     let m = r.mark()
@@ -596,7 +598,7 @@ private func doneAdding(_ r: Run, shelf e: StateEvent?) throws {
     r.check("app log: adding_ended, reason done", ended.map { $0.reason == "done" }, ended?.summary ?? "no adding_ended within 1.5 s; \(saw(r, m))")
     r.check("app log: Done leaves the shelf open", try r.none("hide", since: m, for: 0.3), saw(r, m))
     let after = r.dry ? nil : r.shelfAX(e)
-    r.check("AX: Search, Filter and Settings are back, and Done is gone",
+    r.check("AX: Search and Filter are back beside Settings, and Done is gone",
             r.dry ? nil : after.map { s in ["Search", "Filter", "Settings"].allSatisfy { s.control($0, roles: [kAXButtonRole]) != nil } && s.control("Done", roles: [kAXButtonRole]) == nil },
             after?.texts.joined(separator: " | ") ?? "no shelf in the AX tree")
 }

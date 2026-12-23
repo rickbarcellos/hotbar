@@ -2,8 +2,8 @@ import AppKit
 import HotbarCore
 
 /// The header's controls over the page title row (Paper 1, 4, 14c, 14d): Add apps, Search, Filter and Settings buttons
-/// on the right, or Stays open and Done in their place while adding; with a filter, its title and ×; while searching,
-/// the field with its magnifier, the filter's token and the esc key cap. The page title and chevron are the page strip's
+/// on the right, or Stays open, Done and Settings while adding; with a filter, its title and ×; while searching, the
+/// field with its magnifier, the filter's token and the esc key cap. The page title and chevron are the page strip's
 /// own layers and hide while either shows.
 final class ShelfHeader: NSView, NSTextFieldDelegate {
     enum Action {
@@ -58,7 +58,7 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
         settingsButton.action = #selector(pickSettings)
         addButton.action = #selector(pickAdd)
 
-        doneButton.frame.origin = NSPoint(x: right - doneButton.frame.width, y: (frame.height - doneButton.frame.height) / 2)
+        doneButton.frame.origin = NSPoint(x: settingsButton.frame.minX - 8 - doneButton.frame.width, y: (frame.height - doneButton.frame.height) / 2)
         doneButton.target = self
         doneButton.action = #selector(pickDone)
         addSubview(doneButton)
@@ -168,7 +168,8 @@ final class ShelfHeader: NSView, NSTextFieldDelegate {
     }
 
     private func showControls() {
-        for button in [searchButton, filterButton, settingsButton] { button.isHidden = searching || adding }
+        settingsButton.isHidden = searching
+        for button in [searchButton, filterButton] { button.isHidden = searching || adding }
         addButton.isHidden = searching || adding || !canAdd
         for view in [doneButton, staysOpen] { view.isHidden = searching || !adding }
     }

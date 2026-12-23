@@ -14,6 +14,8 @@ final class ShelfController {
     var onHide: ((HideReason) -> Void)?
     /// After every edit that applied, from the shelf or from another window.
     var onLibraryChange: ((Library) -> Void)?
+    /// The page the next Dock click opens changed. It can come from the open path, so it must cost nothing there.
+    var onPageChange: (() -> Void)?
     /// The header's Settings button; the shelf has already closed.
     var onOpenSettings: (() -> Void)?
     /// The ask card's Send feedback, with where it came from for the state log.
@@ -22,6 +24,7 @@ final class ShelfController {
     let view: ShelfView
     private(set) var library: Library
     var pages: [Page] { library.pages }
+    var iconColorway: Colorway { library.iconColorway(on: pages[lastPage]) }
     /// Nil for a run that must never write the library: every edit is refused.
     private let writer: LibraryWriter?
     /// Where an unreadable library was moved aside, for the notice's Show File.
@@ -30,7 +33,9 @@ final class ShelfController {
     private var presenceCheck: Task<Void, Never>?
     private var wakeObserver: (any NSObjectProtocol)?
     /// The committed page, an index into `pages`: the next toggle opens on it.
-    private var lastPage = 0
+    private var lastPage = 0 {
+        didSet { if lastPage != oldValue { onPageChange?() } }
+    }
     private var iconScale: CGFloat = 0
     private let signposter = OSSignposter(subsystem: "app.hotbar.Hotbar", category: "open")
     let stateLog: StateLog?
