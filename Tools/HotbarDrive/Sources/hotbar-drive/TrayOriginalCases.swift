@@ -633,4 +633,47 @@ private let probe = Case("T90", "file-tray", "Probe: does Finder's alert come fr
     }
 }
 
-let trayOriginalCases: [Case] = [finderCopies, disks, privacy, gone, anywhere, probe]
+private let replaceProbe = Case("T91", "file-tray", "Probe: does Finder's Replace work from Hotbar's drag as from its own", blocked: hostedOnly) { r in
+    try whole(r) {
+        let desktop = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Desktop/hotbar-drive-T91")
+        for (label, dir) in [("Caches", scratch(r, "file")), ("Desktop", desktop)] {
+            let place = try Place(r, dir, .file), copy = place.out.app.appending(path: Sample.file.name)
+            defer { place.close(r) }
+            let before = survey(place.item.app, identity: true), new = try Data(contentsOf: place.item.app)
+            for round in 1...2 {
+                for way in ["Hotbar", "Finder"] {
+                    let what = "\(label), \(way), \(round)"
+                    place.emptyOut()
+                    try pause(1)
+                    try Data("Already here.\n".utf8).write(to: copy)
+                    try pause(4)
+                    if way == "Hotbar" {
+                        try park(r, place.item)
+                        try dropOut(r, place.item, on: place.out)
+                    } else {
+                        let target = try r.finderItem(place.out)
+                        try r.startFinderDrag(place.item)
+                        try r.input.holding(["opt"]) {
+                            try r.input.drag(to: CGPoint(x: target.x + 60, y: target.y), duration: 0.1)
+                            try r.input.drag(to: target, duration: 0.08)
+                            try r.input.hold(0.1)
+                            try r.input.mouseUp()
+                            try pause(0.3)
+                        }
+                    }
+                    try answer(r, "Replace")
+                    let start = nowNs(), replaced = try waitUntil(12) { (try? Data(contentsOf: copy)) == new }
+                    let took = (nowNs() - start) / 1_000_000
+                    try pause(1)
+                    r.observe("after Replace, \(what)")
+                    let alert = try finderAlert(r)
+                    r.check("\(what): Replace replaces, no alert", replaced && alert == nil, "replaced \(replaced) after \(took) ms; alert \(alert ?? "none"); Out \(place.received); the copy says \((try? String(contentsOf: copy, encoding: .utf8)) ?? "nothing")")
+                    expectUntouched(r, what, place.item, before)
+                    if tray(r, rowSize) != nil { try clearTray(r) }
+                }
+            }
+        }
+    }
+}
+
+let trayOriginalCases: [Case] = [finderCopies, disks, privacy, gone, anywhere, probe, replaceProbe]
