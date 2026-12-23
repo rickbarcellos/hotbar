@@ -137,14 +137,16 @@ private func dropOut(_ r: Run, _ item: FinderCopy, on out: FinderCopy, holding k
     r.check("app log: the drag carries the original's address", path == item.app.path, "\(path ?? "none")")
 }
 
-/// Finder's copy has the original's contents, and the original is the same file as before, where it was.
-private func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String], at copy: URL, timeout: Double = 15) throws {
+/// Finder's copy has the original's contents, and the original is the same file as before, where it was. Finder warns about
+/// permission after it copies a locked file whole, in a plain drag of its own too.
+private func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String], at copy: URL, timeout: Double = 15, locked: Bool = false) throws {
     let want = survey(item.app, identity: false), start = nowNs()
     let copied = try waitUntil(timeout) { survey(copy, identity: false) == want }
     r.check("outside: \(what), Finder makes a whole copy", copied, "after \((nowNs() - start) / 1_000_000) ms; want \(want), got \(survey(copy, identity: false))")
     try pause(1)
     let alert = try finderAlert(r)
-    r.check("outside: \(what), Finder reports no problem", alert == nil, alert ?? "")
+    let isExpected = locked && alert?.contains("permission to access some of the items") == true
+    r.check("outside: \(what), Finder reports no problem\(locked ? " but its own with locked files" : "")", alert == nil || isExpected, alert ?? "")
     expectUntouched(r, what, item, before)
 }
 
@@ -475,7 +477,7 @@ private let gone = Case("T12", "file-tray", "A held file that was moved or delet
         let locked = survey(place.item.app, identity: true)
         try park(r, place.item)
         try dropOut(r, place.item, on: place.out)
-        try expectCopy(r, "a locked, runnable file", of: place.item, before: locked, at: copy)
+        try expectCopy(r, "a locked, runnable file", of: place.item, before: locked, at: copy, locked: true)
         place.emptyOut()
         guard lchflags(place.item.app.path, 0) == 0 else { throw DriveError.setup("could not unlock the file") }
 
