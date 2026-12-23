@@ -1,10 +1,11 @@
-"""Offline tests for gate.py, propose.py and the public release workflow. No network, no secrets, no live run.
+"""Offline tests for gate.py and the public release workflow. No network, no secrets, no live run.
 
 Usage: python3 -IB Tools/Updates/test_gate.py
 Reads the repository's project and .github/workflows/public-release.yml. Needs PyYAML and git.
 """
 
 import base64
+import contextlib
 import copy
 import hashlib
 import io
@@ -17,6 +18,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -25,7 +27,6 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import check_release_workflow  # noqa: E402
 import gate  # noqa: E402
-import propose  # noqa: E402
 
 PBXPROJ = (ROOT / "Hotbar.xcodeproj/project.pbxproj").read_text()
 WORKFLOW = (ROOT / gate.WORKFLOW).read_text()
@@ -90,9 +91,21 @@ def listing(head, role):
     return {"total_count": len(rows), "jobs": rows}
 
 
-def approval(env_id, env_name, comment, user=None, state="approved"):
+def approval(env_name, comment="", user=None, state="approved"):
     return {"state": state, "comment": comment, "user": user or actor(),
-            "environments": [{"id": int(env_id), "name": env_name}]}
+            "environments": [{"id": 2000002, "name": env_name}]}
+
+
+def environment(name, reviewers=()):
+    rules = [{"id": 1, "type": "required_reviewers", "prevent_self_review": False,
+              "reviewers": [{"type": "User", "reviewer": user} for user in reviewers]}] if reviewers else []
+    return {"id": int(PINS["RELEASE_ENVIRONMENT_ID"]) if name == "release" else 2000002, "name": name,
+            "can_admins_bypass": False, "protection_rules": [*rules, {"id": 2, "type": "branch_policy"}],
+            "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
+
+
+def policies(*names):
+    return {"total_count": len(names), "branch_policies": [{"id": 1, "name": n, "type": "branch"} for n in names]}
 
 
 def candidate_files(folder, p):
@@ -172,29 +185,45 @@ class Gate(unittest.TestCase):
             env = dict(PINS, **{name: value})
             self.refused(gate.plan, env, self.facts, RUN_ID)
 
-    def test_release_decision_exact(self):
-        good = [approval("30176318395", "release", "HB1 release " + gate.H(self.p))]
-        ids = gate.identify(self.p, run(self.head), listing(self.head, "build"), "build", "12")
-        self.assertEqual(ids["revision"], "11")
-        gate.reviews(self.p, good)
-        other = gate.plan(PINS, dict(self.facts, previous="5"), RUN_ID)
-        cases = [
-            [approval("30176318395", "release", "HB1 release " + gate.H(other))],
-            [approval("30176318395", "release", "HB1 release " + gate.H(self.p) + " ")],
-            [approval("30176318395", "release", "HB1 release " + gate.H(self.p), {"login": "x", "id": 9})],
-            [approval("30176318395", "release", "HB1 release " + gate.H(self.p), state="rejected")],
-            good + good,
-            good + [approval("30176318395", "release", "HB1 publish " + "0" * 64)],
-            [],
-        ]
-        two = approval("30176318395", "release", "HB1 release " + gate.H(self.p))
-        two["environments"].append({"id": 2000002, "name": "other"})
-        cases.append([two])
-        for history in cases:
+    def test_publish_needs_one_plain_owner_approval(self):
+        good = approval("publish")
+        gate.reviews(self.p, [good])
+        gate.reviews(self.p, [approval("publish", "looks good")])
+        gate.reviews(self.p, [good, approval("release")])
+        both = approval("publish")
+        both["environments"].append({"id": 5, "name": "other"})
+        for history in ([], [approval("release")], [good, good], [approval("other")], [good, approval("other")], [both],
+                        [approval("publish", user={"login": "x", "id": 9})],
+                        [approval("publish", user={"login": "rickbarcellos", "id": 9})],
+                        [approval("publish", state="rejected")], [good, approval("release", state="rejected")]):
             self.refused(gate.reviews, self.p, history)
+
+    def test_environment_settings(self):
+        live = {"release": environment("release"), "publish": environment("publish", [actor()])}
+        main = {"release": policies("main"), "publish": policies("main")}
+        gate.settings(self.p, live, main)
+        gate.settings(self.p, dict(live, release=environment("release", [actor()])), main)
+        unprotected = {"id": 2000002, "name": "publish", "can_admins_bypass": True, "protection_rules": [],
+                       "deployment_branch_policy": None}
+        self_review = environment("publish", [actor()])
+        self_review["protection_rules"][0]["prevent_self_review"] = True
+        for publish in (unprotected, environment("publish"), self_review,
+                        environment("publish", [{"login": "x", "id": 9}]),
+                        environment("publish", [actor(), {"login": "x", "id": 9}]),
+                        dict(live["publish"], can_admins_bypass=True),
+                        dict(live["publish"], deployment_branch_policy=None)):
+            self.refused(gate.settings, self.p, dict(live, publish=publish), main)
+        for release in (dict(live["release"], can_admins_bypass=True), dict(live["release"], id=7),
+                        dict(live["release"], deployment_branch_policy=None)):
+            self.refused(gate.settings, self.p, dict(live, release=release), main)
+        for name in ("release", "publish"):
+            for rows in (policies(), policies("main", "x"), policies("*")):
+                self.refused(gate.settings, self.p, live, dict(main, **{name: rows}))
 
     def test_release_run_identity(self):
         base = run(self.head)
+        gate.identify(self.p, base, listing(self.head, "build"), "build", "12")
+        gate.identify(self.p, base, listing(self.head, "publish"), "publish", "13")
         for change in ({"run_attempt": 2}, {"event": "push"}, {"head_sha": "f" * 40}, {"head_branch": "x"},
                        {"path": ".github/workflows/other.yml"}, {"id": 3000004},
                        {"actor": {"login": "rickbarcellos", "id": 5}},
@@ -212,8 +241,11 @@ class Gate(unittest.TestCase):
         extra["jobs"].append(job("qa", 14, self.head, "queued"))
         extra["total_count"] += 1
         self.refused(gate.identify, self.p, base, extra, "build", "12")
+        early = listing(self.head, "publish")
+        early["jobs"][1]["steps"] = early["jobs"][1]["steps"][:5]
+        self.refused(gate.identify, self.p, base, early, "publish", "13")
 
-    def test_marker_candidate_and_publish_decision(self):
+    def test_marker_and_candidate(self):
         out = candidate_files(self.folder.name, self.p)
         raw = archive(out)
         m = gate.bind(self.p, out, "4000004", gate.sha(raw))
@@ -234,35 +266,6 @@ class Gate(unittest.TestCase):
         bad = archive(tampered)
         with tempfile.TemporaryDirectory() as folder:
             self.refused(gate.candidate, self.p, dict(m, artifact_sha256=gate.sha(bad)), bad, Path(folder))
-        ids = gate.identify(self.p, run(self.head), listing(self.head, "publish"), "publish", "13")
-        q = gate.decision(self.p, ids["build"], m)
-        good = [approval("30176318395", "release", "HB1 release " + gate.H(self.p)),
-                approval("30176318395", "release", "HB1 publish " + gate.H(q))]
-        gate.reviews(self.p, good, q)
-        self.refused(gate.reviews, self.p, good[1:], q)
-        self.refused(gate.reviews, self.p, good, gate.decision(self.p, "99", m))
-        self.refused(gate.reviews, self.p, [good[0], approval("2000002", "publish", good[1]["comment"])], q)
-        self.refused(gate.reviews, self.p, [good[0], good[0]], q)
-        self.refused(gate.reviews, self.p, good + good[1:], q)
-        early = listing(self.head, "publish")
-        early["jobs"][1]["steps"] = early["jobs"][1]["steps"][:5]
-        self.refused(gate.identify, self.p, run(self.head), early, "publish", "13")
-
-    def test_propose_matches_gate(self):
-        proposed = propose.plan(self.source, RUN_ID, "4")
-        self.assertEqual(proposed, self.p)
-        out = candidate_files(self.folder.name, self.p)
-        raw = archive(out)
-        m = gate.bind(self.p, out, "4000004", gate.sha(raw))
-        self.assertEqual(propose.marker(self.p, "4000004", raw), m)
-        self.refused(propose.marker, self.p, "4000004", archive(out, "extra.txt"))
-        zip_file = Path(self.folder.name) / "candidate.zip"
-        zip_file.write_bytes(raw)
-        result = subprocess.run([sys.executable, "-IB", str(HERE / "propose.py"), "publish", str(self.source),
-                                 RUN_ID, "4", "12", "4000004", str(zip_file)],
-                                check=True, capture_output=True, text=True).stdout
-        self.assertTrue(result.endswith(gate.canonical(m).decode() + "\n"
-                                        + "HB1 publish " + gate.H(gate.decision(self.p, "12", m)) + "\n"))
 
     def test_bind_shows_the_marker(self):
         out = candidate_files(self.folder.name, self.p)
@@ -280,6 +283,32 @@ class Gate(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout), (0, "PASS gate:bind\n"))
         self.assertEqual(output.read_text(), "marker=" + gate.canonical(m).decode() + "\n")
         self.assertIn("\n~~~json\n" + gate.canonical(m).decode() + "\n~~~\n", summary.read_text())
+        self.assertIn(m["dmg_sha256"], summary.read_text())
+
+    def test_cli_reads_the_live_run_and_settings(self):
+        facts = Path(self.folder.name) / "facts.json"
+        facts.write_bytes(gate.canonical(self.facts))
+        runs, rows = f"/repos/{gate.REPO}/actions/runs/{RUN_ID}", "/jobs?filter=all&per_page=100"
+        environments = f"/repos/{gate.REPO}/environments/"
+        served = {runs: run(self.head), environments + "release": environment("release"),
+                  environments + "publish": environment("publish", [actor()]),
+                  environments + "release/deployment-branch-policies": policies("main"),
+                  environments + "publish/deployment-branch-policies": policies("main")}
+
+        def verdict(command, check, **changed):
+            answers = dict(served, **{runs + rows: listing(self.head, "build" if command == "run" else "publish"),
+                                      runs + "/approvals": changed.get("approvals", [])})
+            env = dict(PINS, GITHUB_RUN_ID=RUN_ID, CURRENT_CHECK=check)
+            out = io.StringIO()
+            with mock.patch.object(gate, "api", answers.__getitem__), mock.patch.dict(os.environ, env), \
+                    contextlib.redirect_stdout(out):
+                code = gate.main(["gate.py", command, str(facts)])
+            return code, out.getvalue()
+
+        self.assertEqual(verdict("settings", ""), (0, "PASS gate:settings\n"))
+        self.assertEqual(verdict("run", "12"), (0, "PASS gate:run\n"))
+        self.assertEqual(verdict("publish", "13", approvals=[approval("publish")]), (0, "PASS gate:publish\n"))
+        self.assertEqual(verdict("publish", "13"), (1, "FAIL gate:one owner publish approval\n"))
 
     def test_cli_facts_and_failure_labels(self):
         env = dict(os.environ, **PINS, GITHUB_RUN_ID=RUN_ID)
@@ -321,7 +350,6 @@ class Gate(unittest.TestCase):
 
 class Workflow(unittest.TestCase):
     def verdict(self, text):
-        import contextlib
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "workflow.yml"
             path.write_text(text)
@@ -347,19 +375,31 @@ class Workflow(unittest.TestCase):
             draft.replace("HOTBAR_UPDATE_KEY: " + expression + " secrets.HOTBAR_UPDATE_KEY }}",
                           "HOTBAR_TEST_SEED: " + expression + " secrets.HOTBAR_TEST_SEED }}"),
             draft.replace("cf430e030ddbb5b0abf93d22962f4752f3646cd9", "v4"),
-            draft.replace('gate.py" release "$root/facts.json"',
-                          'gate.py" release "' + expression + ' github.event.inputs.facts }}"', 1),
+            draft.replace('gate.py" run "$root/facts.json"',
+                          'gate.py" run "' + expression + ' github.event.inputs.facts }}"', 1),
             draft.replace("    - name: Retire Apple access\n      if: always()", "    - name: Retire Apple access", 1),
             draft.replace("  workflow_dispatch: {}", "  workflow_dispatch: {}\n  push:\n    branches: [main]"),
-            draft.replace("    needs: [revision, build]\n    environment: release\n",
+            draft.replace("    needs: [revision, build]\n    environment: publish\n",
                           "    needs: [revision, build]\n", 1),
-            draft.replace("    needs: [revision, build]\n    environment: release\n",
-                          "    needs: [revision, build]\n    environment: publish\n", 1),
+            draft.replace("    needs: [revision, build]\n    environment: publish\n",
+                          "    needs: [revision, build]\n    environment: release\n", 1),
+            draft.replace("    needs: revision\n    environment: release\n",
+                          "    needs: revision\n    environment: publish\n", 1),
             draft.replace("      contents: write", "      contents: write\n      id-token: write"),
         ]
         for text in mutations:
             self.assertNotEqual(text, draft)
             self.assertEqual(self.verdict(text), 1)
+
+    def test_other_workflows_cannot_use_an_environment_or_a_secret(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def found(text):
+                (Path(folder) / "other.yml").write_text("jobs:\n  x:\n    runs-on: ubuntu-24.04\n" + text)
+                return check_release_workflow.strays(Path(folder))
+            self.assertEqual(found(""), [])
+            self.assertEqual(found("    environment: release\n"), ["other.yml"])
+            self.assertEqual(found("    secrets: inherit\n"), ["other.yml"])
+            self.assertEqual(found("    env:\n      K: ${{ secrets.K }}\n"), ["other.yml"])
 
 
 if __name__ == "__main__":

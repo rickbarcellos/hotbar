@@ -48,6 +48,17 @@ BOUND = {
 EXPRESSION = "$" + "{{"
 
 
+def strays(folder):
+    found = []
+    for path in sorted(folder.glob("*.y*ml")):
+        if path.name == Path(gate.WORKFLOW).name:
+            continue
+        text = path.read_text()
+        if re.search(r"\bsecrets\b", text) or any("environment" in job for job in yaml.safe_load(text)["jobs"].values()):
+            found.append(path.name)
+    return found
+
+
 def main(workflow_path, gate_path):
     text = Path(workflow_path).read_text()
     gate_text = Path(gate_path).read_text()
@@ -84,11 +95,13 @@ def main(workflow_path, gate_path):
                    "github.workflow_ref == 'rickbarcellos/hotbar/" + gate.WORKFLOW + "@refs/heads/main'"):
         ok(needle in revision, "revision binds " + needle.split(" ")[0])
     ok("environment" not in jobs["revision"] and jobs["build"].get("environment") == "release"
-       and jobs["publish"].get("environment") == "release", "owner environment: release for build and publish")
+       and jobs["publish"].get("environment") == "publish", "build signs in release, publish waits in publish")
+    others = strays(HERE.parents[1] / ".github/workflows")
+    ok(not others, "no other workflow uses an environment or a secret" + (": " + ", ".join(others) if others else ""))
     ok(jobs["build"]["needs"] == "revision" and jobs["publish"]["needs"] == ["revision", "build"], "job chain")
     first = "github.run_attempt == '1' && needs.%s.result == 'success'"
     ok(jobs["build"]["if"] == first % "revision" and jobs["publish"]["if"] == first % "build", "first attempt only")
-    ok(jobs["revision"]["permissions"] == {"contents": "read"}
+    ok(jobs["revision"]["permissions"] == {"actions": "read", "contents": "read"}
        and jobs["build"]["permissions"] == {"actions": "read", "contents": "read"}
        and jobs["publish"]["permissions"] == {"actions": "read", "contents": "write"}, "least job permissions")
     ok(jobs["build"]["runs-on"] == "xcode-27" and jobs["revision"]["runs-on"] == jobs["publish"]["runs-on"]
@@ -111,7 +124,7 @@ def main(workflow_path, gate_path):
     ok(placed == SECRETS, "secrets appear only in the three signing and publishing steps")
     ok(all("env" not in job for job in jobs.values()) and "secrets." not in str(doc["env"]),
        "no job or workflow secrets")
-    ok("GITHUB_TOKEN" not in text and text.count(EXPRESSION + " github.token }}") == 5,
+    ok("GITHUB_TOKEN" not in text and text.count(EXPRESSION + " github.token }}") == 6,
        "token only where the gates and gh need it")
     for key in ALWAYS:
         ok(steps[key].get("if") == "always()", f"always runs: {key[1]}")
