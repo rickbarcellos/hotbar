@@ -147,6 +147,15 @@ struct LibraryEditTests {
         #expect(library.toggleShortcut == nil)
     }
 
+    @Test func theIconTakesThePagesColorOrElseTheOneFromSettings() throws {
+        var library = fixture()
+        try library.apply(.setSettings(Settings(icon: .graphite)))
+        try library.apply(.setColorway(b, .fern))
+        #expect(library.pages.map(library.iconColorway) == [.graphite, .fern])
+        try library.apply(.setColorway(b, .original))
+        #expect(library.iconColorway(on: library.pages[1]) == .original)
+    }
+
     @Test func setsAColorway() throws {
         var library = fixture()
         try library.apply(.setColorway(b, .fern))

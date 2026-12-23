@@ -45,13 +45,36 @@ extension Run {
                 _ = shell("/usr/bin/defaults", ["delete", "com.apple.dock", key])
             }
         }
+        try restartDock()
+        record("dock-timing", ["timing": t.label, "read_back": DockTiming.read().label])
+    }
+
+    private func restartDock() throws {
         let old = World.dockPID
         _ = shell("/usr/bin/killall", ["Dock"])
         guard try waitUntil(8, { World.dockPID != nil && World.dockPID != old && World.dock() != nil }) else {
             throw DriveError.setup("the Dock didn't come back after killall")
         }
         try pause(1.5)
-        record("dock-timing", ["timing": t.label, "read_back": DockTiming.read().label])
+    }
+
+    /// Runs body with Hotbar kept in the Dock, as Options › Keep in Dock does, so its icon stays after a quit. Then puts
+    /// the Dock's own list back.
+    func keptInDock(_ body: () throws -> Void) throws {
+        guard !dry else { return try body() }
+        let domain = "com.apple.dock" as CFString, key = "persistent-apps" as CFString
+        CFPreferencesAppSynchronize(domain)
+        let before = CFPreferencesCopyAppValue(key, domain)
+        func set(_ list: CFPropertyList?) throws {
+            CFPreferencesSetAppValue(key, list, domain)
+            CFPreferencesAppSynchronize(domain)
+            try restartDock()
+        }
+        let tile: [String: Any] = ["tile-type": "file-tile", "tile-data": ["file-data": ["_CFURLString": s.appURL.absoluteString, "_CFURLStringType": 15]]]
+        defer { try? set(before) }
+        try set(((before as? [Any] ?? []) + [tile]) as CFArray)
+        record("kept-in-dock", ["item": World.dockItem(s.appURL).map { rect($0.frame) } ?? []])
+        try body()
     }
 
     /// Reveals the auto-hiding bottom Dock, rests the pointer on its icons, leaves in one move to the display's middle,

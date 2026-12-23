@@ -196,7 +196,7 @@ jobs:
           xcodebuild -project baseline/Hotbar.xcodeproj -scheme Hotbar -configuration Release -derivedDataPath build/bench/BaselineData -quiet build
           head_app="$PWD/build/bench/DerivedData/Build/Products/Release/Hotbar.app"
           base_app="$PWD/build/bench/BaselineData/Build/Products/Release/Hotbar.app"
-          # Six pages for the flip bench. Main reads the same file and shows page 1 only.
+          # Six pages for the flip bench, each in its own color, so every flip changes this ref's Dock icon.
           $HD fixture "$bench/library.json" --pages 6 > /dev/null
           # Runs the open bench once: 101 timer-driven shows of one build, then checks the CSV.
           run_bench() {
@@ -211,11 +211,18 @@ jobs:
             run_bench "$base_app" "$bench/main_$round.csv"
             run_bench "$head_app" "$bench/head_$round.csv"
           done
-          # The flip bench: this ref flips through the six pages on its own, writes flips.csv and quits.
-          open -g -n --env HOTBAR_FLIP_BENCH="$bench/flips.csv" --env HOTBAR_LIBRARY="$bench/library.json" "$head_app"
-          for _ in $(seq 1 200); do pgrep -f "$head_app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
-          pkill -f "$head_app/Contents/MacOS/Hotbar" || true
-          python3 Tools/Bench/analyze_flips.py "$bench/flips.csv" > "$bench/flips.txt" 2>&1 || echo "::warning::the flip bench failed on the VM (a hitch or an early stop); see flips.txt"
+          # The flip bench: one build flips through the six pages on its own, writes its CSV and quits.
+          run_flips() {
+            local app="$1" csv="$2"
+            open -g -n --env HOTBAR_FLIP_BENCH="$csv" --env HOTBAR_LIBRARY="$bench/library.json" "$app"
+            for _ in $(seq 1 200); do pgrep -f "$app/Contents/MacOS/Hotbar" > /dev/null || break; sleep 1; done
+            pkill -f "$app/Contents/MacOS/Hotbar" || true
+            python3 Tools/Bench/analyze_flips.py "$csv" > "${csv%.csv}.txt" 2>&1
+          }
+          for round in 1 2; do
+            run_flips "$base_app" "$bench/flips_main_$round.csv" || true
+            run_flips "$head_app" "$bench/flips_head_$round.csv" || echo "::warning::the flip bench failed on the VM (a hitch or an early stop); see flips_head_$round.txt"
+          done
           # Hidden idle after a save: this ref opens on its own copy of the library, a real drag moves cell 0 to cell 1,
           # the shortcut closes the shelf, and only then does the idle window start, so a timer the save left running shows.
           mkdir -p "$bench/idle"
@@ -248,8 +255,10 @@ jobs:
               echo "$(basename "$f" .txt): $(head -2 "$f" | tail -1)"
             done
             echo
-            echo "flips:"
-            cat "$bench/flips.txt"
+            for f in "$bench"/flips_main_1.txt "$bench"/flips_head_1.txt "$bench"/flips_main_2.txt "$bench"/flips_head_2.txt; do
+              echo "$(basename "$f" .txt):"
+              cat "$f"
+            done
             echo
             echo "reorder before idle: $(cat "$bench/reorder.txt")"
             cat "$bench/idle.json"
