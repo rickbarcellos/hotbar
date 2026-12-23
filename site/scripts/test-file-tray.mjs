@@ -68,6 +68,9 @@ try {
     await step('Replay');
     if (!mobile) {
       const sample = tray.locator('#sample');
+      await sample.dragTo(tray.locator('.mini-shelf .apps'));
+      assert(await tray.locator('#row').isVisible(), 'A file let go anywhere on the shelf goes in the tray');
+      await tray.locator('#clear').click();
       await sample.dragTo(tray.locator('#well'));
       await tray.getByRole('button', { name: 'Deliverables', exact: true }).click();
       await sample.dragTo(tray.locator('#empty'));

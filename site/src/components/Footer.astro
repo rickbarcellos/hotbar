@@ -1,6 +1,8 @@
 ---
 import Lockup from './Lockup.astro';
 import { LAUNCHED, REPO_URL, X_URL } from '../config';
+interface Props { credit?: string }
+const { credit } = Astro.props;
 ---
 <footer class:list={['footer', { pre: !LAUNCHED }]}>
   <div class="top">
@@ -26,6 +28,7 @@ import { LAUNCHED, REPO_URL, X_URL } from '../config';
   <div class="bottom">
     <p>No tracking in the app. This site uses cookieless analytics.</p>
     <p>© 2026 Hotbar</p>
+    {credit && <p class="credit">{credit}</p>}
   </div>
 </footer>
 
@@ -41,9 +44,10 @@ import { LAUNCHED, REPO_URL, X_URL } from '../config';
   .links a:hover { color: var(--hb-ink); }
   .links svg { fill: currentColor; }
   .x { height: 20px; }
-  .bottom { display: flex; justify-content: space-between; padding-top: 24px; border-top: 1px solid #0000001a; }
+  .bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; padding-top: 24px; border-top: 1px solid #0000001a; }
   .pre .bottom { padding-top: 20px; }
   .bottom p { color: var(--text-muted); font-size: 13px; line-height: 18px; }
+  .credit { width: 100%; }
 
   @media (max-width: 719px) {
     .footer { gap: 28px; padding: 56px 20px 40px; }
