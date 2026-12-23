@@ -23,6 +23,21 @@ final class ShelfPanel: NSPanel {
 
     override var canBecomeKey: Bool { !warming }
 
+    /// Edits the search field without taking drops, so a file let go on it goes to the tray, as anywhere else on the shelf.
+    private final class SearchEditor: NSTextView {
+        override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [] }
+    }
+
+    private var searchEditor: SearchEditor?
+
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        if searchEditor == nil, createFlag {
+            searchEditor = SearchEditor()
+            searchEditor?.isFieldEditor = true
+        }
+        return searchEditor
+    }
+
     /// Kept open, the shelf floats above other windows (architecture.md, Panel level). Click Hotbar takes keys only when a
     /// click needs them; while adding, any click on the shelf takes them, so Esc closes it. Set when the setting changes or
     /// adding starts or ends.
