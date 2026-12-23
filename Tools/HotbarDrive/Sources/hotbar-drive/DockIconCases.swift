@@ -40,17 +40,24 @@ extension Run {
         check("pixels: \(when), the Dock still draws \(color)", dry ? nil : dockIconColor == color, "the Dock draws \(dockIconColor ?? "no color of Hotbar's")")
     }
 
-    /// The pointer rests on the icon, which magnifies it, for a picture of it.
+    /// Magnifies the icon under the pointer for a picture of it. The shelf must be closed, since it covers magnified icons.
     fileprivate func pictureDockIcon(_ name: String) throws {
-        guard !dry, screenshots else { return }
-        let at = try dockTarget().point
+        guard !dry, screenshots, let icon = World.dockItem(s.appURL)?.frame else { return }
+        let settings = Settings.read()
+        var magnified = settings
+        magnified.magnification = true
+        Settings.apply(magnified)
+        defer { Settings.apply(settings) }
         try pause(0.5)
-        guard let icon = World.dockItem(s.appURL)?.frame else { return }
-        let side = max(icon.width, icon.height) + 24
+        try input.move(to: CGPoint(x: icon.midX, y: icon.midY), duration: 0.2)
+        try pause(0.8)
+        let large = World.dockItem(s.appURL)?.frame ?? icon
         let file = URL(fileURLWithPath: s.out).appending(path: "screens/\(caseID)_dock-\(name).png")
-        if Shots.capture(CGRect(x: at.x - side / 2, y: icon.midY - side / 2, width: side, height: side), to: file) != nil {
-            record("screenshot", ["label": "dock icon \(name)", "files": [file.path]])
+        if Shots.capture(large.insetBy(dx: -12, dy: -12), to: file) != nil {
+            record("screenshot", ["label": "dock icon \(name)", "frame": rect(large), "files": [file.path]])
         }
+        try input.move(to: CGPoint(x: icon.midX, y: icon.minY - 300), duration: 0.1)
+        try pause(0.5)
     }
 
     /// Wheel notches 0.12 s apart, with the Dock icon read as fast as the screen can be from the first notch until 1.2 s
@@ -85,7 +92,7 @@ extension Run {
     }
 }
 
-private let followsPage = Case("H8", "dock-icon", "The Dock icon takes a page's color once the page rests: a quick scroll sets it once, it stays with the shelf closed and a Dock click opens that page, a page with no color takes General's, a Companion Page counts, and quitting puts the app's own icon back", env: Env(magnification: true), blocked: { r in
+private let followsPage = Case("H8", "dock-icon", "The Dock icon takes a page's color once the page rests: a quick scroll sets it once, it stays with the shelf closed and a Dock click opens that page, a page with no color takes General's, a Companion Page counts, and quitting puts the app's own icon back", blocked: { r in
     r.isStandIn ? "the stand-in has no colors" : Shots.allowed ? nil : "screen capture is not granted to this process, and H8 reads the icon from pixels"
 }) { r in
     let pages = Fixture.colored(Fixture.pages(5), ["tide", "fern", "ember", nil, "original"])
@@ -98,12 +105,12 @@ private let followsPage = Case("H8", "dock-icon", "The Dock icon takes a page's 
         try r.pageShortcut(2)
         try r.expectShow("page_shortcut", since: m)
         try r.expectDockIcon("fern", since: m, "opened by Second's shortcut")
-        try r.pictureDockIcon("fern")
         r.observe("fern page")
         m = r.mark()
         try r.esc()
         try r.expectHide("esc", since: m)
         try r.expectDockIconKept("fern", since: m, "with the shelf closed")
+        try r.pictureDockIcon("fern")
         m = r.mark()
         _ = try r.clickDock()
         let e = try r.expectShow("dock", since: m)
@@ -111,17 +118,17 @@ private let followsPage = Case("H8", "dock-icon", "The Dock icon takes a page's 
         try r.expectDockIconKept("fern", since: m, "opened with a Dock click")
 
         try r.scrollQuickly(e, -3, pages: pages[2...4].map(\.id), from: "fern", to: "original")
-        try r.pictureDockIcon("original")
         r.observe("original page")
         try r.scrollQuickly(e, 4, pages: pages[0...3].reversed().map(\.id), from: "original", to: "tide")
 
         m = r.mark()
         try r.pageShortcut(4)
         try r.expectDockIcon("frost", since: m, "on a page with no color, General's")
-        try r.pictureDockIcon("frost")
+        r.observe("page with no color")
         m = r.mark()
         try r.pageShortcut(4)
         try r.expectHide("same_trigger", since: m)
+        try r.pictureDockIcon("frost")
 
         try r.clickTextEdit(avoiding: nil)
         try r.expectFront(textEditID, "TextEdit in front")
@@ -130,9 +137,17 @@ private let followsPage = Case("H8", "dock-icon", "The Dock icon takes a page's 
         let companion = try r.expectShow("hotkey", since: m)
         r.check("app log: TextEdit's Companion Page opens", companion?.page == pages[2].id, companion?.summary ?? "no show")
         try r.expectDockIcon("ember", since: m, "on a Companion Page")
-        try r.pictureDockIcon("ember")
         r.observe("ember page")
         try r.close()
+        try r.pictureDockIcon("ember")
+
+        m = r.mark()
+        try r.pageShortcut(5)
+        try r.expectDockIcon("original", since: m, "on a page set to Original")
+        m = r.mark()
+        try r.pageShortcut(5)
+        try r.expectHide("same_trigger", since: m)
+        try r.pictureDockIcon("original")
 
         guard !r.dry else { return }
         let pid = r.targetPID
