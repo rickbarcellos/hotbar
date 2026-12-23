@@ -203,6 +203,12 @@ final class ShelfView: NSView, NSDraggingSource {
     var drag: ShelfDragState? {
         didSet { if (drag == nil) != (oldValue == nil) { showSlots() } }
     }
+    /// Set once something asks for the tray.
+    weak var fileTray: FileTray?
+    /// A file is over the shelf or the tray, and letting go puts it in the tray: the whole shelf is outlined, never one app.
+    var takesFile = false {
+        didSet { if takesFile != oldValue { showBorder() } }
+    }
     private(set) var adding = false
     private var pressedSlot = false
     /// The drop the next library update lands: the page, the item index and the point it falls from.
@@ -259,9 +265,8 @@ final class ShelfView: NSView, NSDraggingSource {
         return true
     }
 
-    /// A search or a filter shows results, not pages, so nothing drops while either shows.
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { showsResults ? [] : dragEntered(sender) }
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { showsResults ? [] : dragUpdated(sender) }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { dragEntered(sender) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { dragUpdated(sender) }
     override func draggingExited(_ sender: (any NSDraggingInfo)?) { dragExited(sender) }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { performDrop(sender) }
     override func draggingEnded(_ sender: any NSDraggingInfo) {
@@ -868,8 +873,7 @@ final class ShelfView: NSView, NSDraggingSource {
 
         border.cornerRadius = Self.radius
         border.cornerCurve = .continuous
-        border.borderWidth = 0.5
-        border.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
+        showBorder()
         s.addSublayer(border)
         layoutChrome()
 
@@ -905,6 +909,11 @@ final class ShelfView: NSView, NSDraggingSource {
         focusRing.borderWidth = 3.5
         focusRing.isHidden = true
         s.addSublayer(focusRing)
+    }
+
+    private func showBorder() {
+        border.borderWidth = takesFile ? 2 : 0.5
+        border.borderColor = takesFile ? pages[strip.page].accent.cgColor : NSColor(white: 1, alpha: 0.14).cgColor
     }
 
     /// The drop marker takes the committed page's accent when a drag starts.

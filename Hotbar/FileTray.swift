@@ -10,7 +10,8 @@ final class FileTray {
 
     private enum Item {
         case empty
-        case offer(Int)
+        /// The drag that could fill the tray, and whether it's over the shelf or the tray now.
+        case offer(Int, over: Bool)
         case receiving(UUID)
         /// An app never made the file it promised.
         case failed
@@ -87,7 +88,18 @@ final class FileTray {
         return panel.dragging || panel.frame.contains(NSEvent.mouseLocation)
     }
 
+    /// The shelf and the tray are one drop zone: both light up, and a file let go on either is held.
+    var isTargeted: Bool {
+        if case .offer(_, over: true) = item { return true }
+        return false
+    }
+
     func recheckPointer() { shelf.recheckPointer() }
+
+    private func refresh() {
+        panel.refresh()
+        shelf.view.takesFile = isTargeted
+    }
 
     static func candidate(_ info: NSDraggingInfo) -> Candidate? {
         guard info.draggingSource == nil, info.draggingSourceOperationMask.contains(.copy),
@@ -110,25 +122,37 @@ final class FileTray {
         guard !HotbarUpdates.shared.isInstalling else { return }
         #endif
         guard filename == nil, shelf.state.isShown else { return }
-        item = .offer(sequence)
+        item = .offer(sequence, over: false)
         showRow()
     }
 
-    func accepts(_ info: NSDraggingInfo) -> Bool {
-        guard case let .offer(sequence) = item else { return false }
-        return sequence == info.draggingSequenceNumber && info.draggingSourceOperationMask.contains(.copy)
+    /// Runs on every move over the shelf or the tray.
+    func hover(_ info: NSDraggingInfo) -> NSDragOperation {
+        guard case let .offer(sequence, over) = item, sequence == info.draggingSequenceNumber else { return [] }
+        let takes = info.draggingSourceOperationMask.contains(.copy)
+        if takes != over {
+            item = .offer(sequence, over: takes)
+            refresh()
+        }
+        return takes ? .copy : []
+    }
+
+    func hoverEnded() {
+        guard case let .offer(sequence, over: true) = item else { return }
+        item = .offer(sequence, over: false)
+        refresh()
     }
 
     func ended(_ sequence: Int) {
-        guard case let .offer(active) = item, sequence == active else { return }
+        guard case .offer(sequence, _) = item else { return }
         item = .empty
         close(clear: false)
         recheckPointer()
     }
 
     func park(_ info: NSDraggingInfo) -> Bool {
-        guard accepts(info), shelf.state.isShown, !shelf.view.showsResults, let dropped = Self.candidate(info) else { return false }
-        dropX = info.draggingLocation.x
+        guard hover(info) == .copy, shelf.state.isShown, let dropped = Self.candidate(info) else { return false }
+        dropX = (info.draggingDestinationWindow?.convertPoint(toScreen: info.draggingLocation).x ?? panel.frame.midX) - panel.frame.minX
         switch dropped {
         case let .file(url): hold(url)
         case let .promise(promise): receive(promise)
@@ -140,7 +164,7 @@ final class FileTray {
         let id = UUID()
         let folder = inbox.newFolder()
         item = .receiving(id)
-        panel.refresh()
+        refresh()
         promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, error in
             let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
             Task { @MainActor in
@@ -162,7 +186,7 @@ final class FileTray {
             item = .failed
             try? FileManager.default.removeItem(at: folder)
         }
-        panel.refresh()
+        refresh()
     }
 
     /// A file or folder let go on Hotbar's Dock icon. As in the tray, never over the one it holds.
@@ -173,7 +197,7 @@ final class FileTray {
         guard Self.accepts(url) else { return false }
         if case let .dragging(file) = item, file.url.path == url.path {
             item = .held(file)
-            panel.refresh()
+            refresh()
             return true
         }
         guard filename == nil else { return false }
@@ -184,7 +208,7 @@ final class FileTray {
 
     private func hold(_ url: URL) {
         item = .held(TrayFile(at: url))
-        panel.refresh()
+        refresh()
     }
 
     /// Looks at the held file again as the tray appears and as the pointer reaches it. Off the main thread, because a
@@ -195,7 +219,7 @@ final class FileTray {
             let now = await Task.detached(priority: .userInitiated) { TrayFile(at: file.url) }.value
             guard let self, case .held(file) = item, now != file else { return }
             item = .held(now)
-            panel.refresh()
+            refresh()
         }
     }
 
@@ -204,7 +228,7 @@ final class FileTray {
         guard !panel.dragging, let area = shelf.panel.screen?.visibleFrame else { return }
         compact = false
         panel.setFrame(TrayLayout.rowFrame(attachedTo: shelf.panel.frame, in: area), display: false)
-        panel.refresh()
+        refresh()
         panel.orderFrontRegardless()
         look()
     }
@@ -224,7 +248,7 @@ final class FileTray {
         }
         compact = true
         panel.setFrame(panel.cardFrame(in: area), display: false)
-        panel.refresh()
+        refresh()
         panel.orderFrontRegardless()
         look()
     }
@@ -233,7 +257,7 @@ final class FileTray {
         if clear && canClear { item = .empty }
         panel.orderOut(nil)
         compact = false
-        panel.refresh()
+        refresh()
     }
 
     /// The original's own address, for the app it's dropped on to read or copy.
@@ -242,7 +266,7 @@ final class FileTray {
         let file = TrayFile(at: held.url)
         guard file.problem == nil else {
             item = .held(file)
-            panel.refresh()
+            refresh()
             return nil
         }
         item = .dragging(file)
@@ -260,7 +284,7 @@ final class FileTray {
             close(clear: false)
         } else {
             item = .held(file)
-            panel.refresh()
+            refresh()
         }
     }
 }

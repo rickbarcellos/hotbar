@@ -56,13 +56,6 @@ private final class FileTrayRow: NSView, NSDraggingSource {
     private let hide = ShelfButton(frame: .zero)
     private var press: TrayLayout.Press?
     private(set) var session: NSDraggingSession?
-    private var targeted = false {
-        didSet {
-            guard targeted != oldValue else { return }
-            updatePromptColor()
-            needsDisplay = true
-        }
-    }
 
     init(tray: FileTray) {
         self.tray = tray
@@ -127,7 +120,6 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         let filename = tray.filename
         let status = tray.status
         let empty = filename == nil
-        if !empty || window?.isVisible != true { targeted = false }
         if !tray.canDrag || window?.isVisible != true { press = nil }
         face.frame = bounds
         grip.isHidden = !compact
@@ -153,7 +145,7 @@ private final class FileTrayRow: NSView, NSDraggingSource {
             let end = compact ? hide.frame.minX - 3 : placement.titleEnd
             label.frame = NSRect(x: start, y: 17, width: max(0, end - start), height: 18)
         }
-        updatePromptColor()
+        label.textColor = tray.isTargeted ? accent : .labelColor
         needsDisplay = true
     }
 
@@ -168,10 +160,6 @@ private final class FileTrayRow: NSView, NSDraggingSource {
 
     private var accent: NSColor { tray.shelf.pages[tray.shelf.lastPageIndex].accent }
 
-    private func updatePromptColor() {
-        label.textColor = targeted ? accent : .labelColor
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         dirtyRect.fill(using: .clear)
         let radius: CGFloat = tray.compact ? 15 : 13
@@ -181,31 +169,18 @@ private final class FileTrayRow: NSView, NSDraggingSource {
         if tray.filename == nil {
             edge.setLineDash([4, 3], count: 2, phase: 0)
             edge.lineWidth = 1.5
-            (targeted ? accent : NSColor.lightGray).setStroke()
+            (tray.isTargeted ? accent : NSColor.lightGray).setStroke()
         } else {
             NSColor(white: 1, alpha: 0.18).setStroke()
         }
         edge.stroke()
     }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
-
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        targeted = bounds.contains(convert(sender.draggingLocation, from: nil)) && tray.accepts(sender)
-        return targeted ? .copy : []
-    }
-
-    override func draggingExited(_ sender: NSDraggingInfo?) { targeted = false }
-
-    override func draggingEnded(_ sender: NSDraggingInfo) {
-        targeted = false
-        tray.ended(sender.draggingSequenceNumber)
-    }
-
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        defer { targeted = false }
-        return draggingUpdated(sender) == .copy && tray.park(sender)
-    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { tray.hover(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { tray.hover(sender) }
+    override func draggingExited(_ sender: NSDraggingInfo?) { tray.hoverEnded() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { tray.ended(sender.draggingSequenceNumber) }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { tray.park(sender) }
 
     override func mouseDown(with event: NSEvent) {
         press = nil

@@ -31,7 +31,7 @@ Hotbar for Mac keeps your apps on a shelf behind one Dock icon. Click the icon o
 - **Companion pages.** Pair an app with a page in **Settings › Pages**. When that app is in front, the shelf shortcut opens its page. Finder can have one too.
 - **Search.** Start typing on the open shelf to search every page. Press ⌘F to show only running apps.
 - **Number keys.** Turn them on to open an app by its number.
-- **File Tray.** Drop a file or folder on Hotbar's Dock icon, or open the shelf while you drag and drop it in the tray. Go to another folder or app, then drag a copy out. The tray holds one at a time, of any size, also from an external drive or a cloud folder once it's downloaded. The original stays where it was.
+- **File Tray.** Drop a file or folder on Hotbar's Dock icon, or open the shelf while you drag and let go anywhere on it. Go to another folder or app, then drag a copy out. The tray holds one at a time, of any size, also from an external drive or a cloud folder once it's downloaded. The original stays where it was.
 - **Colorways.** Eight icon colorways. Give each page its own color.
 - **Opacity.** Let your wallpaper show through.
 - **Languages.** English and Brazilian Portuguese.

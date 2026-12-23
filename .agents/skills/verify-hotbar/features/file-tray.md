@@ -1,6 +1,6 @@
 # File Tray
 
-Drag one file or folder from Finder and open the shelf with its shortcut. Move across the grid and release in the tray. Or drop it on Hotbar's Dock icon, which opens the shelf with the file in the tray. An automatic dismissal, or opening an app from the shelf, leaves a movable file card. Drag the file to another folder or app to copy it. Hotbar hands over the original's address, copy only, and Finder or the app does the rest. The original stays in place.
+Drag one file or folder from Finder and open the shelf with its shortcut. Let go anywhere on the shelf or in the tray beside it. Both light up in the page's color while the file is over either. Or drop it on Hotbar's Dock icon, which opens the shelf with the file in the tray. An automatic dismissal, or opening an app from the shelf, leaves a movable file card. Drag the file to another folder or app to copy it. Hotbar hands over the original's address, copy only, and Finder or the app does the rest. The original stays in place.
 
 ## Sub-features
 
@@ -19,12 +19,13 @@ Drag one file or folder from Finder and open the shelf with its shortcut. Move a
 - `T10` does the same with a 1 GB file, and with a disk image as source and destination, also read-only. Command moves a file between disks in a drag from Finder, so it's held here too.
 - `T11` takes a file from Desktop, Documents, Downloads, a disk image and another app's folder to Finder and to TextEdit, which is sandboxed as Mail and Messages are. Then it reads macOS's privacy log, which must show no question for Hotbar.
 - `T12` moves a held file away, deletes one and ejects the disk of another. The tray must say **Not found** and start no drag, and take the file again once it's back. A locked, runnable file goes through.
+- `T13` lets a file go on an app's icon, an empty cell, the header, the bottom edge, the open search field and a search result. The tray must hold it each time, and no app may open. The shelf's edge lights up only while the file is over it. Esc, or a drop back in Finder, puts nothing in.
 - T9 to T12 make files outside hotbar-drive's own folder or mount disks, so they run only on the hosted Mac.
 - A1, A3, A4, A5 and K7 exercise ordinary shelf and Companion behavior. They do not prove Finder transfers.
 
 ## How to get to it (user POV)
 
-1. Start with a small local file and a different, empty folder in one Finder window. Press the configured toggle while dragging. If Finder is paired with a page, expect that page. Release in **Drop in Tray**.
+1. Start with a small local file and a different, empty folder in one Finder window. Press the configured toggle while dragging. If Finder is paired with a page, expect that page. Release in **Drop in Tray** or anywhere on the shelf.
 2. With **Click away**, click the folder once and press Command-Down. Finder should enter the folder, which should still be empty. With **Pointer leaves**, expect the compact card after leaving both windows. With **Click Hotbar**, expect the attached row to stay put.
 3. Move the card by its grip. Drag from the icon and press Escape. Check that the source remains, the folder stays empty, and the card remains available.
 4. Click **Hide** and reopen the shelf. Check that the same item returns. Drag its name into the new folder. Verify a distinct, byte-identical copy and unchanged source. The card goes as soon as Finder takes the drop. A large file then copies with Finder's own progress.
@@ -36,6 +37,7 @@ Use a disposable hosted Mac and generated fixtures only. Run the baseline cases 
 
 - **Drops, both ways of closing.** Run `run T1 T2`. The sample carries `com.apple.macl`, an unknown attribute, quarantine and a download source, as a used file does. Never drop a clean fixture: files without those attributes hid the 1.0.3 bug that made most real files Unavailable. Each drag crosses the shelf, goes back to Finder, returns and ends in the tray, with no `hide` line. The tray's AX text must be the file's name, not Unavailable.
 - **Out again.** T1 clicks in Finder (`hide` `outside_click`), then drags the card's icon onto the folder Out. The copy must have the same bytes, quarantine, download source and unknown attribute. The original must not change, and the card must go.
+- **Anywhere on the shelf.** Run `run T13`. It reads the shelf's edge from a screenshot, so it needs Screen Recording. J1 and J2 must still pass: an app goes on the page, never in the tray.
 - **Desktops.** Run `run T3`. The tray's window must be in CGWindowList, which lists only what is on screen here, with no Space switch.
 - **Messages.** Run `run T4` and read its note.
 - **Other apps.** Run `run T5 T6`. `hotbar-drive drop-stand-in` runs as its own process and writes each drop to `stand-ins/<case>-drops.jsonl`. An `entered` line lists the types the drag carried. Chrome's page reports through its window title.
@@ -49,6 +51,7 @@ For a manual transfer check, require evidence of Finder focus and the same windo
 - Check English and Brazilian Portuguese, especially **Arraste para copiar**, **Ocultar**, and **Limpar**. Check long names, both Finder appearances and the solid card under Reduce Transparency.
 - Drop near each end of the tray and in the middle. The file and name should stay put as the shelf disappears. The hint and **Clear** sit on the side away from the drop. Try grabbing the file again as the grip appears. The grip moves the card. The name and icon drag a copy. Reduce Motion should leave the grip still.
 - Press the file, reopen the shelf by shortcut without releasing, and move one point. The window moving should not start a drag. Move more than five points and check that the drag starts at the pointer. Cancel, then drag again without waiting for a return animation.
+- A drag that carries an app is a page drag, even with files beside the app. It can't drop on search or filter results, because an app needs a page. The search field takes no drops of its own, so a file let go on it goes to the tray, and dragged text does nothing there.
 - A drag out carries only the original's file URL, with copy as the one operation, whatever modifier is held. Hotbar can't tell what an app did with it, so the tray empties when the app takes the drop. If a copy then fails, Finder says so and the original is still in place.
 - `Hotbar-Info.plist` declares every file and folder with handler rank None. That's what lets the Dock icon take one, and it keeps Hotbar out of **Open With**. An app counts too, so its drop opens the shelf and beeps: apps belong on a page, not in the tray. A beep means a file was left out: one is already held, or several were dropped and only the first went in. macOS hands those over one at a time.
 - A promised file is made in Hotbar's temporary folder. It stays there after the drop, because Finder may still be copying it, and goes when the tray is first used in a run that starts more than a day later.
