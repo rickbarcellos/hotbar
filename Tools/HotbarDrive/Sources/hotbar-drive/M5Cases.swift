@@ -42,7 +42,7 @@ private func openShelf(_ r: Run) throws -> StateEvent? {
 }
 
 /// The shelf's header gear: it closes the shelf, then Settings opens and Hotbar comes to the front.
-private func openSettingsFromGear(_ r: Run, _ e: StateEvent?) throws -> HotbarWindow? {
+func openSettingsFromGear(_ r: Run, _ e: StateEvent?) throws -> HotbarWindow? {
     let shelf = r.dry ? nil : r.shelfAX(e)
     let m = r.mark()
     guard try r.click(shelf?.control("Settings", roles: [kAXButtonRole]), "the shelf's Settings button", in: shelf, on: .shelf) else { return nil }
