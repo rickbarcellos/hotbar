@@ -180,7 +180,8 @@ private let clickAway = Case("T1", "file-tray", "Click away: a used file drops i
             try r.input.mouseUp()
             let copy = folder.app.appending(path: sampleName)
             _ = try waitUntil(5) { tray(r, cardSize) == nil }
-            r.check("outside: the copy has the same contents", (try? Data(contentsOf: copy)) == sampleText, "\(copy.path)")
+            r.check("outside: the copy has the same contents", try waitUntil(5) { (try? Data(contentsOf: copy)) == sampleText }, "\(copy.path)")
+            _ = try waitUntil(5) { keptAttributes.allSatisfy { attribute($0.0, of: copy) != nil } }
             r.check("outside: the original is unchanged", (try? Data(contentsOf: file.app)) == sampleText)
             for (name, value) in keptAttributes {
                 r.check("outside: the copy keeps \(name)", name == "com.apple.quarantine" ? attribute(name, of: copy) != nil : attribute(name, of: copy) == value,

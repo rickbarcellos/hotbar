@@ -137,14 +137,16 @@ private func dropOut(_ r: Run, _ item: FinderCopy, on out: FinderCopy, holding k
     r.check("app log: the drag carries the original's address", path == item.app.path, "\(path ?? "none")")
 }
 
-/// Finder's copy has the original's contents, and the original is the same file as before, where it was.
-func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String], at copy: URL, timeout: Double = 15) throws {
+/// Finder's copy has the original's contents, and the original is the same file as before, where it was. Finder warns about
+/// permission after it copies a locked file whole, in a plain drag of its own too.
+func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String], at copy: URL, timeout: Double = 15, locked: Bool = false) throws {
     let want = survey(item.app, identity: false), start = nowNs()
     let copied = try waitUntil(timeout) { survey(copy, identity: false) == want }
     r.check("outside: \(what), Finder makes a whole copy", copied, "after \((nowNs() - start) / 1_000_000) ms; want \(want), got \(survey(copy, identity: false))")
     try pause(1)
     let alert = try finderAlert(r)
-    r.check("outside: \(what), Finder reports no problem", alert == nil, alert ?? "")
+    let isExpected = locked && alert?.contains("permission to access some of the items") == true
+    r.check("outside: \(what), Finder reports no problem\(locked ? " but its own with locked files" : "")", alert == nil || isExpected, alert ?? "")
     expectUntouched(r, what, item, before)
 }
 
@@ -225,13 +227,20 @@ private let finderCopies = Case("T9", "file-tray", "Finder copies the original o
 
         let old = Data("Already here.\n".utf8)
         for (button, want) in [("Stop", [name]), ("Keep Both", [name, "Report 2.txt"]), ("Replace", [name])] {
-            place.emptyOut()
-            try old.write(to: copy)
-            try park(r, place.item)
-            try dropOut(r, place.item, on: place.out)
-            try answer(r, button)
             let kept = button == "Replace" ? try Data(contentsOf: place.item.app) : old
-            _ = try waitUntil(5) { place.received == want.sorted() && (try? Data(contentsOf: copy)) == kept }
+            // On the hosted Mac Finder's Replace sometimes fails, in plain drags of its own too, so it gets more tries.
+            for attempt in 1...5 {
+                place.emptyOut()
+                try old.write(to: copy)
+                try park(r, place.item)
+                try dropOut(r, place.item, on: place.out)
+                try answer(r, button)
+                let done = try waitUntil(5) { place.received == want.sorted() && (try? Data(contentsOf: copy)) == kept }
+                guard !done, button == "Replace", attempt < 5, let alert = try finderAlert(r), alert.contains("already exists") else { break }
+                r.note("Replace, try \(attempt): Finder failed with \(alert)")
+                expectUntouched(r, "after Finder's failed Replace", place.item, before)
+                if tray(r, rowSize) != nil { try clearTray(r) }
+            }
             r.check("outside: \(button) leaves \(want)", place.received == want.sorted(), "\(place.received)")
             r.check("outside: \(button) \(button == "Replace" ? "replaces" : "keeps") the file that was there", (try? Data(contentsOf: copy)) == kept)
             expectUntouched(r, "after \(button)", place.item, before)
@@ -475,7 +484,7 @@ private let gone = Case("T12", "file-tray", "A held file that was moved or delet
         let locked = survey(place.item.app, identity: true)
         try park(r, place.item)
         try dropOut(r, place.item, on: place.out)
-        try expectCopy(r, "a locked, runnable file", of: place.item, before: locked, at: copy)
+        try expectCopy(r, "a locked, runnable file", of: place.item, before: locked, at: copy, locked: true)
         place.emptyOut()
         guard lchflags(place.item.app.path, 0) == 0 else { throw DriveError.setup("could not unlock the file") }
 
