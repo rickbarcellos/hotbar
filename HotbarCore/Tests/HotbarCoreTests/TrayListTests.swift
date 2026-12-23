@@ -3,6 +3,11 @@ import HotbarCore
 import Testing
 
 struct TrayListTests {
+    /// Sharing an edge isn't overlapping. CGRect.intersects says it is on Linux and not on a Mac.
+    private func overlap(_ a: CGRect, _ b: CGRect) -> Bool {
+        a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY
+    }
+
     @Test(arguments: [(1, CGFloat(240)), (2, 544)])
     func everyNameHasItsOwnPlaceAndCross(columns: Int, width: CGFloat) {
         let list = TrayList(count: 9, columns: columns, width: width)
@@ -11,7 +16,7 @@ struct TrayListTests {
             #expect(CGRect(x: 0, y: 0, width: width, height: list.contentHeight).contains(line))
             #expect(list.index(at: CGPoint(x: line.midX, y: line.midY)) == index)
             #expect(line.contains(TrayList.cross(in: line)))
-            for other in 0..<index { #expect(!line.intersects(list.line(other))) }
+            for other in 0..<index { #expect(!overlap(line, list.line(other))) }
         }
         #expect(list.index(at: CGPoint(x: width / 2, y: 1)) == nil)
         #expect(list.index(at: CGPoint(x: list.line(8).midX, y: list.contentHeight + 40)) == nil)
@@ -33,7 +38,7 @@ struct TrayListTests {
         #expect(up.listAbove && up.frame.minY == over.minY && up.frame.height == 158)
         let down = TrayLayout.opened(under, list: 106, attachedTo: shelf, in: screen)
         #expect(!down.listAbove && down.frame.maxY == under.maxY && down.frame.height == 158)
-        #expect(!up.frame.intersects(shelf) && !down.frame.intersects(shelf))
+        #expect(!overlap(up.frame, shelf) && !overlap(down.frame, shelf))
     }
 
     @Test(arguments: [CGFloat(80), 100, 400, 700, 808])
