@@ -261,7 +261,7 @@ private let organizeAgain = Case("K12", "settings", "Organize\u{2026} in Setting
 
 // The same sheet in Brazilian Portuguese, for its words and its pictures.
 private let organizeAgainPT = Case("K13", "settings", "Organize\u{2026} in Settings \u{203A} P\u{E1}ginas, in Brazilian Portuguese", blocked: standIn) { r in
-    func shows(_ texts: [String], _ what: String) {
+    @MainActor func shows(_ texts: [String], _ what: String) {
         r.check("AX: \(what)", r.dry ? nil : texts.allSatisfy { organizeText(r, $0) == true }, "missing \(texts.filter { organizeText(r, $0) != true })")
         r.observe(what)
     }

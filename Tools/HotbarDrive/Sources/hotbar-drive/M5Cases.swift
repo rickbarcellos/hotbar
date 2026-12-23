@@ -33,7 +33,7 @@ private func expectedMatches(_ r: Run, _ query: String) -> [Fixture.App] {
     return onDisk(r.pages).filter { app in words.allSatisfy { fold(appName(app)).contains($0) } }
 }
 
-private func openShelf(_ r: Run) throws -> StateEvent? {
+func openShelf(_ r: Run) throws -> StateEvent? {
     let m = r.mark()
     try r.shortcut()
     let e = try r.expectShow("hotkey", since: m)
