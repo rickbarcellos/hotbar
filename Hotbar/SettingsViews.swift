@@ -9,6 +9,7 @@ enum SettingsStyle {
     static let divider = Color.white.opacity(0.06)
     static let control = Color.white.opacity(0.08)
     static let controlOpen = Color.white.opacity(0.18)
+    static let grey200 = Color(red: 0xD6 / 255, green: 0xD6 / 255, blue: 0xDA / 255)
     static let grey300 = Color(red: 0xA1 / 255, green: 0xA1 / 255, blue: 0xA6 / 255)
     static let grey400 = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
     static let grey500 = Color(red: 0x6E / 255, green: 0x6E / 255, blue: 0x73 / 255)
@@ -386,7 +387,7 @@ struct PagesTab: View {
         HStack(spacing: 10) {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 12))
-                .foregroundStyle(SettingsStyle.grey400)
+                .foregroundStyle(list.raised.contains(page.id) ? SettingsStyle.grey200 : SettingsStyle.grey400)
                 .frame(width: 16)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
