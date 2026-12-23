@@ -23,9 +23,16 @@ private func inPlace(_ r: Run, _ pages: [Fixture.Page]) -> (ok: Bool?, detail: S
     return (zip(y, y.dropFirst()).allSatisfy { abs($1 - $0 - rowHeight) < 1.5 }, zip(pages, y).map { "\($0.title) \(Int($1))" }.joined(separator: ", "))
 }
 
+/// In place and at rest: two readings in a row agree, since a spring also passes through its place on the way.
 private func expectInPlace(_ r: Run, _ pages: [Fixture.Page], _ what: String, within seconds: Double) throws {
-    if !r.dry { _ = try waitUntil(seconds) { inPlace(r, pages).ok == true } }
-    let rows = inPlace(r, pages)
+    var rows = inPlace(r, pages)
+    if !r.dry {
+        _ = try waitUntil(seconds) {
+            let last = rows.detail
+            rows = inPlace(r, pages)
+            return rows.ok == true && rows.detail == last
+        }
+    }
     r.check("AX: \(what)", rows.ok, rows.detail)
 }
 
