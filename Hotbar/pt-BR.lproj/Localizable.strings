@@ -1,7 +1,10 @@
 "%@ colorway" = "Cores de %@";
+"%@ files" = "%@ arquivos";
 "%@ is full" = "A página %@ está cheia";
 "%@ is missing" = "%@ não foi encontrado";
 "%@ moved" = "%@ mudou de lugar";
+"%@ of %@ ready" = "%@ de %@ prontos";
+"%@ of %@" = "%@ de %@";
 "%@ opens" = "%@ abre";
 "%@ percent" = "%@ por cento";
 "%@ shortcut" = "Atalho de %@";
@@ -9,6 +12,7 @@
 ", recommended" = ", sugerido";
 "About Hotbar" = "Sobre o Hotbar";
 "Accessibility" = "Acessibilidade";
+"Add %@" = "Adicionar %@";
 "Add %@ to %@" = "Adicionar %@ a %@";
 "Add App" = "Adicionar app";
 "Add App…" = "Adicionar app…";
@@ -23,6 +27,7 @@
 "All set" = "Tudo pronto";
 "Allow open at login" = "Permitir que o Hotbar abra ao iniciar a sessão";
 "Allow…" = "Permitir…";
+"Already here" = "Já na bandeja";
 "Already on %@" = "Já está em %@";
 "App Exposé" = "Exposé de Apps";
 "Apps on the page" = "Apps da página";
@@ -34,7 +39,6 @@
 "Cancel" = "Cancelar";
 "Category" = "Categoria";
 "Center" = "Centro";
-"Check folder" = "Veja a pasta";
 "Check the email." = "Confira o e-mail.";
 "Checking…" = "Verificando…";
 "Choose Page" = "Escolher página";
@@ -50,8 +54,6 @@
 "Companion pages" = "Páginas por app";
 "Continue" = "Continuar";
 "Copy" = "Copiar";
-"Copying…" = "Copiando…";
-"Couldn't copy" = "Falha na cópia";
 "Couldn't read your library. Restored the backup." = "Falha ao ler a biblioteca. Backup restaurado.";
 "Couldn't read your library. Started a new one." = "Falha ao ler a biblioteca. Nova biblioteca criada.";
 "Couldn’t send." = "Não foi possível enviar.";
@@ -68,6 +70,7 @@
 "Drag apps here" = "Arraste apps para cá";
 "Drag to copy" = "Arraste para copiar";
 "Drag to move" = "Arraste para mover";
+"Drop files here" = "Solte arquivos aqui";
 "Drop from Finder" = "Arraste do Finder";
 "Drop in Tray" = "Solte aqui";
 "Edit" = "Editar";
@@ -101,6 +104,8 @@
 "Graphite" = "Grafite";
 "Health & Fitness" = "Saúde e fitness";
 "Help" = "Ajuda";
+"Hide File Tray" = "Ocultar bandeja de arquivos";
+"Hide files" = "Ocultar arquivos";
 "Hide Hotbar" = "Ocultar Hotbar";
 "Hide Others" = "Ocultar Outros";
 "Hide" = "Ocultar";
@@ -125,6 +130,8 @@
 "Message" = "Mensagem";
 "Minimize" = "Minimizar";
 "Mission Control" = "Mission Control";
+"Move Down" = "Mover para baixo";
+"Move Up" = "Mover para cima";
 "Music" = "Música";
 "Name it, then add apps." = "Dê um nome à página e adicione apps.";
 "Needs approval" = "Requer permissão";
@@ -136,6 +143,7 @@
 "None" = "Nenhum";
 "Not Used in 30 Days" = "Sem uso há 30 dias";
 "Not Used" = "Sem uso";
+"Not found" = "Item ausente";
 "Not set" = "Não definido";
 "Nothing running on this page" = "Nenhum app em execução nesta página";
 "Nothing running" = "Nenhum app em execução";
@@ -146,9 +154,11 @@
 "Off" = "Não";
 "On this Mac" = "Neste Mac";
 "On" = "Sim";
+"Online only" = "Só na nuvem";
 "Opacity" = "Opacidade";
 "Open at login" = "Abrir ao iniciar a sessão";
 "Open" = "Abrir";
+"Open File Tray" = "Abrir bandeja de arquivos";
 "Opens the shelf from anywhere." = "Abra o painel de onde estiver.";
 "Original" = "Original";
 "Other" = "Outros";
@@ -182,6 +192,7 @@
 "Recording, %@, %@" = "Gravando, %@, %@";
 "Redo" = "Refazer";
 "Reference" = "Referência";
+"Remove %@" = "Remover %@";
 "Remove Pairing" = "Desvincular";
 "Remove from “%@”" = "Remover de “%@”";
 "Remove page" = "Remover página";
@@ -209,6 +220,7 @@
 "Show All" = "Mostrar Tudo";
 "Show Desktop" = "Mostrar Mesa";
 "Show File" = "Ver arquivo";
+"Show files" = "Mostrar arquivos";
 "Show in Finder" = "Mostrar no Finder";
 "Show shelf" = "Mostrar painel";
 "Skip" = "Pular";

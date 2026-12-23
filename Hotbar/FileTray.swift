@@ -1,7 +1,7 @@
 import AppKit
 import HotbarCore
-import UniformTypeIdentifiers
 
+/// The files the tray holds, and whether it shows: as a row beside the open shelf, or as a card once the shelf closes.
 final class FileTray {
     enum Candidate {
         case file(URL)
@@ -9,318 +9,324 @@ final class FileTray {
         case promise(NSFilePromiseReceiver)
     }
 
-    private enum Item {
-        case empty
-        case offer(Int)
-        case receiving(UUID)
-        case checking(UUID, URL)
-        case held(TrayFile, retry: Bool)
-        case exporting(TrayPromise)
-        case unavailable(URL)
-        case uncertain(TrayFile)
+    /// One entry as the tray draws it.
+    struct Line {
+        let id: TrayContents.Entry.ID
+        let url: URL?
+        let name: String
+        /// Why it can't be dragged out right now.
+        let status: String?
+        let image: NSImage
+        let isLeaving: Bool
+    }
+
+    /// Files dragged over the shelf or the tray, until they're let go or the drag ends elsewhere.
+    private struct Offer {
+        let sequence: Int
+        /// How many aren't in the tray yet.
+        let new: Int
+        /// Over the shelf or the tray right now.
+        var over = false
     }
 
     unowned let shelf: ShelfController
-    #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
-    private var item = Item.empty {
-        didSet {
-            switch item {
-            case .empty: HotbarUpdates.shared.trayInUse = false
-            default: HotbarUpdates.shared.trayInUse = true
-            }
-        }
+    private var contents = TrayContents() {
+        didSet { markInUse() }
     }
-    #else
-    private var item = Item.empty
-    #endif
-    private lazy var panel = FileTrayPanel(tray: self)
+    private var offer: Offer? {
+        didSet { markInUse() }
+    }
+    /// What a drag out of the tray carries.
+    private var leaving: Set<TrayContents.Entry.ID> = []
+    /// Opened from the Dock menu, so it shows even with nothing in it.
+    private var isAskedFor = false
+    private(set) var isListOpen = false
     private(set) var dropX: CGFloat = 0
+    /// On screen as a card, with the shelf closed.
     private(set) var compact = false
-    /// Promised files are made here. They outlive a drop, because an app may read a file well after taking it, and go when
-    /// the tray is next used after a relaunch.
-    private static let received = FileManager.default.temporaryDirectory
-        .appending(path: "\(Bundle.main.bundleIdentifier ?? "Hotbar").tray", directoryHint: .isDirectory)
+    private lazy var panel = FileTrayPanel(tray: self)
+    private let inbox = TrayInbox(root: FileManager.default.temporaryDirectory
+        .appending(path: "\(Bundle.main.bundleIdentifier ?? "Hotbar").tray", directoryHint: .isDirectory))
+    /// The files other apps still have to make, by the dragged item that promised them.
+    private var awaited: [UUID: [UUID]] = [:]
 
     init(shelf: ShelfController) {
         self.shelf = shelf
-        try? FileManager.default.removeItem(at: Self.received)
+        inbox.tidy()
     }
 
-    var filename: String? {
-        switch item {
-        case .empty, .offer: nil
-        case .receiving: ""
-        case let .checking(_, url), let .unavailable(url): url.lastPathComponent
-        case let .held(file, _), let .uncertain(file): file.url.lastPathComponent
-        case let .exporting(promise): promise.file.url.lastPathComponent
-        }
-    }
-
-    var status: String? {
-        switch item {
-        case .receiving, .checking: hotbarText("Checking…")
-        case .held(_, retry: true): hotbarText("Couldn't copy")
-        case .exporting where !panel.dragging: hotbarText("Copying…")
-        case .unavailable: hotbarText("Unavailable")
-        case .uncertain: hotbarText("Check folder")
-        default: nil
-        }
-    }
-
-    var canClear: Bool {
+    /// An empty tray never holds up an update.
+    private func markInUse() {
         #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
-        if case .checking = item { return false }
+        HotbarUpdates.shared.trayInUse = offer != nil || !contents.isEmpty
         #endif
-        if case .exporting = item { return false }
-        return filename != nil
     }
 
-    var canDrag: Bool {
-        if case .held = item { return true }
-        return false
+    private var isUpdating: Bool {
+        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
+        HotbarUpdates.shared.isInstalling
+        #else
+        false
+        #endif
     }
 
-    var canPress: Bool {
-        if case .checking = item { return true }
-        return canDrag
+    // MARK: What it shows
+
+    var isEmpty: Bool { contents.isEmpty }
+
+    var lines: [Line] {
+        contents.entries.map { entry in
+            Line(id: entry.id, url: entry.file?.url, name: entry.file?.url.lastPathComponent.components(separatedBy: .newlines).joined(separator: " ") ?? "",
+                 status: Self.status(of: entry), image: TrayIcon.image(for: entry), isLeaving: leaving.contains(entry.id))
+        }
     }
+
+    private static func status(of entry: TrayContents.Entry) -> String? {
+        switch entry {
+        case .arriving: hotbarText("Checking…")
+        case .failed: hotbarText("Unavailable")
+        case let .file(file):
+            switch file.problem {
+            case .missing: hotbarText("Not found")
+            case .notDownloaded: hotbarText("Online only")
+            case nil: nil
+            }
+        }
+    }
+
+    /// What several files say together, or what a drag over the tray would do to it. Nil for one file, which has its own
+    /// name, and for an empty tray.
+    var summary: String? {
+        guard !isEmpty else { return nil }
+        if let offer, offer.over { return offer.new > 0 ? hotbarText("Add %@", offer.new.formatted()) : hotbarText("Already here") }
+        let count = contents.entries.count, ready = contents.readyCount
+        guard count > 1 else { return nil }
+        return ready == count ? hotbarText("%@ files", count.formatted()) : hotbarText("%@ of %@ ready", ready.formatted(), count.formatted())
+    }
+
+    var canClear: Bool { !isEmpty && leaving.isEmpty }
+    var canDrag: Bool { leaving.isEmpty && contents.readyCount > 0 }
+    var canOpenList: Bool { contents.entries.count > 1 }
+
+    /// The shelf and the tray are one drop zone: both light up, and files let go on either are held.
+    var isTargeted: Bool { offer?.over == true }
 
     var holdsPointer: Bool {
         guard !compact, panel.isVisible else { return false }
-        if case .offer = item { return true }
-        return panel.dragging || panel.frame.contains(NSEvent.mouseLocation)
+        return offer != nil || panel.dragging || panel.frame.contains(NSEvent.mouseLocation)
     }
 
     func recheckPointer() { shelf.recheckPointer() }
 
-    static func candidate(_ info: NSDraggingInfo) -> Candidate? {
+    private func refresh() {
+        if canOpenList { dropX = 0 } else { isListOpen = false }
+        panel.refresh()
+        shelf.view.takesFile = isTargeted
+    }
+
+    func toggleList() {
+        guard canOpenList else { return }
+        isListOpen.toggle()
+        refresh()
+    }
+
+    // MARK: Files coming in
+
+    /// The files a drag carries, without the apps, which belong on a page.
+    static func candidates(_ info: NSDraggingInfo) -> [Candidate] {
         guard info.draggingSource == nil, info.draggingSourceOperationMask.contains(.copy),
-              let items = info.draggingPasteboard.pasteboardItems, items.count == 1, let first = items.first,
-              !first.types.contains(.hotbarTile) else { return nil }
+              let items = info.draggingPasteboard.pasteboardItems, !items.contains(where: { $0.types.contains(.hotbarTile) }) else { return [] }
+        let promises = info.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
+        let promised = Set(NSFilePromiseReceiver.readableDraggedTypes)
         // The promise first: a screenshot's thumbnail offers both, and its file is a temporary one.
-        if let promise = info.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self])?.first as? NSFilePromiseReceiver {
-            guard promise.fileTypes.count == 1, UTType(promise.fileTypes[0])?.conforms(to: .directory) != true else { return nil }
-            return .promise(promise)
-        }
-        guard let raw = first.string(forType: .fileURL), let url = URL(string: raw), accepts(url) else { return nil }
-        return .file(url)
+        let files = items.filter { promised.isDisjoint(with: $0.types.map(\.rawValue)) }
+            .compactMap { $0.string(forType: .fileURL).flatMap(URL.init(string:)) }.filter(accepts)
+        return files.map(Candidate.file) + promises.map(Candidate.promise)
     }
 
     private static func accepts(_ url: URL) -> Bool {
-        url.isFileURL && !url.hasDirectoryPath && (url.host ?? "").isEmpty && url.pathExtension.lowercased() != "app"
-            && !url.lastPathComponent.hasPrefix(".")
+        url.isFileURL && (url.host ?? "").isEmpty && url.pathExtension.lowercased() != "app"
     }
 
-    func offer(sequence: Int) {
-        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
-        guard !HotbarUpdates.shared.isInstalling else { return }
-        #endif
-        guard filename == nil, shelf.state.isShown else { return }
-        item = .offer(sequence)
-        showRow()
+    /// A drag reached the shelf or the tray.
+    func offer(_ files: [Candidate], _ info: NSDraggingInfo) {
+        guard !files.isEmpty, !isUpdating, offer?.sequence != info.draggingSequenceNumber, shelf.state.isShown || compact else { return }
+        let urls = files.compactMap { if case let .file(url) = $0 { url } else { nil } }
+        offer = Offer(sequence: info.draggingSequenceNumber, new: contents.countNew(urls) + files.count - urls.count)
+        if !compact { showRow() }
     }
 
-    func accepts(_ info: NSDraggingInfo) -> Bool {
-        guard case let .offer(sequence) = item else { return false }
-        return sequence == info.draggingSequenceNumber && info.draggingSourceOperationMask.contains(.copy)
+    /// Runs on every move over the shelf or the tray.
+    func hover(_ info: NSDraggingInfo) -> NSDragOperation {
+        guard let offer, offer.sequence == info.draggingSequenceNumber else { return [] }
+        let takes = info.draggingSourceOperationMask.contains(.copy)
+        if takes != offer.over {
+            self.offer?.over = takes
+            refresh()
+        }
+        return takes ? .copy : []
+    }
+
+    func hoverEnded() {
+        guard isTargeted else { return }
+        offer?.over = false
+        refresh()
     }
 
     func ended(_ sequence: Int) {
-        guard case let .offer(active) = item, sequence == active else { return }
-        item = .empty
-        close(clear: false)
+        guard offer?.sequence == sequence else { return }
+        offer = nil
+        if isEmpty, !isAskedFor { close(clear: false) } else { refresh() }
         recheckPointer()
     }
 
     func park(_ info: NSDraggingInfo) -> Bool {
-        guard accepts(info), shelf.state.isShown, !shelf.view.showsResults, let dropped = Self.candidate(info) else { return false }
-        dropX = info.draggingLocation.x
-        switch dropped {
-        case let .file(url): check(url)
-        case let .promise(promise): receive(promise)
+        guard hover(info) == .copy else { return false }
+        let dropped = Self.candidates(info)
+        guard !dropped.isEmpty else { return false }
+        offer = nil
+        if isEmpty {
+            let x = info.draggingDestinationWindow?.convertPoint(toScreen: info.draggingLocation).x
+            dropX = compact ? 0 : (x ?? panel.frame.midX) - panel.frame.minX
         }
+        contents.add(dropped.compactMap { if case let .file(url) = $0 { url } else { nil } })
+        receive(dropped.compactMap { if case let .promise(promise) = $0 { promise } else { nil } })
+        isAskedFor = false
+        refresh()
         return true
     }
 
-    private func receive(_ promise: NSFilePromiseReceiver) {
-        let id = UUID()
-        let folder = Self.received.appending(path: id.uuidString, directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        item = .receiving(id)
-        panel.refresh()
-        promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, error in
-            let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
-            Task { @MainActor in
-                if let failure { self?.shelf.stateLog?.record(.trayPromiseFailed, reason: failure) }
-                self?.received(url, in: folder, id: id)
+    private func receive(_ promises: [NSFilePromiseReceiver]) {
+        guard !promises.isEmpty else { return }
+        // macOS wants every promise in a drop made in the same folder.
+        let folder = inbox.newFolder()
+        for promise in promises {
+            let item = UUID()
+            promise.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: OperationQueue()) { @Sendable [weak self] url, error in
+                let failure = (error as NSError?).map { "\($0.domain) \($0.code)" }
+                Task { @MainActor in
+                    if let failure { self?.shelf.stateLog?.record(.trayPromiseFailed, reason: failure) }
+                    // With an error, the address means nothing.
+                    self?.received(failure == nil ? url : nil, from: item)
+                }
             }
+            // An older app can promise several files at once, and their names are known only now.
+            let files = (0..<max(1, promise.fileNames.count)).map { _ in UUID() }
+            awaited[item] = files
+            files.forEach { contents.expect($0) }
         }
     }
 
-    private func received(_ url: URL, in folder: URL, id: UUID) {
-        guard case let .receiving(pending) = item, pending == id else {
-            try? FileManager.default.removeItem(at: folder)
-            return
-        }
-        check(url, madeIn: folder)
+    private func received(_ url: URL?, from item: UUID) {
+        guard let promise = awaited[item]?.first else { return }
+        awaited[item]?.removeFirst()
+        if awaited[item]?.isEmpty == true { awaited[item] = nil }
+        contents.arrive(url.map { TrayFile(at: $0) }, for: promise)
+        refresh()
     }
 
-    /// A file let go on Hotbar's Dock icon. As in the tray, never over the one it holds.
-    func take(_ url: URL) -> Bool {
-        #if HOTBAR_UPDATE_REHEARSAL || HOTBAR_UPDATE_RELEASE
-        guard !HotbarUpdates.shared.isInstalling else { return false }
-        #endif
-        guard Self.accepts(url) else { return false }
-        if case let .exporting(promise) = item, promise.file.url.path == url.path {
-            item = .held(promise.file, retry: false)
-            panel.refresh()
-            return true
-        }
-        guard filename == nil else { return false }
-        dropX = 0
-        check(url)
-        return true
+    /// Files and folders let go on Hotbar's Dock icon. False when one was left out.
+    func take(_ urls: [URL]) -> Bool {
+        guard !isUpdating else { return false }
+        let files = urls.filter(Self.accepts)
+        // One dragged out of the tray and let go there stays.
+        leaving.subtract(files.map(TrayContents.id(of:)))
+        if isEmpty { dropX = 0 }
+        contents.add(files)
+        refresh()
+        return files.count == urls.count
     }
 
-    private func check(_ url: URL, madeIn folder: URL? = nil) {
-        let id = UUID()
-        item = .checking(id, url)
-        panel.refresh()
+    /// Looks at the files again as the tray appears and as the pointer reaches it. Off the main thread, because a network
+    /// disk can stall.
+    func look() {
+        let files = contents.files
+        guard !files.isEmpty else { return }
         Task { [weak self] in
-            let file = await Task.detached(priority: .userInitiated) { try? TrayFile(url: url) }.value
-            guard let self, case let .checking(pending, _) = item, pending == id else { return }
-            item = file.map { .held($0, retry: false) } ?? .unavailable(url)
-            if file == nil, let folder { try? FileManager.default.removeItem(at: folder) }
-            panel.refresh()
+            let now = await Task.detached(priority: .userInitiated) { files.map { TrayFile(at: $0.url) } }.value
+            guard let self, now != files else { return }
+            contents.update(now)
+            refresh()
         }
     }
+
+    // MARK: Row and card
 
     func showRow() {
-        if case .empty = item { return }
-        guard !panel.dragging, let area = shelf.panel.screen?.visibleFrame else { return }
+        guard offer != nil || !isEmpty || isAskedFor, !panel.dragging, let area = shelf.panel.screen?.visibleFrame else { return }
+        if compact { isListOpen = false }
         compact = false
-        panel.setFrame(TrayLayout.rowFrame(attachedTo: shelf.panel.frame, in: area), display: false)
-        panel.refresh()
-        panel.orderFrontRegardless()
+        show(TrayLayout.rowFrame(attachedTo: shelf.panel.frame, in: area), in: area)
     }
 
     func reposition() {
-        if case .empty = item { return }
         if !compact && panel.isVisible { showRow() }
     }
 
-    func dismissed(_ dismissal: Dismissal) {
-        if case .empty = item { return }
-        if case .offer = item { item = .empty }
-        guard filename != nil, dismissal.keepsFileCard(in: shelf.library.settings.stayOpen),
-              let area = (panel.screen ?? shelf.panel.screen)?.visibleFrame else {
-            close(clear: false)
-            return
-        }
+    /// Open File Tray in the Dock menu. The card stays, empty or not, while someone goes looking for files.
+    func open(at origin: CGPoint, in area: CGRect) {
+        isAskedFor = isEmpty
+        if shelf.state.isShown { return showRow() }
         compact = true
-        panel.setFrame(panel.cardFrame(in: area), display: false)
-        panel.refresh()
+        isListOpen = false
+        show(CGRect(origin: origin, size: TrayLayout.cardSize), in: area)
+    }
+
+    func dismissed(_ dismissal: Dismissal) {
+        offer = nil
+        isListOpen = false
+        guard !isEmpty || isAskedFor, dismissal.keepsFileCard(in: shelf.library.settings.stayOpen),
+              let area = (panel.screen ?? shelf.panel.screen)?.visibleFrame else { return close(clear: false) }
+        let card = panel.cardFrame(in: area)
+        compact = true
+        show(card, in: area)
+    }
+
+    private func show(_ line: CGRect, in area: CGRect) {
+        panel.place(line, in: area)
         panel.orderFrontRegardless()
+        shelf.view.takesFile = isTargeted
+        look()
     }
 
     func close(clear: Bool) {
-        if clear && canClear { item = .empty }
+        if clear && canClear { contents = TrayContents() }
+        isAskedFor = false
+        isListOpen = false
         panel.orderOut(nil)
         compact = false
-        panel.refresh()
+        refresh()
     }
 
-    func begin() -> NSFilePromiseProvider? {
-        guard case let .held(file, _) = item else { return nil }
-        let promise = TrayPromise(file: file) { [weak self] in self?.completed($0) }
-        item = .exporting(promise)
-        shelf.stateLog?.record(.trayDragBegan)
-        let type = UTType(filenameExtension: file.url.pathExtension) ?? .data
-        let provider = TrayFileProvider(fileType: type.identifier, delegate: promise)
-        provider.userInfo = file.url
-        return provider
+    // MARK: Files going out
+
+    /// The originals' own addresses, for the app they're dropped on to read or copy: the file asked for, or every one that's
+    /// ready.
+    func begin(_ id: TrayContents.Entry.ID?) -> [Line] {
+        let files = contents.files.filter { id == nil || TrayContents.id(of: $0.url) == id }.map { TrayFile(at: $0.url) }
+        contents.update(files)
+        leaving = Set(files.filter { $0.problem == nil }.map { TrayContents.id(of: $0.url) })
+        for file in contents.files where leaving.contains(TrayContents.id(of: file.url)) {
+            shelf.stateLog?.record(.trayDragBegan, path: file.url.path)
+        }
+        refresh()
+        return lines.filter(\.isLeaving)
     }
 
+    /// What was dropped leaves once the app takes it, and the rest stays. If a copy then fails, the original is still in
+    /// place.
     func finish(copy: Bool) {
         shelf.stateLog?.record(.trayDragEnded, reason: copy ? "copy" : "none")
         defer { if compact && shelf.state.isShown { showRow() } }
-        guard case let .exporting(promise) = item else { return }
-        let transfer = promise.transfer
-        transfer.finish(copy: copy)
-        if copy {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.handedOver(transfer) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-                transfer.expire()
-                self?.completed(transfer)
-            }
-        }
-        completed(transfer)
+        if copy { contents.remove(leaving) }
+        leaving = []
+        if isEmpty { close(clear: false) } else { refresh() }
     }
 
-    /// The app took the drop and never asked for the promise, so it read the file itself, as Slack and browsers do. A late
-    /// request is still answered until the transfer expires.
-    private func handedOver(_ transfer: TrayTransfer) {
-        guard case let .exporting(promise) = item, promise.transfer === transfer, transfer.state == .accepted else { return }
-        item = .empty
-        close(clear: false)
+    func remove(_ id: TrayContents.Entry.ID) {
+        guard leaving.isEmpty else { return }
+        contents.remove([id])
+        if isEmpty { close(clear: false) } else { refresh() }
         recheckPointer()
-    }
-
-    private func completed(_ transfer: TrayTransfer) {
-        guard case let .exporting(promise) = item, promise.transfer === transfer else { return }
-        switch transfer.state {
-        case .cancelled: item = .held(promise.file, retry: false)
-        case .failed: item = .held(promise.file, retry: true)
-        case .unconfirmed: item = .uncertain(promise.file)
-        case .copied:
-            item = .empty
-            close(clear: false)
-        case .dragging, .accepted, .writing, .written: return
-        }
-        panel.refresh()
-        recheckPointer()
-    }
-}
-
-/// The promise gives Finder a checked copy. The file itself is for apps that read only files, as Slack and browsers do.
-private nonisolated final class TrayFileProvider: NSFilePromiseProvider {
-    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
-        super.writableTypes(for: pasteboard) + [.fileURL]
-    }
-
-    override func writingOptions(forType type: NSPasteboard.PasteboardType, pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
-        type == .fileURL ? [] : super.writingOptions(forType: type, pasteboard: pasteboard)
-    }
-
-    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
-        type == .fileURL ? (userInfo as? NSURL)?.pasteboardPropertyList(forType: type) : super.pasteboardPropertyList(forType: type)
-    }
-}
-
-private nonisolated final class TrayPromise: NSObject, NSFilePromiseProviderDelegate {
-    let transfer = TrayTransfer()
-    let file: TrayFile
-    private let queue = OperationQueue()
-    private let done: @MainActor @Sendable (TrayTransfer) -> Void
-
-    init(file: TrayFile, done: @escaping @MainActor @Sendable (TrayTransfer) -> Void) {
-        self.file = file
-        self.done = done
-        super.init()
-    }
-
-    nonisolated func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { queue }
-
-    nonisolated func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-        file.url.lastPathComponent
-    }
-
-    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL,
-                             completionHandler handler: @escaping (Error?) -> Void) {
-        var receipt: TrayFile.Receipt?
-        let ok = !Thread.isMainThread && transfer.fulfill { receipt = try file.copy(to: url) }
-        handler(ok ? nil : TrayFile.Failure.refused)
-        if ok { transfer.confirm(verified: receipt?.verified() == true) }
-        Task { @MainActor [done, transfer] in done(transfer) }
     }
 }

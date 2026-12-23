@@ -207,6 +207,15 @@ final class Run {
         return o
     }
 
+    /// Films a window for some seconds while the case goes on, with screenshots on.
+    func film(_ label: String, _ w: HotbarWindow?, seconds: Int) throws {
+        guard screenshots, let w else { return }
+        let file = URL(fileURLWithPath: s.out).appending(path: "screens/\(caseID)_\(label).mov")
+        guard Shots.film(w.frame.insetBy(dx: -40, dy: -40), seconds: seconds, to: file) else { return note("no film: screen capture is not granted") }
+        record("film", ["label": label, "file": file.path, "seconds": seconds])
+        try pause(1)
+    }
+
     // MARK: App-side evidence
 
     func mark() -> Int { log.events().count }
@@ -851,8 +860,9 @@ final class Run {
     }
 
     /// Opens the copy's folder in its own Finder window and puts that window at the main display's top-left, 440 × 260,
-    /// so the icon is clear of TextEdit and above where the shelf opens.
-    func showInFinder(_ copy: inout FinderCopy) throws {
+    /// so the icon is clear of TextEdit and above where the shelf opens. A second window goes beside the first. More than
+    /// four items need a taller one: an icon out of sight has no spot of its own to press.
+    func showInFinder(_ copy: inout FinderCopy, second: Bool = false, height: CGFloat = 260) throws {
         record("action", ["open": copy.dir.path])
         guard !dry else { return }
         guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else {
@@ -868,7 +878,7 @@ final class Run {
         guard let window else { throw DriveError.setup("Finder opened no window titled \(copy.dir.lastPathComponent)") }
         copy.window = window
         let main = CGDisplayBounds(CGMainDisplayID())
-        var origin = CGPoint(x: main.minX + 16, y: main.minY + 40), size = CGSize(width: 440, height: 260)
+        var origin = CGPoint(x: main.minX + (second ? 524 : 16), y: main.minY + 40), size = CGSize(width: 440, height: height)
         AX.set(window, kAXPositionAttribute, AXValueCreate(.cgPoint, &origin)!)
         AX.set(window, kAXSizeAttribute, AXValueCreate(.cgSize, &size)!)
         try pause(0.6)
@@ -878,23 +888,49 @@ final class Run {
     /// Teardown: closes the copy's Finder window and deletes its folder. Not a check.
     func removeCopy(_ copy: FinderCopy) {
         guard !dry else { return }
+        cancelDrag()
         if let w = copy.window, let close: AXUIElement = AX.get(w, kAXCloseButtonAttribute) { AX.press(close) }
         try? FileManager.default.removeItem(at: copy.dir)
         record("copy-removed", ["dir": copy.dir.path, "gone": !FileManager.default.fileExists(atPath: copy.dir.path)])
     }
 
+    /// Ends a drag that a stopped case left going, with Esc so nothing is dropped. Finder hangs in a drag whose file is
+    /// deleted under it, and then opens no window for any later case.
+    func cancelDrag() {
+        guard input.isDragging else { return }
+        try? input.press("esc")
+        try? pause(0.3)
+        input.releaseAll()
+        try? pause(0.5)
+    }
+
+    /// Brings a drag to a spot as a hand does, slowing over the last few points. When the pointer stops dead as it gets
+    /// there, the window can hear nothing of the drag until the button comes up.
+    func bringDrag(to p: CGPoint, duration: Double = 0.2) throws {
+        try input.drag(to: CGPoint(x: p.x - 8, y: p.y), duration: duration)
+        try pause(0.1)
+        try input.drag(to: p, duration: 0.1)
+    }
+
     /// Presses the copy's icon in its Finder window and drags it 30 pt, so Finder starts a drag session. The button stays
     /// down. A Finder drag starts only on a Finder window. The first one on a fresh Mac can take a second to begin, and
-    /// moving on before it has begun drags nothing.
+    /// moving on before it has begun drags nothing. A press Finder ignores is tried once more.
     func startFinderDrag(_ copy: FinderCopy) throws {
         let p = try finderItem(copy)
         try require(.finder, at: p, "a Finder drag")
         let drags = NSPasteboard(name: .drag).changeCount
-        try input.move(to: p)
-        try input.mouseDown(at: p)
-        try pause(0.2)
-        try input.drag(to: CGPoint(x: p.x + 30, y: p.y), duration: 0.1)
-        if !dry, try !waitUntil(3, { NSPasteboard(name: .drag).changeCount != drags }) { record("finder-drag", ["began": false]) }
+        for attempt in 1...2 {
+            try input.move(to: p)
+            try input.mouseDown(at: p)
+            try pause(0.2)
+            try input.drag(to: CGPoint(x: p.x + 30, y: p.y), duration: 0.1)
+            if try dry || waitUntil(3, { NSPasteboard(name: .drag).changeCount != drags }) { break }
+            record("finder-drag", ["began": false, "attempt": attempt, "windows": World.windows().filter { $0.owner == "Finder" }.map(\.json)])
+            observe("no Finder drag \(attempt)")
+            guard attempt == 1 else { break }
+            try input.mouseUp()
+            try pause(1)
+        }
         try pause(0.2)
     }
 
@@ -903,6 +939,15 @@ final class Run {
     func finderItem(_ copy: FinderCopy) throws -> CGPoint {
         guard !dry else { return .zero }
         guard let w = copy.window else { throw DriveError.setup("no Finder window shows \(copy.dir.path)") }
+        let folder = copy.dir.lastPathComponent
+        if let title = AX.get(w, kAXTitleAttribute) as String?, title != folder {
+            // A drag that rests on a folder opens it, and a drop there leaves the window in it.
+            record("finder-back", ["from": title, "to": folder])
+            AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+            try input.press("cmd+[")
+            guard try waitUntil(3, { (AX.get(w, kAXTitleAttribute) as String?) == folder }) else { throw DriveError.setup("Finder's window shows \(title), not \(folder)") }
+            try pause(0.5)
+        }
         let names: Set = [copy.app.lastPathComponent, copy.app.deletingPathExtension().lastPathComponent]
         let labels = [kAXTitleAttribute, kAXFilenameAttribute, kAXValueAttribute, kAXDescriptionAttribute]
         var hits: [(role: String, frame: CGRect)] = []

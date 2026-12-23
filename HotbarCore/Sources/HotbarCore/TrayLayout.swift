@@ -1,12 +1,23 @@
 import Foundation
 
+extension Dismissal {
+    public func keepsFileCard(in mode: StayOpen) -> Bool {
+        switch self {
+        case .outsideClick(inDockBand: false, _): mode.closesOnOutsideClick
+        case .pointerLeft: mode.closesWhenPointerLeaves
+        case .launch: mode.closesOnLaunch
+        default: false
+        }
+    }
+}
+
 public struct TrayLayout: Sendable {
     public static let rowSize = CGSize(width: 544, height: 52)
     public static let cardSize = CGSize(width: 240, height: 52)
-    public static let cardIcon = CGRect(x: 42, y: 12, width: 22, height: 28)
-    public static let titleGap: CGFloat = 11
-    private static let leading: CGFloat = 10
-    private static let trailing: CGFloat = 8
+    public static let cardIcon = CGRect(x: 38, y: 11, width: 30, height: 30)
+    public static let titleGap: CGFloat = 8
+    private static let leading: CGFloat = 9
+    private static let trailing: CGFloat = 7
     private static let minimumTitle: CGFloat = 96
     public let icon: CGRect
     public let clearX: CGFloat
@@ -37,10 +48,23 @@ public struct TrayLayout: Sendable {
     }
 
     public func cardFrame(from row: CGRect, in visible: CGRect) -> CGRect {
-        let x = row.minX + icon.minX - Self.cardIcon.minX
-        let origin = CGPoint(x: min(max(x, visible.minX), visible.maxX - Self.cardSize.width),
-                             y: min(max(row.minY, visible.minY), visible.maxY - Self.cardSize.height))
-        return CGRect(origin: origin, size: Self.cardSize)
+        Self.card(at: CGPoint(x: row.minX + icon.minX - Self.cardIcon.minX, y: row.minY), width: Self.cardSize.width, in: visible)
+    }
+
+    /// The card at `origin`, moved only as far as the screen needs. Several files can need a wider one.
+    public static func card(at origin: CGPoint, width: CGFloat, in visible: CGRect) -> CGRect {
+        CGRect(x: max(visible.minX, min(origin.x, visible.maxX - width)), y: max(visible.minY, min(origin.y, visible.maxY - cardSize.height)),
+               width: width, height: cardSize.height)
+    }
+
+    /// The tray with its list open. The line of controls stays where it is. The list goes over it, or under it when the
+    /// shelf is above, so it covers the shelf only when the other side has no room.
+    public static func opened(_ line: CGRect, list: CGFloat, attachedTo shelf: CGRect?, in visible: CGRect) -> (frame: CGRect, listAbove: Bool) {
+        let above = visible.maxY - line.maxY, below = line.minY - visible.minY
+        let wantsAbove = shelf.map { $0.midY < line.midY } ?? true
+        let listAbove = wantsAbove ? above >= list || above >= below : below < list && above > below
+        let height = min(list, listAbove ? above : below)
+        return (CGRect(x: line.minX, y: listAbove ? line.minY : line.minY - height, width: line.width, height: line.height + height), listAbove)
     }
 
     public struct Press: Sendable {

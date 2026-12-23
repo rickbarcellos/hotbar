@@ -124,17 +124,34 @@ final class ShelfController {
         trigger(inDockBand ? .dock : .reopenOther)
     }
 
-    /// Files let go on the Dock icon: the tray takes the first it can, and the shelf opens to show it. A beep says that one
-    /// was left out. macOS may hand several files over one at a time.
+    /// Files let go on the Dock icon go in the tray. The shelf opens to show them, unless the card is already on screen. A
+    /// beep says that one was left out. macOS may hand several files over one at a time.
     func openFiles(_ urls: [URL]) {
         let tray = openTray()
-        if !urls.filter({ !tray.take($0) }).isEmpty { NSSound.beep() }
-        if state.isShown { tray.showRow() } else { reopen() }
+        if !tray.take(urls) { NSSound.beep() }
+        if state.isShown { tray.showRow() } else if !tray.compact { reopen() }
+    }
+
+    /// The item macOS puts over its own in the Dock icon's menu. It asks as the menu opens, with the pointer on the icon.
+    func dockMenu() -> NSMenu {
+        let menu = NSMenu(), pointer = NSEvent.mouseLocation, isCard = fileTray?.compact == true
+        menu.addItem(menuActions.item(hotbarText(isCard ? "Hide File Tray" : "Open File Tray")) { [weak self] in
+            if isCard { self?.fileTray?.close(clear: false) } else { self?.showTray(at: pointer) }
+        })
+        return menu
+    }
+
+    private func showTray(at pointer: CGPoint) {
+        guard let screen = Self.screen(containing: pointer) else { return }
+        let band = band(on: screen)
+        let card = band.shelfFrame(size: TrayLayout.cardSize, placement: .dock(.centre), dockAnchor: band.contains(pointer) ? pointer : dockAnchors[screen.displayID], freeOrigin: nil)
+        openTray().open(at: card.origin, in: screen.visibleFrame)
     }
 
     private func openTray() -> FileTray {
         let tray = fileTray ?? FileTray(shelf: self)
         fileTray = tray
+        view.fileTray = tray
         return tray
     }
 
@@ -409,7 +426,9 @@ final class ShelfController {
             recheckPointer()
         case let .contextMenu(index, event): contextMenu(index, event: event)
         case let .drag(drag): dragged(drag)
-        case let .fileOffer(sequence): openTray().offer(sequence: sequence)
+        case let .fileOffer(info):
+            let files = FileTray.candidates(info)
+            if !files.isEmpty { openTray().offer(files, info) }
         case let .fileDragEnded(sequence): fileTray?.ended(sequence)
         case let .edit(edits, reason):
             apply(edits, reason: reason)
