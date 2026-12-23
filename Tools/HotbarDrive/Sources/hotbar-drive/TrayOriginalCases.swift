@@ -594,4 +594,43 @@ private let anywhere = Case("T13", "file-tray", "A file let go anywhere on the s
     }
 }
 
-let trayOriginalCases: [Case] = [finderCopies, disks, privacy, gone, anywhere]
+private let probe = Case("T90", "file-tray", "Probe: does Finder's alert come from Hotbar's drag, from a locked file or from deleting the copy", blocked: hostedOnly) { r in
+    try whole(r) {
+        let place = try Place(r, scratch(r, "file"), .file), copy = place.out.app.appending(path: Sample.file.name)
+        defer {
+            lchflags(place.item.app.path, 0)
+            place.close(r)
+        }
+        for locked in [false, true] {
+            guard lchflags(place.item.app.path, locked ? UInt32(UF_IMMUTABLE) : 0) == 0 else { throw DriveError.setup("could not lock the file") }
+            for way in ["Hotbar", "Finder"] {
+                for round in 1...3 {
+                    let what = "\(locked ? "locked" : "plain") file from \(way), \(round)"
+                    if way == "Hotbar" {
+                        try park(r, place.item)
+                        try dropOut(r, place.item, on: place.out)
+                    } else {
+                        let target = try r.finderItem(place.out)
+                        try r.startFinderDrag(place.item)
+                        try r.input.holding(["opt"]) {
+                            try r.input.drag(to: CGPoint(x: target.x + 60, y: target.y), duration: 0.1)
+                            try r.input.drag(to: target, duration: 0.08)
+                            try r.input.hold(0.1)
+                            try r.input.mouseUp()
+                            try pause(0.3)
+                        }
+                    }
+                    let copied = try waitUntil(10) { FileManager.default.fileExists(atPath: copy.path) }
+                    try pause(1)
+                    let early = try finderAlert(r)
+                    place.emptyOut()
+                    try pause(2)
+                    let late = try finderAlert(r)
+                    r.check("\(what): copied, no alert", copied && early == nil && late == nil, "copied \(copied); before deleting: \(early ?? "none"); after: \(late ?? "none"); folder \((try? FileManager.default.contentsOfDirectory(atPath: place.item.dir.path)) ?? [])")
+                }
+            }
+        }
+    }
+}
+
+let trayOriginalCases: [Case] = [finderCopies, disks, privacy, gone, anywhere, probe]
