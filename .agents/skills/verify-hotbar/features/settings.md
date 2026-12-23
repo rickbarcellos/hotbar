@@ -43,7 +43,7 @@ Preconditions:
 ## Gotchas
 
 - GitHub's Macs have Reduce Motion on, so K9 and K10 turn motion on with `HOTBAR_REDUCE_MOTION=0`, which only Debug builds read. K11 sets it to 1.
-- With `--screenshots`, K9 to K11 also film the Settings window to `screens/<case>_<name>.mov`. The pointer moves about 16 times a second on the runner, so a held row looks less smooth there than under a hand.
+- With `--screenshots`, K9 to K11 also film the Settings window to `screens/<case>_<name>.mov`. The pointer moves about 18 times a second on the runner, so a held row looks less smooth there than under a hand.
 - Opacity has app-log and file evidence only. Nothing reads the tint's alpha from pixels.
 - The Placement control draws its own segments and gives VoiceOver a segmented picker in their place. The picker's group has no name in AX (run 48408407899 saw only its radio buttons), so K1 finds the control as the union of its three radio buttons and clicks its middle, where Screen center sits, rather than the picker's segment frame.
 - The gear closes the shelf and builds Settings in the same run-loop turn, so the window server drops the shelf's window only when that turn ends. On a first open that took over 0.1 s on the runner (run 48408407899), so the gear allows 1 s for the window to go and records how long it took.
