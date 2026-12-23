@@ -80,8 +80,8 @@ extension ShelfView {
         if drag == nil {
             let apps = Self.apps(on: info.draggingPasteboard)
             guard let first = apps.first else {
-                if let url = FileTray.candidate(info) {
-                    onEvent?(.fileOffer(url, sequence: info.draggingSequenceNumber))
+                if FileTray.candidate(info) != nil {
+                    onEvent?(.fileOffer(sequence: info.draggingSequenceNumber))
                 }
                 return []
             }

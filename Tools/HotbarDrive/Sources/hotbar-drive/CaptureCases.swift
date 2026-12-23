@@ -2,12 +2,12 @@ import AppKit
 
 // MARK: Another app's capture: CleanShot's frozen screen and its shortcut (the capture fix)
 
-/// `hotbar-drive capture-stand-in` as a child process, and its marker lines.
-private final class StandIn {
+/// `hotbar-drive capture-stand-in`, or another stand-in, as a child process, and its marker lines.
+final class StandIn {
     let marker: URL
     private let process: Process?
 
-    init(_ r: Run, _ name: String, _ args: [String]) throws {
+    init(_ r: Run, _ name: String, _ args: [String], command: String = "capture-stand-in") throws {
         marker = URL(fileURLWithPath: r.s.out).appending(path: "stand-ins/\(r.caseID)-\(name).jsonl")
         guard !r.dry else {
             process = nil
@@ -17,9 +17,10 @@ private final class StandIn {
         try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0])
-        p.arguments = ["capture-stand-in", "--marker", marker.path] + args
+        p.arguments = [command, "--marker", marker.path] + args
         try p.run()
         process = p
+        r.standIn = p.processIdentifier
         r.record("stand-in", ["pid": Int(p.processIdentifier), "args": args, "marker": marker.path])
     }
 

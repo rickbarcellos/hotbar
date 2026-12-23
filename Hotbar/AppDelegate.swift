@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #endif
     private var dockIcon = Colorway.original
     private var writable = false
+    /// Files that launched Hotbar: macOS hands them over before the shelf exists.
+    private var launchFiles: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainMenu.install(target: self)
@@ -53,6 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { [weak self] in self?.showUpdateNotice(notice, .launch) }
         }
         #endif
+        if !launchFiles.isEmpty {
+            DispatchQueue.main.async { [weak self] in self.map { $0.application(NSApp, open: $0.launchFiles) } }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -62,15 +67,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Until setup is done, a Dock click brings the onboarding window back, at the step that was left, instead of
     /// opening the shelf.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !resumeOnboarding() { shelf?.reopen() }
+        return false
+    }
+
+    /// Files dropped on the Dock icon. Until setup is done they do what a click there does.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let shelf else {
+            launchFiles = urls
+            return
+        }
+        if !resumeOnboarding() { shelf.openFiles(urls) }
+    }
+
+    private func resumeOnboarding() -> Bool {
         if let onboarding {
             onboarding.raise()
             shelf?.stateLog?.record(.onboardingOpened, reason: onboarding.model.step.rawValue)
         } else if writable, case let .at(step) = OnboardingModel.record {
             openOnboarding(at: step)
         } else {
-            shelf?.reopen()
+            return false
         }
-        return false
+        return true
     }
 
     @objc func showSettings(_ sender: Any?) {

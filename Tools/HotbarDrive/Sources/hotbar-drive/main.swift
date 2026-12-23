@@ -27,6 +27,8 @@ hotbar-drive: drive Hotbar (or a stand-in) on this Mac the way a user does, and 
   capture-stand-in --marker PATH [--hotkey COMBO] [--overlay-now] [--hold S] [--quit]
                                       a screenshot tool's stand-in for the P cases: holds COMBO as CleanShot does and puts up
                                       a full-screen overlay on its press (or at once); posts nothing, writes JSON lines to PATH
+  drop-stand-in --marker PATH         the other end of a drag for the T cases: a files-only zone, a promises-only zone, one for
+                                      either and a web page; posts nothing, writes JSON lines to PATH
 
 Input commands start a listen-only guard that aborts on any event this process did not post, wait for
 --idle S seconds of HIDIdleTime first (default 10; --immediate skips the wait), and accept --dry-run.
@@ -417,6 +419,8 @@ do {
         exit(report["ok"] as? Bool == true ? 0 : 1)
     case "capture-stand-in":
         try CaptureStandIn.run(options)
+    case "drop-stand-in":
+        try DropStandIn.run(options)
     case "installer-window":
         guard let path = options.positional.first else { throw DriveError.usage("installer-window PATH") }
         try Shots.installerWindow(to: path)

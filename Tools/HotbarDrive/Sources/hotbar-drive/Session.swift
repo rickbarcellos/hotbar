@@ -160,14 +160,14 @@ enum Lifecycle {
     /// key) or the off-screen warm-up's became_key (builds before M5), then the Dock item. Posts nothing itself and never
     /// waits on the guard, so it also runs after a trip. Returns the state-log line count before the open.
     static func relaunch(_ s: inout Session, library: URL, env: [String: String] = [:], freshDefaults: Bool = false, languages: [String] = [],
-                         whileOpening: () throws -> Void = {}) throws -> (pid: Int32, mark: Int, quit: String) {
+                         files: [URL] = [], whileOpening: () throws -> Void = {}) throws -> (pid: Int32, mark: Int, quit: String) {
         let old = s.pid("target")
         let quit = World.alive(old) ? terminate(old) : "already gone"
         if freshDefaults { AppDefaults.clear(s.bundleID) }
         let log = StateLog(path: s.stateLog)
         let mark = log.events().count
         let args = languages.isEmpty ? [] : ["-AppleLanguages", "(" + languages.map { "\"\($0)\"" }.joined(separator: ", ") + ")"]
-        let opening = request(s.appURL, args: args, env: env.merging(["HOTBAR_STATE_LOG": s.stateLog, "HOTBAR_LIBRARY": library.path]) { $1 }, newInstance: true)
+        let opening = request(s.appURL, args: args, env: env.merging(["HOTBAR_STATE_LOG": s.stateLog, "HOTBAR_LIBRARY": library.path]) { $1 }, newInstance: true, files: files)
         try whileOpening()
         let pid = try opened(s.appURL, opening)
         s.started.removeAll { $0.role == "target" }
@@ -195,7 +195,7 @@ enum Lifecycle {
     }
 
     /// Asks LaunchServices to open the app and returns at once; opened waits for the pid.
-    private static func request(_ app: URL, args: [String], env: [String: String], newInstance: Bool) -> (pid: Box<Int32>, failure: Box<String>) {
+    private static func request(_ app: URL, args: [String], env: [String: String], newInstance: Bool, files: [URL] = []) -> (pid: Box<Int32>, failure: Box<String>) {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         config.addsToRecentItems = false
@@ -204,8 +204,13 @@ enum Lifecycle {
         config.environment = env
         let box = Box<Int32>()
         let failure = Box<String>()
-        NSWorkspace.shared.openApplication(at: app, configuration: config) { running, error in
+        let done: @Sendable (NSRunningApplication?, (any Error)?) -> Void = { running, error in
             if let running { box.set(running.processIdentifier) } else { failure.set(error?.localizedDescription ?? "unknown error") }
+        }
+        if files.isEmpty {
+            NSWorkspace.shared.openApplication(at: app, configuration: config, completionHandler: done)
+        } else {
+            NSWorkspace.shared.open(files, withApplicationAt: app, configuration: config, completionHandler: done)
         }
         return (box, failure)
     }

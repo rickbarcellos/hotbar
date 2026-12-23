@@ -83,7 +83,7 @@ struct Env {
 /// Where a press may land. window is Hotbar's Settings or Feedback window, menu any menu Hotbar shows (the filter menu,
 /// a menu-bar menu), menuBar an item of Hotbar's menu bar while Hotbar is the menu-bar app, textEditMenuBar the same for
 /// this run's TextEdit, and dockBand bare desktop or the Dock's own background beside its icons (B7).
-enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover, window, menu, menuBar, textEditMenuBar, dockBand }
+enum ClickTarget: String { case textEdit, shelf, pageMenu, desktop, finder, popover, window, menu, menuBar, textEditMenuBar, dockBand, standIn }
 
 /// One item of the page menu, read from the app's AX tree.
 struct PageMenuItem {
@@ -149,6 +149,8 @@ final class Run {
     let te = "com.apple.TextEdit"
     /// The state-log line count when the target last launched. Page and notice state start over there.
     private(set) var launchMark = 0
+    /// The process a case drags files to and from.
+    var standIn: Int32 = 0
 
     init(session: Session, dryRun: Bool) {
         s = session
@@ -422,6 +424,7 @@ final class Run {
         case .menu: w.map(isPageMenu) ?? false
         case .menuBar, .textEditMenuBar: false
         case .dockBand: w == nil || w?.pid == World.dockPID
+        case .standIn: w?.pid == standIn
         }
     }
 
@@ -802,15 +805,16 @@ final class Run {
     }
 
     /// Quits and opens the app again on the library it has now, keeping its preferences: a user quitting and coming back.
-    func relaunchKeeping(_ library: URL, languages: [String] = []) throws {
+    /// With files, they are what opens it.
+    func relaunchKeeping(_ library: URL, languages: [String] = [], files: [URL] = []) throws {
         guard !dry else { return record("would-relaunch", ["library": library.path, "keeps": true]) }
-        try relaunch(on: library, languages: languages)
+        try relaunch(on: library, languages: languages, files: files)
         try baseline(env)
     }
 
-    private func relaunch(on library: URL, env extra: [String: String] = [:], freshDefaults: Bool = false, languages: [String] = [], whileOpening: () throws -> Void = {}) throws {
+    private func relaunch(on library: URL, env extra: [String: String] = [:], freshDefaults: Bool = false, languages: [String] = [], files: [URL] = [], whileOpening: () throws -> Void = {}) throws {
         let old = targetPID
-        let r = try Lifecycle.relaunch(&s, library: library, env: extra, freshDefaults: freshDefaults, languages: languages, whileOpening: whileOpening)
+        let r = try Lifecycle.relaunch(&s, library: library, env: extra, freshDefaults: freshDefaults, languages: languages, files: files, whileOpening: whileOpening)
         launchMark = r.mark
         record("relaunch", ["old_pid": old, "quit": r.quit, "pid": r.pid, "library": library.path, "state_log_line": r.mark, "env": extra, "fresh_defaults": freshDefaults])
     }
@@ -880,14 +884,17 @@ final class Run {
     }
 
     /// Presses the copy's icon in its Finder window and drags it 30 pt, so Finder starts a drag session. The button stays
-    /// down. A Finder drag starts only on a Finder window.
+    /// down. A Finder drag starts only on a Finder window. The first one on a fresh Mac can take a second to begin, and
+    /// moving on before it has begun drags nothing.
     func startFinderDrag(_ copy: FinderCopy) throws {
         let p = try finderItem(copy)
         try require(.finder, at: p, "a Finder drag")
+        let drags = NSPasteboard(name: .drag).changeCount
         try input.move(to: p)
         try input.mouseDown(at: p)
         try pause(0.2)
         try input.drag(to: CGPoint(x: p.x + 30, y: p.y), duration: 0.1)
+        if !dry, try !waitUntil(3, { NSPasteboard(name: .drag).changeCount != drags }) { record("finder-drag", ["began": false]) }
         try pause(0.2)
     }
 

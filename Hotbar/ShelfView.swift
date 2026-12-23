@@ -53,7 +53,7 @@ final class ShelfView: NSView, NSDraggingSource {
         /// A right-click on the plain page under the header: the icon under it, or nil for empty space (Paper 20p, 20q).
         case contextMenu(Int?, NSEvent)
         case drag(DragEvent)
-        case fileOffer(URL, sequence: Int)
+        case fileOffer(sequence: Int)
         case fileDragEnded(Int)
         /// A drop to apply; reason is the remove line's reason.
         case edit([Edit], reason: String?)
@@ -235,7 +235,7 @@ final class ShelfView: NSView, NSDraggingSource {
         resultsView.isHidden = true
         addSubview(header)
         wireHeader()
-        registerForDraggedTypes([.fileURL, .hotbarTile])
+        registerForDraggedTypes([.fileURL, .hotbarTile] + NSFilePromiseReceiver.readableDraggedTypes.map { .init($0) })
     }
 
     required init?(coder: NSCoder) { nil }
