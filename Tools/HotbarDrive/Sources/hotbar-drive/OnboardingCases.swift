@@ -243,8 +243,9 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         r.check("AX: Original is tagged Recommended", r.dry ? nil : control(r, "Original, recommended") != nil,
                 "texts \(r.onboardingWindow?.texts.prefix(40) ?? [])")
         r.observe("icon waiting")
+        m = r.mark()
         try press(r, "Tide")
-        try pause(0.3)
+        try r.expectDockIcon("tide", since: m, "picked on the Icon step")
         r.observe("icon tide")
         m = r.mark()
         try proceed(r, to: "look", title: "Look")
@@ -252,6 +253,7 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         let shown = try r.next("show", since: m)
         r.check("app log: the shelf opens beside Look without taking key", shown.map { !$0.panelKey }, shown?.summary ?? saw(r, m))
         try pause(0.4)
+        try r.expectDockIconKept("tide", since: m, "saved and with the shelf open beside Look")
         r.check("app log: the shelf never took key on Look", r.dry ? nil : !r.events(since: m).contains { $0.event == "became_key" }, saw(r, m))
         expectPrimary(r, "Continue", enabled: false)
         let track = control(r, "Opacity")

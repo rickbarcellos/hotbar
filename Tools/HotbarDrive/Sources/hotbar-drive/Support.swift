@@ -200,6 +200,16 @@ enum Shots {
         taken += 1
         return Pixels(image, area: r)
     }
+
+    private typealias CreateImage = @convention(c) (CGDirectDisplayID, CGRect) -> Unmanaged<CGImage>?
+    private static let createImage = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGDisplayCreateImageForRect").map { unsafeBitCast($0, to: CreateImage.self) }
+
+    /// The main display inside rect, read in this process in a few ms, for changes screencapture is too slow to follow. The
+    /// SDK hides the call, so it's looked up by name. Nil without the grant or once macOS stops answering it.
+    static func grab(_ rect: CGRect) -> Pixels? {
+        guard allowed, let image = createImage?(CGMainDisplayID(), rect.integral)?.takeRetainedValue() else { return nil }
+        return Pixels(image, area: rect.integral)
+    }
 }
 
 /// A captured screen area as 8-bit RGBA, top row first, addressed in global CG points.
@@ -225,6 +235,23 @@ struct Pixels {
         width = w
         height = h
         self.bytes = bytes
+    }
+
+    /// How many pixels inside rect are closest to each 0xRRGGBB color, counting only pixels within 60 of it.
+    func counts(of colors: [Int], in rect: CGRect) -> [Int] {
+        var counts = colors.map { _ in 0 }
+        let r = rect.intersection(area).offsetBy(dx: -area.minX, dy: -area.minY)
+        guard !r.isEmpty else { return counts }
+        for y in Int(r.minY * scale)..<min(height, Int(r.maxY * scale)) {
+            for x in Int(r.minX * scale)..<min(width, Int(r.maxX * scale)) {
+                let i = (y * width + x) * 4
+                let distances = colors.map { c in
+                    hypot(hypot(Double(bytes[i]) - Double(c >> 16 & 0xFF), Double(bytes[i + 1]) - Double(c >> 8 & 0xFF)), Double(bytes[i + 2]) - Double(c & 0xFF))
+                }
+                if let nearest = distances.indices.min(by: { distances[$0] < distances[$1] }), distances[nearest] < 60 { counts[nearest] += 1 }
+            }
+        }
+        return counts
     }
 
     /// Mean Rec. 709 luma, 0 to 255, over a 2 × 2 pt square centred on p.
