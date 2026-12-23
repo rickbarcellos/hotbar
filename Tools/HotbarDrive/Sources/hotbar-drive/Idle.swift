@@ -30,6 +30,9 @@ enum Idle {
         ]
     }
 
+    /// Memory the process holds now, in MB.
+    static func footprint(_ pid: Int32) -> Double { usage(pid).map { (Double($0.ri_phys_footprint) / 1_048_576 * 10).rounded() / 10 } ?? 0 }
+
     private static func usage(_ pid: Int32) -> rusage_info_v4? {
         var info = rusage_info_v4()
         let status = withUnsafeMutablePointer(to: &info) {

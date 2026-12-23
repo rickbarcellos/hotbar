@@ -135,6 +135,7 @@ final class ShelfController {
     private func openTray() -> FileTray {
         let tray = fileTray ?? FileTray(shelf: self)
         fileTray = tray
+        view.fileTray = tray
         return tray
     }
 

@@ -21,7 +21,8 @@ final class StateLog {
         case addingStarted = "adding_started"
         /// Reason done, launch, page (turned away from an empty page) or close.
         case addingEnded = "adding_ended"
-        /// The held file leaving the tray: ended has reason copy or none, from the app it was let go on.
+        /// The held file leaving the tray: began has the path it hands over, ended has reason copy or none, from the app it
+        /// was let go on.
         case trayDragBegan = "tray_drag_began"
         case trayDragEnded = "tray_drag_ended"
         /// An app never made the file it promised: reason is the error's domain and code.
