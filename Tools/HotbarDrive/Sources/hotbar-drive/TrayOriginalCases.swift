@@ -66,16 +66,17 @@ private func hash(_ url: URL) -> String {
     return "\(size) \(digest.finalize().prefix(8).map { String(format: "%02x", $0) }.joined())"
 }
 
-/// A folder in its own Finder window with the sample and an empty folder Out.
+/// A folder in its own Finder window with the sample and a folder Out, empty unless a file of that name is already there.
 struct Place {
     var item: FinderCopy
     var out: FinderCopy
 
-    init(_ r: Run, _ dir: URL, _ sample: Sample, second: Bool = false, height: CGFloat = 260) throws {
+    init(_ r: Run, _ dir: URL, _ sample: Sample, second: Bool = false, height: CGFloat = 260, already: Data? = nil) throws {
         item = FinderCopy(dir: dir, app: dir.appending(path: sample.name))
         out = FinderCopy(dir: dir, app: dir.appending(path: "Out"))
         try FileManager.default.createDirectory(at: out.app, withIntermediateDirectories: true)
         try sample.make(item.app)
+        try already?.write(to: out.app.appending(path: sample.name))
         try r.showInFinder(&item, second: second, height: height)
         out.window = item.window
     }
@@ -203,9 +204,30 @@ private let finderCopies = Case("T9", "file-tray", "Finder copies the original o
             }
         }
 
+        let name = Sample.file.name, old = Data("Already here.\n".utf8)
+        for (index, (button, want)) in [("Stop", [name]), ("Keep Both", [name, "Report 2.txt"]), ("Replace", [name]), ("Replace", [name]), ("Replace", [name])].enumerated() {
+            // The other file is there before Finder first sees the folder. Finder's Replace often fails, in plain drags of
+            // its own too, on one that was deleted and made again behind its back.
+            let place = try Place(r, scratch(r, "clash-\(index)"), .file, already: old)
+            defer { place.close(r) }
+            let before = survey(place.item.app, identity: true), there = place.out.app.appending(path: name), what = "\(button), drop \(index + 1)"
+            let kept = button == "Replace" ? try Data(contentsOf: place.item.app) : old
+            try park(r, place.item)
+            try dropOut(r, place.item, on: place.out)
+            try answer(r, button)
+            _ = try waitUntil(8) { place.received == want.sorted() && (try? Data(contentsOf: there)) == kept }
+            let alert = try finderAlert(r)
+            r.check("outside: \(what), Finder reports no problem", alert == nil, alert ?? "")
+            r.check("outside: \(what), leaves \(want)", place.received == want.sorted(), "\(place.received)")
+            r.check("outside: \(what), \(button == "Replace" ? "replaces" : "keeps") the file that was there", (try? Data(contentsOf: there)) == kept)
+            expectUntouched(r, "after \(what)", place.item, before)
+            r.note("\(what): the tray says \(trayTexts(r, rowSize))")
+            if tray(r, rowSize) != nil { try clearTray(r) }
+        }
+
         let place = try Place(r, scratch(r, "file"), .file)
         defer { place.close(r) }
-        let name = Sample.file.name, before = survey(place.item.app, identity: true), copy = place.out.app.appending(path: name)
+        let before = survey(place.item.app, identity: true), copy = place.out.app.appending(path: name)
 
         try park(r, place.item)
         for keys in [[], ["cmd"]] {
@@ -224,29 +246,6 @@ private let finderCopies = Case("T9", "file-tray", "Finder copies the original o
         try dropOut(r, place.item, on: place.out)
         try expectCopy(r, "a file", of: place.item, before: before, at: copy)
         try expectGone(r, "after the file drop")
-
-        let old = Data("Already here.\n".utf8)
-        for (button, want) in [("Stop", [name]), ("Keep Both", [name, "Report 2.txt"]), ("Replace", [name])] {
-            let kept = button == "Replace" ? try Data(contentsOf: place.item.app) : old
-            // On the hosted Mac Finder's Replace sometimes fails, in plain drags of its own too, so it gets more tries.
-            for attempt in 1...5 {
-                place.emptyOut()
-                try old.write(to: copy)
-                try park(r, place.item)
-                try dropOut(r, place.item, on: place.out)
-                try answer(r, button)
-                let done = try waitUntil(5) { place.received == want.sorted() && (try? Data(contentsOf: copy)) == kept }
-                guard !done, button == "Replace", attempt < 5, let alert = try finderAlert(r), alert.contains("already exists") else { break }
-                r.note("Replace, try \(attempt): Finder failed with \(alert)")
-                expectUntouched(r, "after Finder's failed Replace", place.item, before)
-                if tray(r, rowSize) != nil { try clearTray(r) }
-            }
-            r.check("outside: \(button) leaves \(want)", place.received == want.sorted(), "\(place.received)")
-            r.check("outside: \(button) \(button == "Replace" ? "replaces" : "keeps") the file that was there", (try? Data(contentsOf: copy)) == kept)
-            expectUntouched(r, "after \(button)", place.item, before)
-            r.note("\(button): the tray says \(trayTexts(r, rowSize))")
-            if tray(r, rowSize) != nil { try clearTray(r) }
-        }
 
         for keys in [["cmd"], ["opt"], ["cmd", "opt"]] {
             place.emptyOut()
