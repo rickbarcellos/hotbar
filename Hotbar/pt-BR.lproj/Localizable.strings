@@ -3,6 +3,7 @@
 "%@ is full" = "A página %@ está cheia";
 "%@ is missing" = "%@ não foi encontrado";
 "%@ moved" = "%@ mudou de lugar";
+"%@ of %@" = "%@ de %@";
 "%@ on %@." = "%@ em %@.";
 "%@ opens" = "%@ abre";
 "%@ pages" = "%@ páginas";
@@ -138,6 +139,8 @@
 "Minimize" = "Minimizar";
 "Mission Control" = "Mission Control";
 "Most used" = "Mais usados";
+"Move Down" = "Mover para baixo";
+"Move Up" = "Mover para cima";
 "Move to" = "Mover para";
 "Moved %@ to %@" = "Você moveu %@ para %@";
 "Moved %@" = "Você moveu %@";

@@ -207,6 +207,15 @@ final class Run {
         return o
     }
 
+    /// Films a window for some seconds while the case goes on, with screenshots on.
+    func film(_ label: String, _ w: HotbarWindow?, seconds: Int) throws {
+        guard screenshots, let w else { return }
+        let file = URL(fileURLWithPath: s.out).appending(path: "screens/\(caseID)_\(label).mov")
+        guard Shots.film(w.frame.insetBy(dx: -40, dy: -40), seconds: seconds, to: file) else { return note("no film: screen capture is not granted") }
+        record("film", ["label": label, "file": file.path, "seconds": seconds])
+        try pause(1)
+    }
+
     // MARK: App-side evidence
 
     func mark() -> Int { log.events().count }

@@ -241,8 +241,8 @@ private let shortcutRecorder = Case("K3", "settings", "Settings › Shortcuts re
 // MARK: Settings › Pages: the recorder's clear and Replace, and deleting a page
 
 /// Settings from the gear on a relaunch onto this case's own copy of the fixture, on its Pages tab.
-func pagesTab(_ r: Run, _ id: String, _ pages: [Fixture.Page]) throws -> HotbarWindow? {
-    try r.relaunch(id) { try Fixture.write(pages, to: $0) }
+func pagesTab(_ r: Run, _ id: String, _ pages: [Fixture.Page], env: [String: String] = [:]) throws -> HotbarWindow? {
+    try r.relaunch(id, env: env) { try Fixture.write(pages, to: $0) }
     let e = try openShelf(r)
     let w = try openSettingsFromGear(r, e)
     try r.click(w?.control("Pages", roles: [kAXButtonRole, kAXRadioButtonRole, kAXCheckBoxRole]), "the Pages tab", in: w, on: .window)

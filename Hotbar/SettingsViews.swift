@@ -9,6 +9,7 @@ enum SettingsStyle {
     static let divider = Color.white.opacity(0.06)
     static let control = Color.white.opacity(0.08)
     static let controlOpen = Color.white.opacity(0.18)
+    static let grey200 = Color(red: 0xD6 / 255, green: 0xD6 / 255, blue: 0xDA / 255)
     static let grey300 = Color(red: 0xA1 / 255, green: 0xA1 / 255, blue: 0xA6 / 255)
     static let grey400 = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
     static let grey500 = Color(red: 0x6E / 255, green: 0x6E / 255, blue: 0x73 / 255)
@@ -286,11 +287,20 @@ struct PagesTab: View {
     @State private var deleting: Page?
     @State private var draft = ""
     @State private var pairing = false
+    @State private var list: PageListDrag
+    /// Narrower than the list while a Mac that always shows scroll bars shows one.
+    @State private var rowWidth = PageListMotion.width
     @FocusState private var titleFocused: Bool
+    @Environment(\.controlActiveState) private var controlActiveState
+
+    init(model: SettingsModel) {
+        self.model = model
+        _list = State(initialValue: PageListDrag(model.library.pages))
+    }
 
     var body: some View {
         VStack(spacing: 20) {
-            pageList
+            pageList.zIndex(1)
             if model.library.pages.count > 1 {
                 CompanionPages(model: model) {
                     commitTitle()
@@ -305,22 +315,8 @@ struct PagesTab: View {
 
     private var pageList: some View {
         let pages = model.library.pages
-        let rows = Array(zip(pages, model.library.pageShortcuts))
         return VStack(spacing: 0) {
-            List(selection: $selection) {
-                ForEach(rows, id: \.0.id) { page, shortcut in
-                    row(page, shortcut: shortcut)
-                        .tag(page.id)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
-                        .listRowSeparatorTint(SettingsStyle.divider)
-                }
-                .onMove(perform: move)
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 42)
-            .frame(height: CGFloat(min(pages.count, 8)) * 43)
-            .accessibilityLabel("Pages")
+            scrollingRows
             RowDivider()
             HStack(spacing: 0) {
                 Button(action: add) {
@@ -342,7 +338,10 @@ struct PagesTab: View {
         }
         .background(RoundedRectangle(cornerRadius: 12).fill(SettingsStyle.groupFill))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(SettingsStyle.groupEdge))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) { rows(where: list.raised.contains) }.frame(width: rowWidth).allowsHitTesting(false)
+        }
+        .onChange(of: pages.map(\.id)) { list.show(model.library.pages) }
         .onChange(of: titleFocused) { _, focused in
             if !focused { commitTitle() }
         }
@@ -357,12 +356,48 @@ struct PagesTab: View {
         }
     }
 
-    private func row(_ page: Page, shortcut: Shortcut?) -> some View {
+    private var scrollingRows: some View {
+        let count = model.library.pages.count
+        return ScrollView {
+            ZStack(alignment: .topLeading) {
+                PagePressArea(list: list, select: { selection = $0 }, rename: { model.library.page($0).map(beginEditing) }, drop: drop,
+                              step: step, move: { step in selection.map { move($0, by: step) } }, find: find)
+                rows { !list.raised.contains($0) }
+            }
+            .frame(height: CGFloat(count) * PageListMotion.rowHeight, alignment: .top)
+            .onGeometryChange(for: Double.self, of: { Double($0.size.width) }) { rowWidth = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: PageListMotion.viewport(count))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pages")
+    }
+
+    /// The rows in the list, or the ones raised over it. A row is only ever in one of them, so its recorder's click area
+    /// is the one on screen.
+    private func rows(where shown: @escaping (PageID) -> Bool) -> some View {
+        let pages = model.library.pages
+        let shortcuts = model.library.pageShortcuts
+        return ForEach(Array(pages.enumerated()).filter { shown($1.id) }, id: \.element.id) { index, page in
+            let selected = selection == page.id
+            let emphasized = list.focused && controlActiveState == .key
+            let raised = list.raised.contains(page.id)
+            row(page, index: index, shortcut: shortcuts[index])
+                .environment(\.backgroundProminence, selected && emphasized && !raised ? .increased : .standard)
+                .modifier(PageRowMotion(list: list, page: page.id, raised: raised, selected: selected, emphasized: emphasized,
+                                        hairline: !selected && (index == 0 || pages[index - 1].id != selection)))
+                .zIndex(list.raised.last == page.id ? 1 : 0)
+        }
+    }
+
+    private func row(_ page: Page, index: Int, shortcut: Shortcut?) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 12))
-                .foregroundStyle(SettingsStyle.grey400)
+                .foregroundStyle(list.raised.contains(page.id) ? SettingsStyle.grey200 : SettingsStyle.grey400)
                 .frame(width: 16)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
             if editing == page.id {
                 TextField("Title", text: $draft)
@@ -376,16 +411,28 @@ struct PagesTab: View {
                     .onExitCommand { editing = nil }
             } else {
                 Text(page.title)
+                    .lineLimit(1)
                     .padding(.horizontal, 9)
-                    .onTapGesture(count: 2) { beginEditing(page) }
-                    .accessibilityAddTraits(.isButton)
+                    .allowsHitTesting(false)
+                    .accessibilityValue(position(index))
+                    .accessibilityAddTraits(selection == page.id ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { selection = page.id }
                     .accessibilityAction(named: "Rename") { beginEditing(page) }
+                    .accessibilityActions {
+                        if index > 0 { Button("Move Up") { move(page.id, by: -1) } }
+                        if index < model.library.pages.count - 1 { Button("Move Down") { move(page.id, by: 1) } }
+                    }
             }
             Spacer(minLength: 8)
             ColorwayButton(model: model, page: page)
             RecorderPill(model: model, target: .page(page.id), label: hotbarText("%@ shortcut", page.title), current: shortcut)
         }
-        .frame(height: 42)
+        .padding(.horizontal, 22)
+        .frame(height: PageListMotion.rowHeight)
+    }
+
+    private func position(_ index: Int) -> String {
+        hotbarText("%@ of %@", String(index + 1), String(model.library.pages.count))
     }
 
     /// The selected page, unless it's the last one.
@@ -412,18 +459,49 @@ struct PagesTab: View {
         selection = nil
     }
 
-    private func move(_ source: IndexSet, _ destination: Int) {
-        guard let from = source.first, source.count == 1 else { return }
-        let to = destination > from ? destination - 1 : destination
-        guard to != from else { return }
-        let id = model.library.pages[from].id
-        model.change([.movePage(id, to: to)], log: "page_moved", page: id)
+    /// A library that can't be written keeps its order, and the list goes back to it.
+    private func drop(_ edit: Edit, _ page: PageID) {
+        model.change([edit], log: "page_moved", page: page)
+        list.show(model.library.pages)
+    }
+
+    /// From the keyboard or VoiceOver: at once, and VoiceOver says where the page is now.
+    private func move(_ page: PageID, by step: Int) {
+        guard let index = model.library.pages.firstIndex(where: { $0.id == page }), model.library.pages.indices.contains(index + step) else { return }
+        drop(.movePage(page, to: index + step), page)
+        show(page)
+    }
+
+    private func step(by step: Int) {
+        let pages = model.library.pages
+        let current = pages.firstIndex { $0.id == selection } ?? (step > 0 ? -1 : pages.count)
+        let next = pages[min(pages.count - 1, max(0, current + step))].id
+        selection = next
+        show(next)
+    }
+
+    private func find(_ text: String) {
+        let page = model.library.pages.first { $0.title.range(of: text, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil }
+        guard let page else { return }
+        selection = page.id
+        show(page.id)
+    }
+
+    /// Scrolls to the page and has VoiceOver say it.
+    private func show(_ page: PageID) {
+        guard let index = model.library.pages.firstIndex(where: { $0.id == page }) else { return }
+        list.reveal(index)
+        AccessibilityNotification.Announcement("\(model.library.pages[index].title), \(position(index))").post()
     }
 
     private func beginEditing(_ page: Page) {
+        selection = page.id
         draft = page.title
         editing = page.id
-        DispatchQueue.main.async { titleFocused = true }
+        DispatchQueue.main.async {
+            titleFocused = true
+            if let index = model.library.pages.firstIndex(where: { $0.id == page.id }) { list.reveal(index) }
+        }
     }
 
     private func commitTitle() {
@@ -605,22 +683,27 @@ struct RecorderPill: View {
 }
 
 /// An empty view sized to a recorder's controls, so a click is tested against them in the window's own geometry. It
-/// never takes a click itself.
+/// never takes a click itself. A dragged page's row is built again over the list, and the area on screen is the one that
+/// counts, so an area registers as it enters the window.
 struct RecorderArea: NSViewRepresentable {
     let recorder: ShortcutRecorder
     let target: ShortcutTarget
 
     final class Area: NSView {
+        fileprivate var register: (Area) -> Void = { _ in }
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { register(self) }
+        }
     }
 
-    func makeNSView(context: Context) -> Area {
-        let area = Area()
-        recorder.areas[target] = area
-        return area
-    }
+    func makeNSView(context: Context) -> Area { Area() }
 
     func updateNSView(_ area: Area, context: Context) {
-        recorder.areas[target] = area
+        area.register = { recorder.areas[target] = $0 }
+        area.viewDidMoveToWindow()
     }
 }
