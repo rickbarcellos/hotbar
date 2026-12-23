@@ -96,6 +96,10 @@ private let setupPT = Case("R1", "localization", "Complete the eight steps in Br
             try r.pick("Continuar", in: current)
             return try r.localized(welcome, [title], code)
         }
+        w = try advance("Páginas", "offer")
+        w = try r.localized(welcome, ["Mais usados, sugerido", "Todos os apps", "Montar do zero",
+                                      "O Hotbar vê seus apps e com que frequência você os abre. Isso fica no seu Mac. Sem rastreamento."], "organize")
+        try r.pick("Montar do zero", in: w)
         w = try advance("Primeira página", "firstPage")
         r.check("locale page placeholder", w.control("Nome da página")?.placeholder == "Nome da página")
         try r.pick("Nome da página", in: w, roles: [kAXTextFieldRole])

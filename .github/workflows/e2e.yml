@@ -22,6 +22,10 @@ on:
         description: Length of the hidden-idle window when bench is on.
         type: number
         default: 300
+      macos26:
+        description: Build on the usual runner, then run the cases on macOS 26, the oldest macOS Hotbar supports. Not with updater or bench.
+        type: boolean
+        default: false
       updater:
         description: Build the Debug app with the loopback rehearsal updater compiled in (Sparkle 2.11.0, pinned as in the public release; no updater Info.plist keys, so it never checks). U5 to U8 need it.
         type: boolean
@@ -72,15 +76,43 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-  e2e:
-    if: inputs.cases != 'smoke' && inputs.cases != 'installer' && inputs.cases != 'languages'
-    name: Drive Hotbar (hosted macOS VM)
+  # The macOS 26 image has no Xcode 27, so the app and hotbar-drive are built here and handed over.
+  build26:
+    if: inputs.macos26
+    name: Build for macOS 26
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      APP: build/DerivedData/Build/Products/Debug/Hotbar.app
-      HD: .agents/skills/verify-hotbar/scripts/hd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Hotbar and hotbar-drive
+        run: |
+          set -euo pipefail
+          xcodebuild -project Hotbar.xcodeproj -scheme Hotbar -configuration Debug -derivedDataPath build/DerivedData build
+          swift build -c release --package-path Tools/HotbarDrive
+          mkdir -p build/macos26
+          ditto build/DerivedData/Build/Products/Debug/Hotbar.app build/macos26/Hotbar.app
+          cp "$(swift build -c release --package-path Tools/HotbarDrive --show-bin-path)/hotbar-drive" build/macos26/
+          tar -C build/macos26 -cf "$RUNNER_TEMP/macos26.tar" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hotbar-macos26-${{ github.run_id }}
+          path: ${{ runner.temp }}/macos26.tar
+          if-no-files-found: error
+          retention-days: 1
+  e2e:
+    needs: build26
+    if: ${{ !cancelled() && (needs.build26.result == 'success' || needs.build26.result == 'skipped') && inputs.cases != 'smoke' && inputs.cases != 'installer' && inputs.cases != 'languages' }}
+    name: Drive Hotbar (hosted macOS VM)
+    runs-on: ${{ inputs.macos26 && 'macos-26' || 'xcode-27' }}
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.macos26 && '26.6' || '27.2' }}.app/Contents/Developer
+      APP: ${{ inputs.macos26 && 'build/macos26' || 'build/DerivedData/Build/Products/Debug' }}/Hotbar.app
+      HD: ${{ inputs.macos26 && 'build/macos26/hotbar-drive' || '.agents/skills/verify-hotbar/scripts/hd' }}
       CASES: ${{ inputs.cases }}
       SCREENSHOTS: ${{ inputs.screenshots }}
       IDLE_SECONDS: ${{ inputs.idle_seconds }}
@@ -103,7 +135,18 @@ jobs:
           xcodebuild -version
           echo "EVIDENCE=$RUNNER_TEMP/hotbar-e2e" >> "$GITHUB_ENV"
 
+      - name: Fetch the build for macOS 26
+        if: inputs.macos26
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hotbar-macos26-${{ github.run_id }}
+          path: build
+      - name: Unpack it
+        if: inputs.macos26
+        run: mkdir -p build/macos26 && tar -C build/macos26 -xf build/macos26.tar
+
       - name: Build Hotbar (Debug, the configuration that writes the state log)
+        if: ${{ !inputs.macos26 }}
         run: |
           set -euo pipefail
           if [ "$UPDATER" != true ]; then
@@ -127,6 +170,7 @@ jobs:
           otool -L "$APP"/Contents/MacOS/* | grep '@rpath/Sparkle.framework'
 
       - name: Build hotbar-drive
+        if: ${{ !inputs.macos26 }}
         run: swift build -c release --package-path Tools/HotbarDrive
 
       - name: Launch Hotbar and the TextEdit fixture
