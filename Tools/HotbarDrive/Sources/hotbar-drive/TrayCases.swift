@@ -556,7 +556,15 @@ private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon 
 
 /// Drags a file another app makes at the drop from its window into the tray, which must hold it.
 private func dragPromiseIn(_ r: Run, from: CGPoint, name: String) throws {
-    guard let e = try show(r) else { return }
+    let m = r.mark()
+    guard try dropPromise(r, from: from, name) else { return }
+    try expectHeld(r, rowSize, "after an app made \(name),", name: name)
+    r.note("\(name): \(saw(r, m))")
+}
+
+/// Opens the shelf and lets go in its tray of what another app promises. False when the tray never opened.
+func dropPromise(_ r: Run, from: CGPoint, _ what: String) throws -> Bool {
+    guard let e = try show(r) else { return false }
     let m = r.mark()
     try r.require(.standIn, at: from, "a press on the promised file")
     try r.input.move(to: from)
@@ -567,13 +575,13 @@ private func dragPromiseIn(_ r: Run, from: CGPoint, name: String) throws {
     try r.input.drag(to: r.shelfIconPoint(3, e), duration: 0.3)
     guard try waitUntil(1.5, { tray(r, rowSize) != nil }), let row = tray(r, rowSize)?.bounds else {
         try r.input.mouseUp()
-        return r.check("outside: the tray opens for \(name)", false, saw(r, m))
+        r.check("outside: the tray opens for \(what)", false, saw(r, m))
+        return false
     }
     try r.input.drag(to: CGPoint(x: row.midX, y: row.midY), duration: 0.2)
     try r.input.hold(0.4)
     try r.input.mouseUp()
-    try expectHeld(r, rowSize, "after an app made \(name),", name: name)
-    r.note("\(name): \(saw(r, m))")
+    return true
 }
 
 private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon follows to another desktop and out of the tray on the first drag, and its card stays when an app opens from the shelf", blocked: needsHotbar) { r in

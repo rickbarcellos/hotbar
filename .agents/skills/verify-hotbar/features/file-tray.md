@@ -27,6 +27,7 @@ One file shows its icon and name. Several show as a pile with a count. The chevr
 - `T14` drops three files and a folder at once, drops two of them again, presses Esc on the way out, and drops the pile in Finder and in an app. Then it moves one away: the tray must say **3 of 4 ready**, hand over the three, and keep the fourth as **Not found**.
 - `T15` opens the list, drags one name to Finder, and takes two out with ×. The rest must stay, and the list closes at the last one.
 - `T16` picks **Open File Tray** in the Dock menu, clicks around in Finder, fills the card from Finder and the Dock icon with the shelf closed, hides it, brings it back, and drags the pile from it. Then an app and a file dropped together go on the page and in the tray.
+- `T17` drags from an app that makes its files at the drop, as Mail does. Three go in at once and out to Finder. One it can't make must say **Unavailable**. Two under one name, then another drop, must leave Hotbar running. What macOS does with the repeated name is a note.
 - After every copy, T9 to T12 and T14 to T16 read any alert Finder has up. One fails the case.
 - T9 to T12 make files outside hotbar-drive's own folder or mount disks, so they run only on the hosted Mac.
 - A1, A3, A4, A5 and K7 exercise ordinary shelf and Companion behavior. They do not prove Finder transfers.
@@ -46,7 +47,7 @@ Use a disposable hosted Mac and generated fixtures only. Run the baseline cases 
 
 - **Drops, both ways of closing.** Run `run T1 T2`. The sample carries `com.apple.macl`, an unknown attribute, quarantine and a download source, as a used file does. Never drop a clean fixture: files without those attributes hid the 1.0.3 bug that made most real files Unavailable. Each drag crosses the shelf, goes back to Finder, returns and ends in the tray, with no `hide` line. The tray's AX text must be the file's name, not Unavailable.
 - **Out again.** T1 clicks in Finder (`hide` `outside_click`), then drags the card's icon onto the folder Out. The copy must have the same bytes, quarantine, download source and unknown attribute. The original must not change, and the card must go.
-- **Several files.** Run `run T14 T15 T16`. They select in Finder with Command-clicks and read the tray's texts and buttons through Accessibility.
+- **Several files.** Run `run T14 T15 T16 T17`. They select in Finder with Command-clicks and read the tray's texts and buttons through Accessibility.
 - **Anywhere on the shelf.** Run `run T13`. It reads the shelf's edge from a screenshot, so it needs Screen Recording. J1 and J2 must still pass: an app goes on the page, never in the tray.
 - **Desktops.** Run `run T3`. The tray's window must be in CGWindowList, which lists only what is on screen here, with no Space switch.
 - **Messages.** Run `run T4` and read its note.

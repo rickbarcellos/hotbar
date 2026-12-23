@@ -290,4 +290,51 @@ private let card = Case("T16", "file-tray", "Open File Tray in the Dock menu sho
     }
 }
 
-let trayPileCases: [Case] = [pile, list, card]
+private let promises = Case("T17", "file-tray", "From an app that makes its files at the drop, as Mail does, three go in at once and out to Finder; one it can't make says Unavailable, and two under one name don't stop Hotbar", blocked: needsHotbar) { r in
+    try whole(r) {
+        let place = try Place(r, scratch(r, "promises"), text("Report.txt"))
+        defer { place.close(r) }
+        let standIn = try StandIn(r, "promises", [], command: "promise-stand-in")
+        defer { standIn.stop(r) }
+        guard try standIn.wait("ready", timeout: 15) != nil else { throw DriveError.setup("the promising app never opened its window") }
+        let three = PromiseStandIn.Zone.three.names
+        @MainActor func asked(_ names: [String]) -> [[String: Any]] { standIn.lines.filter { $0["event"] as? String == "asked" && names.contains($0["name"] as? String ?? "") } }
+
+        guard try dropPromise(r, from: PromiseStandIn.center(of: .three), "three promised files") else { return }
+        try expectHeld(r, rowSize, "after an app made three,", name: "3 files")
+        r.observe("three promised")
+        try drag(r, "3 files", to: try r.finderItem(place.out), on: .finder)
+        try r.input.mouseUp()
+        let copied = try waitUntil(10) { three.allSatisfy { (try? String(contentsOf: place.out.app.appending(path: $0), encoding: .utf8)) == PromiseStandIn.text($0) } }
+        r.check("outside: Finder copies all three, whole", copied && place.received == three.sorted(), "\(place.received)")
+        try expectGone(r, "after the three dropped in Finder")
+        try hideWithShortcut(r)
+
+        guard try dropPromise(r, from: PromiseStandIn.center(of: .oneFails), "a file that can't be made") else { return }
+        try expectHeld(r, rowSize, "after an app made one of two,", name: "1 of 2 ready")
+        try press(r, "Show files")
+        try expectSays(r, "Good.txt", "with the list open,")
+        try expectSays(r, "Unavailable", "with the list open,")
+        r.observe("one never made")
+        r.note("one never made: the tray says \(trayWindow(r)?.texts ?? []); Hotbar logged \(r.events(since: r.launchMark).filter { $0.event == "tray_promise_failed" }.compactMap(\.reason))")
+        try press(r, "Hide files")
+        try clearTray(r)
+
+        guard try dropPromise(r, from: PromiseStandIn.center(of: .sameName), "two files under one name") else { return }
+        try pause(2)
+        r.observe("one name twice")
+        r.note("one name twice: the tray says \(trayTexts(r, rowSize)); the app was asked for \(asked(["Same.txt"]))")
+        r.check("app log: Hotbar is still running after two under one name", World.alive(r.targetPID))
+        try hideWithShortcut(r)
+        guard try dropPromise(r, from: PromiseStandIn.center(of: .three), "three more") else { return }
+        try pause(2)
+        r.check("app log: Hotbar is still running after the next drop", World.alive(r.targetPID))
+        try press(r, "Show files")
+        for name in ["Same.txt"] + three { try expectSays(r, name, "after the next drop,") }
+        r.observe("after the next drop")
+        try press(r, "Hide files")
+        try clearTray(r)
+    }
+}
+
+let trayPileCases: [Case] = [pile, list, card, promises]

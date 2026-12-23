@@ -30,6 +30,8 @@ hotbar-drive: drive Hotbar (or a stand-in) on this Mac the way a user does, and 
                                       a full-screen overlay on its press (or at once); posts nothing, writes JSON lines to PATH
   drop-stand-in --marker PATH         the other end of a drag for the T cases: a files-only zone, one for files and
                                       promises, and a web page; posts nothing, writes JSON lines to PATH
+  promise-stand-in --marker PATH      an app that makes its files at the drop, for T17: a zone each for three files, two with one
+                                      name, and one that can't be made; posts nothing, writes JSON lines to PATH
   look-stand-in --marker PATH --list FOLDER FILE...
                                       looks at each file, then lists FOLDER, for T11's comparison; writes JSON lines to PATH
 
@@ -424,6 +426,8 @@ do {
         try CaptureStandIn.run(options)
     case "drop-stand-in":
         try DropStandIn.run(options)
+    case "promise-stand-in":
+        try PromiseStandIn.run(options)
     case "look-stand-in":
         try LookStandIn.run(options)
     case "installer-window":
