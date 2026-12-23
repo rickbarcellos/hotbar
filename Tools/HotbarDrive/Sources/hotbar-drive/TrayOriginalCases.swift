@@ -8,14 +8,14 @@ private let hosted = ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "t
 
 private func saw(_ r: Run, _ m: Int) -> String { "saw \(r.events(since: m).map(\.summary))" }
 
-private struct Stopped: Error, CustomStringConvertible { let description: String }
+struct Stopped: Error, CustomStringConvertible { let description: String }
 
-/// Runs a case on a shelf that stays open. Stopping partway fails it instead of leaving it blocked, so a green run means
+/// Runs a case on a small shelf. Stopping partway fails it instead of leaving it blocked, so a green run means
 /// every check ran.
-private func whole(_ r: Run, _ body: () throws -> Void) throws {
+func whole(_ r: Run, stayOpen: String = "untilClicked", _ body: () throws -> Void) throws {
     guard !r.dry else { return }
     do {
-        try onSmallShelf(r, stayOpen: "untilClicked", body)
+        try onSmallShelf(r, stayOpen: stayOpen, body)
     } catch DriveError.setup(let why), DriveError.refused(let why) {
         throw Stopped(description: "stopped partway: \(why)")
     }
@@ -24,7 +24,7 @@ private func whole(_ r: Run, _ body: () throws -> Void) throws {
 private func hostedOnly(_ r: Run) -> String? { hosted ? needsHotbar(r) : "makes test files outside hotbar-drive's own folder, so only on the hosted Mac" }
 
 /// What a case drags: a name and how to make it.
-private struct Sample {
+struct Sample {
     let name: String
     let make: (URL) throws -> Void
 
@@ -44,7 +44,7 @@ private struct Sample {
 
 /// Every item in a tree by its path from the root, with its contents. With identity, also what a move or a rewrite would
 /// change: the file number, the permissions and the time of the last change to its contents.
-private func survey(_ root: URL, identity: Bool) -> [String] {
+func survey(_ root: URL, identity: Bool) -> [String] {
     let inner = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
     return ([root] + inner).filter { $0.lastPathComponent != ".DS_Store" }.map { url in
         var info = stat()
@@ -67,7 +67,7 @@ private func hash(_ url: URL) -> String {
 }
 
 /// A folder in its own Finder window with the sample and an empty folder Out.
-private struct Place {
+struct Place {
     var item: FinderCopy
     var out: FinderCopy
 
@@ -96,7 +96,7 @@ private struct Place {
     }
 }
 
-private func scratch(_ r: Run, _ label: String, in parent: URL = Store.dir.appending(path: "finder")) -> URL {
+func scratch(_ r: Run, _ label: String, in parent: URL = Store.dir.appending(path: "finder")) -> URL {
     parent.appending(path: "\(r.caseID)-\(label)")
 }
 
@@ -136,7 +136,7 @@ private func dropOut(_ r: Run, _ item: FinderCopy, on out: FinderCopy, holding k
 }
 
 /// Finder's copy has the original's contents, and the original is the same file as before, where it was.
-private func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String], at copy: URL, timeout: Double = 15) throws {
+func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String], at copy: URL, timeout: Double = 15) throws {
     let want = survey(item.app, identity: false), start = nowNs()
     let copied = try waitUntil(timeout) { survey(copy, identity: false) == want }
     r.check("outside: \(what), Finder makes a whole copy", copied, "after \((nowNs() - start) / 1_000_000) ms; want \(want), got \(survey(copy, identity: false))")
@@ -144,7 +144,7 @@ private func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [
     expectUntouched(r, what, item, before)
 }
 
-private func expectUntouched(_ r: Run, _ what: String, _ item: FinderCopy, _ before: [String]) {
+func expectUntouched(_ r: Run, _ what: String, _ item: FinderCopy, _ before: [String]) {
     let after = survey(item.app, identity: true)
     r.check("outside: \(what), the original is the same one, unchanged", !before.isEmpty && !before.contains("missing") && after == before, after == before ? "" : "before \(before), after \(after)")
 }
@@ -424,7 +424,7 @@ private let privacy = Case("T11", "file-tray", "Files in Desktop, Documents, Dow
 }
 
 /// Moves the pointer off the tray and back onto it, as a hand reaching for the file does.
-private func reach(_ r: Run) throws {
+func reach(_ r: Run) throws {
     guard let row = tray(r, rowSize)?.bounds else { throw DriveError.setup("no tray to reach for") }
     try r.input.move(to: CGPoint(x: row.midX, y: row.minY - 60))
     try r.input.move(to: CGPoint(x: row.midX, y: row.midY))
