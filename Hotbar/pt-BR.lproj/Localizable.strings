@@ -35,7 +35,6 @@
 "Cancel" = "Cancelar";
 "Category" = "Categoria";
 "Center" = "Centro";
-"Check folder" = "Veja a pasta";
 "Check the email." = "Confira o e-mail.";
 "Checking…" = "Verificando…";
 "Choose Page" = "Escolher página";
@@ -51,8 +50,6 @@
 "Companion pages" = "Páginas por app";
 "Continue" = "Continuar";
 "Copy" = "Copiar";
-"Copying…" = "Copiando…";
-"Couldn't copy" = "Falha na cópia";
 "Couldn't read your library. Restored the backup." = "Falha ao ler a biblioteca. Backup restaurado.";
 "Couldn't read your library. Started a new one." = "Falha ao ler a biblioteca. Nova biblioteca criada.";
 "Couldn’t send." = "Não foi possível enviar.";
@@ -139,6 +136,7 @@
 "None" = "Nenhum";
 "Not Used in 30 Days" = "Sem uso há 30 dias";
 "Not Used" = "Sem uso";
+"Not found" = "Item ausente";
 "Not set" = "Não definido";
 "Nothing running on this page" = "Nenhum app em execução nesta página";
 "Nothing running" = "Nenhum app em execução";
@@ -149,6 +147,7 @@
 "Off" = "Não";
 "On this Mac" = "Neste Mac";
 "On" = "Sim";
+"Online only" = "Só na nuvem";
 "Opacity" = "Opacidade";
 "Open at login" = "Abrir ao iniciar a sessão";
 "Open" = "Abrir";

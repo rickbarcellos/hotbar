@@ -42,7 +42,7 @@ class RehearsalTests(unittest.TestCase):
                 shutil.copyfile(here / language / "Updates.strings", folder / "Updates.strings")
             en = strings(resources / "en.lproj/Localizable.strings")
             pt = strings(resources / "pt-BR.lproj/Localizable.strings")
-            self.assertEqual(len(en), 253)
+            self.assertEqual(len(en), 252)
             self.assertEqual(en.keys(), pt.keys())
             self.assertEqual(pt["File Tray"], "Bandeja de arquivos")
             self.assertEqual(pt["Drag to copy"], "Arraste para copiar")

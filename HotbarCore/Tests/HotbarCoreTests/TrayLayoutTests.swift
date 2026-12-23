@@ -3,6 +3,16 @@ import HotbarCore
 import Testing
 
 struct TrayLayoutTests {
+    @Test(arguments: StayOpen.allCases)
+    func dismissal(_ mode: StayOpen) {
+        #expect(Dismissal.outsideClick(inDockBand: false, at: 0).keepsFileCard(in: mode) == (mode != .untilClicked))
+        #expect(Dismissal.pointerLeft.keepsFileCard(in: mode) == (mode == .whilePointerInside))
+        #expect(Dismissal.launch.keepsFileCard(in: mode) == (mode == .standard))
+        for reason in [Dismissal.sameTrigger, .esc, .outsideClick(inDockBand: true, at: 0)] {
+            #expect(!reason.keepsFileCard(in: mode))
+        }
+    }
+
     @Test(arguments: [CGFloat(0), 136, 272, 273, 369, 544])
     func sameFileUnderThePointer(drop: CGFloat) {
         for (clear, hint): (CGFloat, CGFloat) in [(58, 76), (70, 125)] {
