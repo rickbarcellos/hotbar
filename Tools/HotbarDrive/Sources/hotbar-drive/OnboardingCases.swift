@@ -167,6 +167,7 @@ private func reorderAndDragOut(_ r: Run, _ bundles: [String]) throws {
     guard !r.dry else { return r.record("would-reorder-well", [:]) }
     guard let plus = control(r, "Add apps", roles: [kAXButtonRole]) else { return r.check("AX: the well's + tile", false, "no Add apps button") }
     let cell = { (i: Int) in CGPoint(x: plus.mid.x - CGFloat(3 - i) * 66, y: plus.mid.y) }
+    let start = r.onboardingWindow?.frame.origin
     var m = r.mark()
     try r.require(.window, at: cell(2), "picking up the well's third app")
     try r.input.move(to: cell(2))
@@ -190,6 +191,31 @@ private func reorderAndDragOut(_ r: Run, _ bundles: [String]) throws {
     let removed = try r.next("onboarding_well", since: m) { $0.reason == "removed" }
     r.check("app log: onboarding_well removed, the first app off the page", removed.map { $0.app == bundles[0] && $0.index == 1 }, removed?.summary ?? saw(r, m))
     try pause(0.4)
+    expectWindow(r, "dragging apps leaves the window where it was", from: start, by: 0)
+}
+
+/// Setup's window moves by its title bar on every macOS. It goes 40 pt right and back.
+private func moveByTitleBar(_ r: Run) throws {
+    guard !r.dry else { return r.record("would-move-by-title-bar", [:]) }
+    for (dx, name) in [(CGFloat(40), "the title bar moves the window"), (-40, "and moves it back")] {
+        guard let frame = r.onboardingWindow?.frame else { return r.check("AX: \(name)", false, "no window") }
+        let grab = CGPoint(x: frame.midX, y: frame.minY + 12)
+        try r.require(.window, at: grab, "the title bar")
+        try r.input.move(to: grab)
+        try r.input.mouseDown(at: grab)
+        try r.input.drag(to: CGPoint(x: grab.x + dx, y: grab.y), duration: 0.3)
+        try r.input.hold(0.2)
+        try r.input.mouseUp()
+        try pause(0.4)
+        expectWindow(r, name, from: frame.origin, by: dx)
+    }
+}
+
+/// The setup window's corner against where it was, to 3 pt.
+private func expectWindow(_ r: Run, _ name: String, from start: CGPoint?, by dx: CGFloat) {
+    let now = r.onboardingWindow?.frame.origin
+    let ok = start.flatMap { start in now.map { abs($0.x - start.x - dx) <= 3 && abs($0.y - start.y) <= 3 } }
+    r.check("AX: \(name)", ok ?? false, "from \(start.map(point) ?? []) to \(now.map(point) ?? [])")
 }
 
 // O1: a fresh library and defaults, every step answered with a click, Done, and a relaunch that shows nothing.
@@ -213,6 +239,9 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         r.observe("first page waiting")
         if let name = control(r, "Page name") { try r.click(name, "Page name", in: r.onboardingWindow, on: .window) }
         try r.type("Work")
+        try pause(0.2)
+        let typed = control(r, "Page name", roles: [kAXTextFieldRole])
+        r.check("AX: the name field reads Work", r.dry ? nil : typed?.value == "Work", typed?.summary ?? "no name field")
         let apps = Array(dockApps(r).prefix(3))
         var bundles: [String] = []
         for app in apps {
@@ -229,6 +258,7 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         } else if !r.dry {
             r.note("This Mac's Dock offered \(bundles.count) apps, fewer than the 3 the well's reorder needs, so it went untried.")
         }
+        try moveByTitleBar(r)
         expectPrimary(r, "Continue", enabled: true)
         r.observe("first page")
         m = r.mark()
