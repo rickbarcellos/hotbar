@@ -158,7 +158,7 @@ private let emptyPage = Case("N5", "closes-on", "An empty page starts adding by 
             let e = try open(r)
             try expectAdding(r, "adding_started", "empty_page", since: m)
             let shelf = r.dry ? nil : r.shelfAX(e)
-            r.check("AX: Stays open and Done, with no Search, Filter or Settings", r.dry ? nil : shelf.map { s in ["Stays open", "Done"].allSatisfy(s.has) && !["Search", "Filter", "Settings"].contains(where: s.has) },
+            r.check("AX: Stays open, Done and Settings, with no Search or Filter", r.dry ? nil : shelf.map { s in ["Stays open", "Done", "Settings"].allSatisfy(s.has) && !["Search", "Filter"].contains(where: s.has) },
                     shelf?.texts.joined(separator: " | ") ?? "no shelf in the AX tree")
             let floating = Int(CGWindowLevelForKey(.floatingWindow))
             r.check("outside: the shelf floats (window layer \(floating))", r.dry ? nil : r.shelfWindow(e)?.layer == floating, "layer \(r.shelfWindow(e)?.layer ?? -1)")
@@ -234,6 +234,48 @@ private let pointerAdding = Case("N6", "closes-on", "Pointer leaves: + keeps the
     }
 }
 
+private let settingsWhileAdding = Case("N7", "closes-on", "Settings stays beside Done while adding and opens from there; back on the shelf, an empty page is adding again and a page with apps isn't", blocked: { $0.isStandIn ? "the stand-in has no adding state" : nil }) { r in
+    guard let calculator = Fixture.app(Fixture.calculator) else { return }
+    let pages = [Fixture.Page(id: "empty", title: "Empty", items: []), Fixture.Page(id: "tools", title: "Tools", items: [calculator])]
+    @MainActor func gear(_ e: StateEvent?) -> CGRect? { r.dry ? nil : r.shelfAX(e)?.control("Settings", roles: [kAXButtonRole])?.frame }
+    @MainActor func visitSettings(_ e: StateEvent?) throws {
+        let m = r.mark()
+        let w = try openSettingsFromGear(r, e)
+        try expectAdding(r, "adding_ended", "close", since: m)
+        try closeSettings(r, w)
+        try r.clickTextEdit(avoiding: nil)
+    }
+    try r.restoringFixture {
+        try r.relaunch("N7") { try Fixture.write(pages, to: $0) }
+        try r.clickTextEdit(avoiding: nil)
+        var e = try open(r)
+        let beside = gear(e), done = r.dry ? nil : r.shelfAX(e)?.control("Done", roles: [kAXButtonRole])?.frame
+        r.check("AX: Settings sits just right of Done", r.dry ? nil : beside.flatMap { b in done.map { (4...12).contains(b.minX - $0.maxX) } } ?? false,
+                "Done \(done.map(rect) ?? []), Settings \(beside.map(rect) ?? [])")
+        r.observe("settings beside done")
+        try visitSettings(e)
+
+        var m = r.mark()
+        e = try open(r)
+        try expectAdding(r, "adding_started", "empty_page", since: m)
+        try pressHeader(r, "Done", e)
+        try expectAdding(r, "adding_ended", "done", since: m)
+        r.check("AX: Settings doesn't move when adding ends", r.dry ? nil : beside != nil && gear(e) == beside, "Settings \(gear(e).map(rect) ?? [])")
+        try r.pageShortcut(2)
+        m = r.mark()
+        try pressHeader(r, "Add apps", e)
+        try expectAdding(r, "adding_started", "plus", since: m)
+        try visitSettings(e)
+
+        m = r.mark()
+        e = try open(r)
+        r.check("app log: the page with apps opens without adding", r.dry ? nil : e?.page == "tools" && !r.events(since: m).contains { $0.event == "adding_started" }, saw(r, m))
+        r.observe("back on a page with apps")
+        try r.clickTextEdit(avoiding: e?.cg)
+        try r.expectHide("outside_click", since: m)
+    }
+}
+
 private let dockToAnotherApp = Case("A12", "dock-click", "A Dock-opened shelf closes on a click on another app's Dock icon, and that app keeps the focus", blocked: lacksApps) { r in
     let calculator = URL(fileURLWithPath: Fixture.calculator)
     try r.launching([calculatorID]) {
@@ -273,7 +315,7 @@ private let menuBarClick = Case("A13", "outside-click", "A click on another app'
     try pause(0.3)
 }
 
-let addingCases: [Case] = [dragsStay, emptyPage, pointerAdding, dockToAnotherApp, menuBarClick]
+let addingCases: [Case] = [dragsStay, emptyPage, pointerAdding, settingsWhileAdding, dockToAnotherApp, menuBarClick]
 
 private extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }

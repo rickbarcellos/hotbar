@@ -120,6 +120,19 @@ struct AddingTests {
         #expect(state.adding == nil)
     }
 
+    @Test(arguments: [(true, Adding.emptyPage), (false, nil)])
+    func settingsOpenedWhileAddingEndsItAndOnlyAnEmptyPageStartsItAgain(_ empty: Bool, _ after: Adding?) {
+        var state = opened(onEmptyPage: empty)
+        state.startAdding()
+        let closed = state.dismiss(.esc)
+        #expect(closed)
+        _ = state.trigger(.dock, page: work, at: 40)
+        state.turned(toEmptyPage: empty)
+        #expect(state.adding == after)
+        state.turned(toEmptyPage: false)
+        #expect(state.adding == nil)
+    }
+
     @Test func aHiddenShelfNeverAdds() {
         var state = ShelfState.hidden(lastDismissal: .esc)
         state.startAdding()
