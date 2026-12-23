@@ -15,6 +15,9 @@ nonisolated struct PagePicture: Sendable {
 
     private static let scale: CGFloat = 4
 
+    /// What Save… suggests. A slash or colon would name a folder.
+    var fileName: String { String(title.map { "/:".contains($0) ? "-" : $0 }.prefix(60)) + ".png" }
+
     /// Leaves out apps that aren't on disk. Nil when none are left.
     @concurrent
     func png() async -> Data? {

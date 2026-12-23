@@ -29,6 +29,11 @@ final class ShelfController {
     private let writer: LibraryWriter?
     /// Where an unreadable library was moved aside, for the notice's Show File.
     private let kept: URL?
+    /// What went wrong loading the library, until its strip is closed.
+    private var loadNotice: LibraryLoadPlan.Notice?
+    /// A picture just copied, or nothing when copying failed, until its strip or the shelf closes.
+    private var pictureStrip: PictureStrip?
+    private var pictureCopy: Task<Void, Never>?
     private let popover = MissingPopover()
     private var presenceCheck: Task<Void, Never>?
     private var wakeObserver: (any NSObjectProtocol)?
@@ -86,10 +91,8 @@ final class ShelfController {
         stateLog = StateLog.open(panel: panel)
         view.onEvent = { [weak self] in self?.viewEvent($0) }
         applySettings()
-        if let notice = loaded.notice {
-            view.setNotice(notice.strip(showsFile: loaded.kept != nil))
-            stateLog?.record(.notice, reason: notice.reason)
-        }
+        loadNotice = loaded.notice
+        showNotice()
         decideAskCard()
         prepareIcons()
         checkPresence()
@@ -261,6 +264,7 @@ final class ShelfController {
         view.reset()
         syncAdding("close")
         stateLog?.record(.hide, reason: logged ?? dismissal.reason.rawValue, page: pages[lastPage].id)
+        closePictureStrip()
         decideAskCard()
         switch dismissal {
         case _ where !handsBack, .launch: break
@@ -424,6 +428,7 @@ final class ShelfController {
             menuOpen = false
             stateLog?.record(.menuClosed)
             recheckPointer()
+        case let .copyPicture(page): copyPicture(of: page)
         case let .contextMenu(index, event): contextMenu(index, event: event)
         case let .drag(drag): dragged(drag)
         case let .fileOffer(info):
@@ -440,7 +445,7 @@ final class ShelfController {
             state.endAdding()
             syncAdding("done")
         case .addApp: addApp(to: pages[view.strip.page].id)
-        case let .notice(action): closeNotice(showingFile: action == .showFile)
+        case let .notice(button): noticePicked(button)
         case .moved:
             saveFreeOrigin()
             fileTray?.reposition()
@@ -718,16 +723,71 @@ final class ShelfController {
         open.allowsMultipleSelection = false
         open.canChooseDirectories = false
         open.directoryURL = URL(fileURLWithPath: "/Applications")
-        open.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
-        open.appearance = NSAppearance(named: .darkAqua)
-        open.collectionBehavior = .moveToActiveSpace
+        present(open, chosen: chosen)
+    }
+
+    private func present(_ filePanel: NSSavePanel, chosen: @escaping (URL) -> Void) {
+        filePanel.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+        filePanel.appearance = NSAppearance(named: .darkAqua)
+        filePanel.collectionBehavior = .moveToActiveSpace
         openPanelUp = true
         NSApp.activate()
-        open.begin { [weak self] response in
+        filePanel.begin { [weak self] response in
             self?.openPanelUp = false
-            if response == .OK, let url = open.url { chosen(url) }
+            if response == .OK, let url = filePanel.url { chosen(url) }
             self?.recheckPointer()
         }
+    }
+
+    // MARK: Page picture
+
+    /// Drawn off the main actor, then put on the clipboard. The shelf may have closed by then, so only an open one says so.
+    private func copyPicture(of page: Page) {
+        let picture = PagePicture(title: page.title, colorway: library.iconColorway(on: page),
+                                  apps: page.items.map { PagePicture.App(name: view.name(of: $0), path: $0.path) })
+        pictureCopy?.cancel()
+        pictureCopy = Task { [weak self] in
+            let png = await picture.png()
+            guard !Task.isCancelled, let self else { return }
+            let strip: PictureStrip = if let png, Self.copy(png) { .copied(png, fileName: picture.fileName) } else { .failed }
+            guard state.isShown else { return }
+            pictureStrip = strip
+            showNotice()
+            NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
+                .announcement: strip.notice.text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+        }
+    }
+
+    private static func copy(_ png: Data) -> Bool {
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.setData(png, forType: .png)
+    }
+
+    /// The Mac's own save window, starting in Downloads.
+    private func savePicture() {
+        guard !openPanelUp, case let .copied(png, fileName) = pictureStrip else { return }
+        let save = NSSavePanel()
+        save.allowedContentTypes = [.png]
+        save.nameFieldStringValue = fileName
+        save.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        present(save) { [weak self] url in
+            Task { [weak self] in
+                do {
+                    try await Task.detached { try png.write(to: url, options: .atomic) }.value
+                    self?.stateLog?.record(.pictureSaved, path: url.path)
+                    self?.closePictureStrip()
+                } catch {
+                    self?.showSaveError(error)
+                }
+            }
+        }
+    }
+
+    private func showSaveError(_ error: any Error) {
+        let alert = NSAlert(error: error)
+        alert.window.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+        alert.runModal()
     }
 
     // MARK: Context menus
@@ -922,12 +982,30 @@ final class ShelfController {
 
     // MARK: Notice
 
-    /// Show File reveals the kept file in Finder. Either button closes the strip and the shelf shrinks back at once.
-    private func closeNotice(showingFile: Bool) {
-        if showingFile, let kept { NSWorkspace.shared.activateFileViewerSelecting([kept]) }
-        view.setNotice(nil)
-        stateLog?.record(.noticeClosed)
+    /// Show File reveals the kept file in Finder and closes the strip, as × does. Save… leaves it up until the picture is
+    /// saved.
+    private func noticePicked(_ button: ShelfView.NoticeButton?) {
+        if button == .savePicture { return savePicture() }
+        if button == .showFile, let kept { NSWorkspace.shared.activateFileViewerSelecting([kept]) }
+        if pictureStrip != nil { return closePictureStrip() }
+        loadNotice = nil
+        showNotice()
+    }
+
+    /// Brings back a strip about the library that the picture's covered.
+    private func closePictureStrip() {
+        guard pictureStrip != nil else { return }
+        pictureStrip = nil
+        showNotice()
+    }
+
+    /// The strip's one line: the picture's, or else the library's. The shelf grows for it and shrinks back at once.
+    private func showNotice() {
+        if view.notice != nil { stateLog?.record(.noticeClosed) }
+        let reason = pictureStrip?.reason ?? loadNotice?.reason
+        view.setNotice(pictureStrip?.notice ?? loadNotice?.strip(showsFile: kept != nil))
         if state.isShown { place(savingDockAnchor: false, on: panel.screen) }
+        if let reason { stateLog?.record(.notice, reason: reason) }
     }
 
     /// Orders the panel in off-screen once so the first real open finds the window server, material and text caches warm.
@@ -1008,6 +1086,25 @@ private struct EditLine {
     }
 }
 
+private enum PictureStrip {
+    case copied(Data, fileName: String)
+    case failed
+
+    var reason: String {
+        switch self {
+        case .copied: "picture_copied"
+        case .failed: "picture_failed"
+        }
+    }
+
+    var notice: ShelfView.Notice {
+        switch self {
+        case .copied: ShelfView.Notice(text: hotbarText("Picture copied"), button: .savePicture)
+        case .failed: ShelfView.Notice(text: hotbarText("Couldn't copy"), button: nil)
+        }
+    }
+}
+
 extension LibraryLoadPlan.Notice {
     var reason: String {
         switch self {
@@ -1020,9 +1117,9 @@ extension LibraryLoadPlan.Notice {
     /// The notice strip's line, with Show File when the unreadable file was kept.
     func strip(showsFile: Bool) -> ShelfView.Notice {
         switch self {
-        case .restored: ShelfView.Notice(text: hotbarText("Couldn't read your library. Restored the backup."), showsFile: showsFile)
-        case .startedOver: ShelfView.Notice(text: hotbarText("Couldn't read your library. Started a new one."), showsFile: showsFile)
-        case .readOnly: ShelfView.Notice(text: hotbarText("This library is from a newer Hotbar. Changes won't be saved."), showsFile: false)
+        case .restored: ShelfView.Notice(text: hotbarText("Couldn't read your library. Restored the backup."), button: showsFile ? .showFile : nil)
+        case .startedOver: ShelfView.Notice(text: hotbarText("Couldn't read your library. Started a new one."), button: showsFile ? .showFile : nil)
+        case .readOnly: ShelfView.Notice(text: hotbarText("This library is from a newer Hotbar. Changes won't be saved."), button: nil)
         }
     }
 }

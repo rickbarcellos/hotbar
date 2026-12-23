@@ -53,7 +53,9 @@
 "Closes on, %@" = "Fechar ao %@";
 "Companion pages" = "Páginas por app";
 "Continue" = "Continuar";
+"Copy Picture of “%@”" = "Copiar imagem de “%@”";
 "Copy" = "Copiar";
+"Couldn't copy" = "Falha na cópia";
 "Couldn't read your library. Restored the backup." = "Falha ao ler a biblioteca. Backup restaurado.";
 "Couldn't read your library. Started a new one." = "Falha ao ler a biblioteca. Nova biblioteca criada.";
 "Couldn’t send." = "Não foi possível enviar.";
@@ -175,6 +177,7 @@
 "Paused" = "Em pausa";
 "Photography" = "Fotografia";
 "Pick colors for the Dock icon." = "Escolha as cores do ícone no Dock.";
+"Picture copied" = "Imagem copiada";
 "Placement" = "Posição";
 "Pointer leaves" = "Tirar o cursor";
 "Press 1–9 to launch the first nine apps on the open shelf." = "Com o painel aberto, pressione de 1 a 9 para abrir um dos nove primeiros apps.";
@@ -202,6 +205,7 @@
 "Return" = "Retorno";
 "Right" = "Direita";
 "Running" = "Em execução";
+"Save…" = "Salvar…";
 "Screen center" = "Centro da tela";
 "Screenshots" = "Capturas de Tela";
 "Search apps" = "Buscar apps";
