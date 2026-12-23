@@ -41,6 +41,7 @@ jobs:
       - run: pip install --no-cache-dir --root-user-action=ignore pyyaml==6.0.2
       - run: python3 -IB Tools/Updates/check_release_workflow.py
       - run: python3 -IB Tools/Updates/test_gate.py
+      - run: python3 -IB -m unittest discover -s Tools/Updates -p test_rehearsal.py -k test_build_four_tables
 
   app:
     name: Hotbar build (macOS)
