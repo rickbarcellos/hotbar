@@ -28,7 +28,7 @@ tool=Tools/Updates/rehearsal.py
 python3 -I "$tool" stage "$SPARKLE_ZIP" "$PUBLIC" "$A" "$B" "$WORK/pair"
 ```
 
-The command checks the archive hash, builds Release twice with signing disabled, embeds the arm64 framework, notices and update strings, and validates each layout. Each copy must include the File Tray and match all 282 app and 21 update strings per language. Only this staging command and e2e.yml's `updater` Debug build set `HOTBAR_UPDATE_REHEARSAL`. That Debug build has none of the updater's Info.plist keys, so it never checks. Only these copies allow cleartext HTTP to `127.0.0.1`. Do not run the staged apps or send them anywhere.
+The command checks the archive hash, builds Release twice with signing disabled, embeds the arm64 framework, notices and update strings, and validates each layout. Each copy must include the File Tray and match all 292 app and 21 update strings per language. Only this staging command and e2e.yml's `updater` Debug build set `HOTBAR_UPDATE_REHEARSAL`. That Debug build has none of the updater's Info.plist keys, so it never checks. Only these copies allow cleartext HTTP to `127.0.0.1`. Do not run the staged apps or send them anywhere.
 
 ## Verify approved test copies
 

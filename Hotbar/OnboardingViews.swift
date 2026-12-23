@@ -410,8 +410,12 @@ struct FirstPageStep: View {
                     .frame(width: 464, height: 40)
                     .background(RoundedRectangle(cornerRadius: 10).fill(OnboardingStyle.field))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 10).strokeBorder(naming || unnamed ? Color.accentColor : Color.white.opacity(0.07))
-                        if naming { RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor.opacity(0.25), lineWidth: 3).padding(-2) }
+                        // On macOS 26 the border takes the field's clicks.
+                        Group {
+                            RoundedRectangle(cornerRadius: 10).strokeBorder(naming || unnamed ? Color.accentColor : Color.white.opacity(0.07))
+                            if naming { RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor.opacity(0.25), lineWidth: 3).padding(-2) }
+                        }
+                        .allowsHitTesting(false)
                     }
                     .onSubmit { model.proceed() }
                     .accessibilityLabel("Page name")

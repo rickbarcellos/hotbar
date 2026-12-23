@@ -860,8 +860,9 @@ final class Run {
     }
 
     /// Opens the copy's folder in its own Finder window and puts that window at the main display's top-left, 440 × 260,
-    /// so the icon is clear of TextEdit and above where the shelf opens. A second window goes beside the first.
-    func showInFinder(_ copy: inout FinderCopy, second: Bool = false) throws {
+    /// so the icon is clear of TextEdit and above where the shelf opens. A second window goes beside the first. More than
+    /// four items need a taller one: an icon out of sight has no spot of its own to press.
+    func showInFinder(_ copy: inout FinderCopy, second: Bool = false, height: CGFloat = 260) throws {
         record("action", ["open": copy.dir.path])
         guard !dry else { return }
         guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier else {
@@ -877,7 +878,7 @@ final class Run {
         guard let window else { throw DriveError.setup("Finder opened no window titled \(copy.dir.lastPathComponent)") }
         copy.window = window
         let main = CGDisplayBounds(CGMainDisplayID())
-        var origin = CGPoint(x: main.minX + (second ? 524 : 16), y: main.minY + 40), size = CGSize(width: 440, height: 260)
+        var origin = CGPoint(x: main.minX + (second ? 524 : 16), y: main.minY + 40), size = CGSize(width: 440, height: height)
         AX.set(window, kAXPositionAttribute, AXValueCreate(.cgPoint, &origin)!)
         AX.set(window, kAXSizeAttribute, AXValueCreate(.cgSize, &size)!)
         try pause(0.6)

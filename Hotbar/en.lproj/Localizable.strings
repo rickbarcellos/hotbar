@@ -1,8 +1,10 @@
 "%@ apps" = "%@ apps";
 "%@ colorway" = "%@ colorway";
+"%@ files" = "%@ files";
 "%@ is full" = "%@ is full";
 "%@ is missing" = "%@ is missing";
 "%@ moved" = "%@ moved";
+"%@ of %@ ready" = "%@ of %@ ready";
 "%@ of %@" = "%@ of %@";
 "%@ on %@." = "%@ on %@.";
 "%@ opens" = "%@ opens";
@@ -15,6 +17,7 @@
 "1 page" = "1 page";
 "About Hotbar" = "About Hotbar";
 "Accessibility" = "Accessibility";
+"Add %@" = "Add %@";
 "Add %@ to %@" = "Add %@ to %@";
 "Add App" = "Add App";
 "Add App…" = "Add App…";
@@ -32,6 +35,7 @@
 "All set" = "All set";
 "Allow open at login" = "Allow open at login";
 "Allow…" = "Allow…";
+"Already here" = "Already here";
 "Already on %@" = "Already on %@";
 "App Exposé" = "App Exposé";
 "Apps on the page" = "Apps on the page";
@@ -76,6 +80,7 @@
 "Drag apps here" = "Drag apps here";
 "Drag to copy" = "Drag to copy";
 "Drag to move" = "Drag to move";
+"Drop files here" = "Drop files here";
 "Drop from Finder" = "Drop from Finder";
 "Drop in Tray" = "Drop in Tray";
 "Edit" = "Edit";
@@ -110,6 +115,8 @@
 "Graphite" = "Graphite";
 "Health & Fitness" = "Health & Fitness";
 "Help" = "Help";
+"Hide File Tray" = "Hide File Tray";
+"Hide files" = "Hide files";
 "Hide Hotbar" = "Hide Hotbar";
 "Hide Others" = "Hide Others";
 "Hide" = "Hide";
@@ -173,6 +180,7 @@
 "Opacity" = "Opacity";
 "Open at login" = "Open at login";
 "Open" = "Open";
+"Open File Tray" = "Open File Tray";
 "Opens the shelf from anywhere." = "Opens the shelf from anywhere.";
 "Original" = "Original";
 "Other" = "Other";
@@ -206,6 +214,7 @@
 "Recording, %@, %@" = "Recording, %@, %@";
 "Redo" = "Redo";
 "Reference" = "Reference";
+"Remove %@" = "Remove %@";
 "Remove Pairing" = "Remove Pairing";
 "Remove from “%@”" = "Remove from “%@”";
 "Remove page" = "Remove page";
@@ -236,6 +245,7 @@
 "Show All" = "Show All";
 "Show Desktop" = "Show Desktop";
 "Show File" = "Show File";
+"Show files" = "Show files";
 "Show in Finder" = "Show in Finder";
 "Show shelf" = "Show shelf";
 "Skip" = "Skip";
