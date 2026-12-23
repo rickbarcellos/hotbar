@@ -288,6 +288,8 @@ struct PagesTab: View {
     @State private var draft = ""
     @State private var pairing = false
     @State private var list: PageListDrag
+    /// Narrower than the list while a Mac that always shows scroll bars shows one.
+    @State private var rowWidth = PageListMotion.width
     @FocusState private var titleFocused: Bool
     @Environment(\.controlActiveState) private var controlActiveState
 
@@ -314,19 +316,7 @@ struct PagesTab: View {
     private var pageList: some View {
         let pages = model.library.pages
         return VStack(spacing: 0) {
-            ScrollView {
-                ZStack(alignment: .topLeading) {
-                    PagePressArea(list: list, select: { selection = $0 }, rename: { model.library.page($0).map(beginEditing) }, drop: drop,
-                                  step: step, move: { step in selection.map { move($0, by: step) } }, find: find)
-                    rows { !list.raised.contains($0) }
-                }
-                .frame(height: CGFloat(pages.count) * PageListMotion.rowHeight, alignment: .top)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: PageListMotion.viewport(pages.count))
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Pages")
+            scrollingRows
             RowDivider()
             HStack(spacing: 0) {
                 Button(action: add) {
@@ -349,7 +339,7 @@ struct PagesTab: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(SettingsStyle.groupFill))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(SettingsStyle.groupEdge))
         .overlay(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) { rows(where: list.raised.contains) }.allowsHitTesting(false)
+            ZStack(alignment: .topLeading) { rows(where: list.raised.contains) }.frame(width: rowWidth).allowsHitTesting(false)
         }
         .onChange(of: pages.map(\.id)) { list.show(model.library.pages) }
         .onChange(of: titleFocused) { _, focused in
@@ -364,6 +354,24 @@ struct PagesTab: View {
         } message: { _ in
             Text("Its apps stay on your Mac.")
         }
+    }
+
+    private var scrollingRows: some View {
+        let count = model.library.pages.count
+        return ScrollView {
+            ZStack(alignment: .topLeading) {
+                PagePressArea(list: list, select: { selection = $0 }, rename: { model.library.page($0).map(beginEditing) }, drop: drop,
+                              step: step, move: { step in selection.map { move($0, by: step) } }, find: find)
+                rows { !list.raised.contains($0) }
+            }
+            .frame(height: CGFloat(count) * PageListMotion.rowHeight, alignment: .top)
+            .onGeometryChange(for: Double.self, of: { Double($0.size.width) }) { rowWidth = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: PageListMotion.viewport(count))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pages")
     }
 
     /// The rows in the list, or the ones raised over it. A row is only ever in one of them, so its recorder's click area
