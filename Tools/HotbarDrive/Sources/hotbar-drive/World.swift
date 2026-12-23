@@ -155,9 +155,9 @@ enum World {
     static func frontmost() -> (pid: Int32, bundle: String)? {
         let asn = shell("/usr/bin/lsappinfo", ["front"]).out.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !asn.isEmpty else { return nil }
-        let info = shell("/usr/bin/lsappinfo", ["info", "-only", "bundleid", "-only", "pid", asn]).out
-        let bundle = info.firstMatch(of: /bundleID="([^"]*)"/).map { String($0.1) } ?? ""
-        let pid = info.firstMatch(of: /pid = (\d+)/).flatMap { Int32($0.1) } ?? 0
+        let info = shell("/usr/bin/lsappinfo", ["info", asn]).out
+        let bundle = info.firstMatch(of: /(?:bundleID|"CFBundleIdentifier")\s*=\s*"([^"]*)"/).map { String($0.1) } ?? ""
+        let pid = info.firstMatch(of: /"?pid"?\s*=\s*(\d+)/).flatMap { Int32($0.1) } ?? 0
         return (pid, bundle)
     }
 
