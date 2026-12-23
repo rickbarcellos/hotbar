@@ -366,7 +366,7 @@ struct ArrangementEditor: View {
                 .padding(.horizontal, 6)
                 .frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(isTyping ? 0.06 : 0)))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isTyping ? Color.accentColor : .clear, lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isTyping ? Color.accentColor : .clear, lineWidth: 1.5).allowsHitTesting(false))
                 .contentShape(Rectangle())
         }
     }

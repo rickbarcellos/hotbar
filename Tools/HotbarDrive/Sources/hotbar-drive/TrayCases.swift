@@ -310,7 +310,7 @@ private func withClearSample(_ r: Run, _ body: (_ file: FinderCopy, _ folder: Fi
     try withTextEditBelow(r) { try withSample(r, body) }
 }
 
-private func withStandIn(_ r: Run, _ body: (StandIn) throws -> Void) throws {
+func withStandIn(_ r: Run, _ body: (StandIn) throws -> Void) throws {
     let standIn = try StandIn(r, "drops", [], command: "drop-stand-in")
     defer { standIn.stop(r) }
     guard try r.dry || standIn.wait("ready", timeout: 15) != nil else { throw DriveError.setup("the drop stand-in's page never loaded") }
@@ -461,7 +461,7 @@ private func dropOnDock(_ r: Run, _ file: FinderCopy) throws {
     try letGoOnDock(r)
 }
 
-private func letGoOnDock(_ r: Run) throws {
+func letGoOnDock(_ r: Run) throws {
     guard !r.dry else { return }
     for _ in 0..<2 {
         guard let icon = World.dockItem(r.s.appURL)?.frame else { throw DriveError.setup("no Dock item for Hotbar") }
@@ -472,7 +472,7 @@ private func letGoOnDock(_ r: Run) throws {
     try r.input.mouseUp()
 }
 
-private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a held file stays, even let go there itself, a folder goes in, an app stays out and of several files the first goes in", blocked: needsHotbar) { r in
+private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a second one joins it, files let go there from the tray stay, a folder and two files at once go in, and an app stays out", blocked: needsHotbar) { r in
     try onSmallShelf(r, stayOpen: "standard") {
         try withClearSample(r) { file, folder in
             let second = FinderCopy(dir: file.dir, app: file.dir.appending(path: secondName), window: file.window)
@@ -493,12 +493,12 @@ private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon 
             m = r.mark()
             try dropOnDock(r, second)
             try expectOpen(r, e, "a second file dropped on the Dock icon", since: m)
-            try expectHeld(r, rowSize, "with a file already held,")
+            try expectHeld(r, rowSize, "with a file already held,", name: "2 files")
             if let row = tray(r, rowSize)?.bounds {
-                try dragOut(r, to: CGPoint(x: row.midX, y: row.minY - 60))
+                try dragOut(r, to: CGPoint(x: row.midX, y: row.minY - 60), name: "2 files")
                 try letGoOnDock(r)
                 try pause(2)
-                try expectHeld(r, rowSize, "let go on Hotbar's own Dock icon,")
+                try expectHeld(r, rowSize, "let go on Hotbar's own Dock icon,", name: "2 files")
             }
             try clearTray(r)
 
@@ -526,7 +526,7 @@ private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon 
             m = r.mark()
             try dropOnDock(r, file)
             try r.expectShow("dock", since: m)
-            try expectHeld(r, rowSize, "with two files dropped on the Dock icon,", name: secondName)
+            try expectHeld(r, rowSize, "with two files dropped on the Dock icon,", name: "2 files")
             r.observe("dock two files")
             try clearTray(r)
 
@@ -556,7 +556,15 @@ private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon 
 
 /// Drags a file another app makes at the drop from its window into the tray, which must hold it.
 private func dragPromiseIn(_ r: Run, from: CGPoint, name: String) throws {
-    guard let e = try show(r) else { return }
+    let m = r.mark()
+    guard try dropPromise(r, from: from, name) else { return }
+    try expectHeld(r, rowSize, "after an app made \(name),", name: name)
+    r.note("\(name): \(saw(r, m))")
+}
+
+/// Opens the shelf and lets go in its tray of what another app promises. False when the tray never opened.
+func dropPromise(_ r: Run, from: CGPoint, _ what: String) throws -> Bool {
+    guard let e = try show(r) else { return false }
     let m = r.mark()
     try r.require(.standIn, at: from, "a press on the promised file")
     try r.input.move(to: from)
@@ -567,13 +575,13 @@ private func dragPromiseIn(_ r: Run, from: CGPoint, name: String) throws {
     try r.input.drag(to: r.shelfIconPoint(3, e), duration: 0.3)
     guard try waitUntil(1.5, { tray(r, rowSize) != nil }), let row = tray(r, rowSize)?.bounds else {
         try r.input.mouseUp()
-        return r.check("outside: the tray opens for \(name)", false, saw(r, m))
+        r.check("outside: the tray opens for \(what)", false, saw(r, m))
+        return false
     }
     try r.input.drag(to: CGPoint(x: row.midX, y: row.midY), duration: 0.2)
     try r.input.hold(0.4)
     try r.input.mouseUp()
-    try expectHeld(r, rowSize, "after an app made \(name),", name: name)
-    r.note("\(name): \(saw(r, m))")
+    return true
 }
 
 private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon follows to another desktop and out of the tray on the first drag, and its card stays when an app opens from the shelf", blocked: needsHotbar) { r in
@@ -618,4 +626,4 @@ private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon 
     }
 }
 
-let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay] + trayOriginalCases
+let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay] + trayOriginalCases + trayPileCases

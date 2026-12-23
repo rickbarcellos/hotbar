@@ -1,8 +1,10 @@
 "%@ apps" = "%@ apps";
 "%@ colorway" = "Cores de %@";
+"%@ files" = "%@ arquivos";
 "%@ is full" = "A página %@ está cheia";
 "%@ is missing" = "%@ não foi encontrado";
 "%@ moved" = "%@ mudou de lugar";
+"%@ of %@ ready" = "%@ de %@ prontos";
 "%@ of %@" = "%@ de %@";
 "%@ on %@." = "%@ em %@.";
 "%@ opens" = "%@ abre";
@@ -16,6 +18,7 @@
 "About Hotbar" = "Sobre o Hotbar";
 "Accessibility" = "Acessibilidade";
 "Add %@ pages" = "Adicionar %@ páginas";
+"Add %@" = "Adicionar %@";
 "Add %@ to %@" = "Adicionar %@ a %@";
 "Add 1 page" = "Adicionar 1 página";
 "Add App" = "Adicionar app";
@@ -37,6 +40,7 @@
 "All set" = "Tudo pronto";
 "Allow open at login" = "Permitir que o Hotbar abra ao iniciar a sessão";
 "Allow…" = "Permitir…";
+"Already here" = "Já na bandeja";
 "Already on %@" = "Já está em %@";
 "App Exposé" = "Exposé de Apps";
 "Apps on the page" = "Apps da página";
@@ -81,6 +85,7 @@
 "Drag apps here" = "Arraste apps para cá";
 "Drag to copy" = "Arraste para copiar";
 "Drag to move" = "Arraste para mover";
+"Drop files here" = "Solte arquivos aqui";
 "Drop from Finder" = "Arraste do Finder";
 "Drop in Tray" = "Solte aqui";
 "Edit" = "Editar";
@@ -115,6 +120,8 @@
 "Graphite" = "Grafite";
 "Health & Fitness" = "Saúde e fitness";
 "Help" = "Ajuda";
+"Hide File Tray" = "Ocultar bandeja de arquivos";
+"Hide files" = "Ocultar arquivos";
 "Hide Hotbar" = "Ocultar Hotbar";
 "Hide Others" = "Ocultar Outros";
 "Hide" = "Ocultar";
@@ -180,6 +187,7 @@
 "Opacity" = "Opacidade";
 "Open at login" = "Abrir ao iniciar a sessão";
 "Open" = "Abrir";
+"Open File Tray" = "Abrir bandeja de arquivos";
 "Opens the shelf from anywhere." = "Abra o painel de onde estiver.";
 "Organize" = "Organizar";
 "Organize…" = "Organizar…";
@@ -215,6 +223,7 @@
 "Recording, %@, %@" = "Gravando, %@, %@";
 "Redo" = "Refazer";
 "Reference" = "Referência";
+"Remove %@" = "Remover %@";
 "Remove Pairing" = "Desvincular";
 "Remove from “%@”" = "Remover de “%@”";
 "Remove page" = "Remover página";
@@ -245,6 +254,7 @@
 "Show All" = "Mostrar Tudo";
 "Show Desktop" = "Mostrar Mesa";
 "Show File" = "Ver arquivo";
+"Show files" = "Mostrar arquivos";
 "Show in Finder" = "Mostrar no Finder";
 "Show shelf" = "Mostrar painel";
 "Skip" = "Pular";
