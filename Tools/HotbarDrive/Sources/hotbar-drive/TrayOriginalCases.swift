@@ -104,6 +104,7 @@ func scratch(_ r: Run, _ label: String, in parent: URL = Store.dir.appending(pat
 /// One straight drag from Finder into the tray, on a shelf that stays open.
 private func park(_ r: Run, _ item: FinderCopy) throws {
     let name = item.app.lastPathComponent
+    if let alert = try finderAlert(r) { r.check("outside: Finder has nothing to report before the drag of \(name)", false, alert) }
     let open = r.last?.panelVisible == true ? r.openState(since: r.launchMark) : try show(r)
     try r.startFinderDrag(item)
     guard let open else { return }
@@ -142,7 +143,25 @@ func expectCopy(_ r: Run, _ what: String, of item: FinderCopy, before: [String],
     let copied = try waitUntil(timeout) { survey(copy, identity: false) == want }
     r.check("outside: \(what), Finder makes a whole copy", copied, "after \((nowNs() - start) / 1_000_000) ms; want \(want), got \(survey(copy, identity: false))")
     try pause(1)
+    let alert = try finderAlert(r)
+    r.check("outside: \(what), Finder reports no problem", alert == nil, alert ?? "")
     expectUntouched(r, what, item, before)
+}
+
+/// What Finder's alert says, and puts it away. Left alone, it covers the windows that later cases click.
+private func finderAlert(_ r: Run) throws -> String? {
+    guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: finderID).first?.processIdentifier else { return nil }
+    let windows: [AXUIElement] = AX.get(AXUIElementCreateApplication(pid), kAXWindowsAttribute) ?? []
+    for window in windows {
+        let buttons = AX.all(window, depth: 8) { AX.role($0) == kAXButtonRole }
+        guard let ok = buttons.first(where: { AX.label($0) == "OK" }) else { continue }
+        r.observe("Finder alert")
+        let text = AX.all(window, depth: 8) { AX.role($0) == kAXStaticTextRole }.compactMap { AX.get($0, kAXValueAttribute) as String? }.joined(separator: " ")
+        AX.press(ok)
+        try pause(0.5)
+        return text.isEmpty ? "an alert with no text" : text
+    }
+    return nil
 }
 
 func expectUntouched(_ r: Run, _ what: String, _ item: FinderCopy, _ before: [String]) {
@@ -211,9 +230,10 @@ private let finderCopies = Case("T9", "file-tray", "Finder copies the original o
             try park(r, place.item)
             try dropOut(r, place.item, on: place.out)
             try answer(r, button)
-            _ = try waitUntil(5) { place.received == want.sorted() }
+            let kept = button == "Replace" ? try Data(contentsOf: place.item.app) : old
+            _ = try waitUntil(5) { place.received == want.sorted() && (try? Data(contentsOf: copy)) == kept }
             r.check("outside: \(button) leaves \(want)", place.received == want.sorted(), "\(place.received)")
-            r.check("outside: \(button) \(button == "Replace" ? "replaces" : "keeps") the file that was there", (try? Data(contentsOf: copy)) == (button == "Replace" ? try? Data(contentsOf: place.item.app) : old))
+            r.check("outside: \(button) \(button == "Replace" ? "replaces" : "keeps") the file that was there", (try? Data(contentsOf: copy)) == kept)
             expectUntouched(r, "after \(button)", place.item, before)
             r.note("\(button): the tray says \(trayTexts(r, rowSize))")
             if tray(r, rowSize) != nil { try clearTray(r) }
@@ -319,8 +339,8 @@ private func privacyLog(_ bundleID: String, _ pid: Int32, since: Date) -> (lines
     return (all.filter { $0.contains(bundleID) || $0.contains("pid=\(pid),") }, all.count)
 }
 
-/// Shows that the checks above can catch a question. An app macOS has never seen looks at the same places as Hotbar does,
-/// which must stay quiet, and then lists Desktop, which macOS asks about.
+/// What the quiet above is worth. An app macOS has never seen looks at the same places as Hotbar does, which must stay
+/// quiet, and then lists Desktop, which a person's Mac asks about. GitHub's Mac has let it through without asking.
 private func compareWithAnAppThatIsAsked(_ r: Run) throws {
     let app = Store.dir.appending(path: "finder/Compare.app"), marker = URL(fileURLWithPath: r.s.out).appending(path: "stand-ins/\(r.caseID)-look.jsonl")
     let binary = app.appending(path: "Contents/MacOS/Compare"), bundleID = "org.example.hotbar-drive.compare"
@@ -348,7 +368,7 @@ private func compareWithAnAppThatIsAsked(_ r: Run) throws {
     let asked = try waitUntil(10) { !questions().isEmpty }
     r.observe("compare app")
     let log = privacyLog(bundleID, -1, since: start)
-    r.check("outside: listing Desktop does raise one, so these checks can catch it", asked || log.lines.contains(where: asks), "windows \(questions().map(\.json)); services \(Set(log.lines.flatMap { $0.matches(of: /kTCCService\w+/).map { String($0.0) } }).sorted()); \(lines())")
+    r.note(asked || log.lines.contains(where: asks) ? "this Mac asks about an app that lists Desktop" : "this Mac doesn't ask even about an app that lists Desktop, so only a person's Mac can show that Hotbar raises no question; windows \(questions().map(\.json)); services \(Set(log.lines.flatMap { $0.matches(of: /kTCCService\w+/).map { String($0.0) } }).sorted()); \(lines())")
     for window in questions() {
         guard let button = AX.find(AXUIElementCreateApplication(window.pid), depth: 8, { AX.role($0) == kAXButtonRole && AX.label($0).hasPrefix("Don") }) else { continue }
         AX.press(button)
