@@ -15,7 +15,7 @@ struct Stopped: Error, CustomStringConvertible { let description: String }
 func whole(_ r: Run, stayOpen: String = "untilClicked", _ body: () throws -> Void) throws {
     guard !r.dry else { return }
     do {
-        try onSmallShelf(r, stayOpen: stayOpen, body)
+        try onSmallShelf(r, stayOpen: stayOpen) { try withTextEditBelow(r, body) }
     } catch DriveError.setup(let why), DriveError.refused(let why) {
         throw Stopped(description: "stopped partway: \(why)")
     }
