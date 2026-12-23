@@ -13,6 +13,8 @@ enum Fixture {
         let id: String
         let title: String
         let items: [App]
+        /// The page's own color by its library name, "tide". Nil leaves the page on the color from General.
+        var colorway: String?
     }
 
     static let calculator = "/System/Applications/Calculator.app"
@@ -74,6 +76,11 @@ enum Fixture {
         }
     }
 
+    /// The pages with these colors in order, so moving between them changes the Dock icon.
+    static func colored(_ pages: [Page], _ colors: [String?]) -> [Page] {
+        pages.enumerated().map { n, page in Page(id: page.id, title: page.title, items: page.items, colorway: colors[n % colors.count]) }
+    }
+
     static func write(to url: URL, pages count: Int = defaultPages) throws {
         try write(pages(count), to: url)
     }
@@ -100,7 +107,9 @@ enum Fixture {
     }
 
     private static func json(_ page: Page) -> [String: Any] {
-        ["id": page.id, "title": page.title, "items": page.items.map { ["bundleID": $0.bundleID, "path": $0.path] }]
+        var file: [String: Any] = ["id": page.id, "title": page.title, "items": page.items.map { ["bundleID": $0.bundleID, "path": $0.path] }]
+        file["colorway"] = page.colorway
+        return file
     }
 
     private static func write(_ file: [String: Any], to url: URL) throws {

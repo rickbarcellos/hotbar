@@ -26,6 +26,8 @@ final class StateLog {
         case trayDragEnded = "tray_drag_ended"
         /// An app never made the file it promised: reason is the error's domain and code.
         case trayPromiseFailed = "tray_promise_failed"
+        /// The Dock icon took a color, named in reason.
+        case dockIcon = "dock_icon"
         case refused, add, move, remove, relink, saved, missing, notice
         case saveFailed = "save_failed"
         case popoverOpened = "popover_opened"

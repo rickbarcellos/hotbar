@@ -21,7 +21,8 @@ hotbar-drive: drive Hotbar (or a stand-in) on this Mac the way a user does, and 
   observe [--watch S]                 frontmost app, focus, the target's windows, Spaces, displays, Dock
   cases                               list the S2 cases
   screenshot PATH                     PATH_d1.png per display, only when screen capture is already granted (never prompts)
-  fixture PATH [--pages N]            write the fixture library launch gives the app (HOTBAR_LIBRARY; 3 pages), e.g. for the bench
+  fixture PATH [--pages N]            write the fixture library launch gives the app (HOTBAR_LIBRARY; 3 pages), each page in a
+                                      color of its own, e.g. for the bench
   idle --pid N [--seconds S]          CPU time, wake-ups and footprint of a process over S seconds (default 300); posts nothing
   reorder --pid PID --from I --to J   drag the icon in cell I of PID's open shelf onto cell J with real mouse events (bench)
   capture-stand-in --marker PATH [--hotkey COMBO] [--overlay-now] [--hold S] [--quit]
@@ -407,7 +408,7 @@ do {
         let count = options.int("pages", Fixture.defaultPages)
         guard count >= 1 else { throw DriveError.usage("fixture --pages N needs N >= 1") }
         let url = URL(fileURLWithPath: path).standardizedFileURL
-        try Fixture.write(to: url, pages: count)
+        try Fixture.write(Fixture.colored(Fixture.pages(count), ["tide", "fern", "ember", "original"]), to: url)
         print(json(["file": url.path, "pages": Fixture.read(url).map { ["id": $0.id, "title": $0.title, "apps": $0.items.map(\.path)] }], pretty: true))
     case "reorder":
         try reorderCommand(options)
