@@ -169,6 +169,7 @@ private func makeMyOwn(_ r: Run) throws {
     try press(r, "Continue")
     try pause(0.4)
     r.check("AX: Make my own shows First page", r.dry ? nil : r.onboardingWindow?.has("First page") == true, "texts \(r.onboardingWindow?.texts.prefix(30) ?? [])")
+    r.check("AX: the page's name is ready to type", r.dry ? nil : World.focused()["role"] as? String == kAXTextFieldRole, "\(World.focused())")
 }
 
 /// Paper 3c: the well's third app dragged onto the first cell lands there, and the (now) second dragged up out of the
@@ -388,6 +389,8 @@ private let skips = Case("O2", "onboarding", "Skipping leaves no shortcut and an
         try makeMyOwn(r)
         if let name = control(r, "Page name") { try r.click(name, "Page name", in: r.onboardingWindow, on: .window) }
         try r.type("Gone")
+        try pause(0.2)
+        r.check("AX: the name field reads Gone", r.dry ? nil : control(r, "Page name", roles: [kAXTextFieldRole])?.value == "Gone", "\(control(r, "Page name", roles: [kAXTextFieldRole])?.summary ?? "no name field")")
         r.check("AX: Make my own has no Skip", r.dry ? nil : control(r, "Skip") == nil, "")
         try press(r, "Back")
         try pause(0.3)
@@ -886,6 +889,7 @@ private let organize = Case("O5", "onboarding", "Organize makes pages only after
         // Drag to another page, then take it back.
         let before = r.dry ? [] : pages[0]
         if let from = elements(r, "onboarding.pages.app.\(before.first ?? "")").first, let to = elements(r, "onboarding.pages.row.1").first {
+            let start = r.onboardingWindow?.frame.origin
             let a = CGPoint(x: from.frame.midX, y: from.frame.midY), b = CGPoint(x: to.frame.midX, y: to.frame.midY)
             try r.input.move(to: a)
             try r.input.mouseDown(at: a)
@@ -895,6 +899,7 @@ private let organize = Case("O5", "onboarding", "Organize makes pages only after
             r.observe("drag to a page")
             try r.input.mouseUp()
             try pause(0.4)
+            expectWindow(r, "dragging an app leaves the window where it was", from: start, by: 0)
             r.check("AX: the drag moved the app off this page", shownApps(r) == Array(before.dropFirst()), "\(shownApps(r).count) of \(before.count) left")
             r.observe("moved, with Undo")
             try press(r, "Undo")

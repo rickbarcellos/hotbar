@@ -32,6 +32,7 @@ Preconditions:
 - A runner has several Xcodes with one bundle ID, so O5 compares paths, not bundle IDs, when it checks that no app is on two pages.
 - The runner's Debug app keeps its record in `app.hotbar.Hotbar.debug`'s domain, which launch empties. A case that ends without the fixture relaunch would leave the next cases facing an onboarding window.
 - The shelf the Look and Done steps show is the real shelf, opened as a `reopen_other` trigger that leaves key with the window. With a Dock placement and no Dock click yet it anchors at the Dock's middle, not at Hotbar's icon.
+- Setup's window moves by its background on macOS 27. On macOS 26 a drag that started on an app moved it too (run 51406729546), so there only the title bar moves it. O1 checks that the title bar moves it, and O1 and O5 that an app drag doesn't. Only a `macos26` run proves it.
 - Open at login is never switched on: it changes a system setting outside the run's snapshot. O1 reads the switch and leaves it off.
 - The trial's 3 s clock starts at the shortcut's modifiers, so a press with all modifiers and the key (`press`) proves Works within milliseconds, and only `tapModifiers` with no key exercises the failure.
 - The wash has no outside check; the screenshots show it. O1 reads the Dock icon preview from the log (`dock_icon` `tide`) and from pixels, on Icon and again on Look.

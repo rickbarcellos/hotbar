@@ -421,7 +421,7 @@ struct FirstPageStep: View {
             }
             .padding(.top, 28)
         }
-        .onAppear { naming = true }
+        .onAppear { DispatchQueue.main.async { naming = true } }
     }
 
     private var picked: some View {
