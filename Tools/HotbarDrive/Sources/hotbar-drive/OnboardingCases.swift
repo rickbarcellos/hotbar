@@ -177,6 +177,7 @@ private func reorderAndDragOut(_ r: Run, _ bundles: [String]) throws {
     guard !r.dry else { return r.record("would-reorder-well", [:]) }
     guard let plus = control(r, "Add apps", roles: [kAXButtonRole]) else { return r.check("AX: the well's + tile", false, "no Add apps button") }
     let cell = { (i: Int) in CGPoint(x: plus.mid.x - CGFloat(3 - i) * 66, y: plus.mid.y) }
+    let stays = r.onboardingWindow?.frame.origin
     var m = r.mark()
     try r.require(.window, at: cell(2), "picking up the well's third app")
     try r.input.move(to: cell(2))
@@ -200,6 +201,7 @@ private func reorderAndDragOut(_ r: Run, _ bundles: [String]) throws {
     let removed = try r.next("onboarding_well", since: m) { $0.reason == "removed" }
     r.check("app log: onboarding_well removed, the first app off the page", removed.map { $0.app == bundles[0] && $0.index == 1 }, removed?.summary ?? saw(r, m))
     try pause(0.4)
+    r.check("AX: dragging apps leaves the window where it was", r.onboardingWindow?.frame.origin == stays, "\(stays.map(point) ?? []) to \(r.onboardingWindow.map { point($0.frame.origin) } ?? [])")
 }
 
 // O1: a fresh library and defaults, every step answered with a click, Done, and a relaunch that shows nothing.
@@ -859,6 +861,7 @@ private let organize = Case("O5", "onboarding", "Organize makes pages only after
         // Drag to another page, then take it back.
         let before = r.dry ? [] : pages[0]
         if let from = elements(r, "onboarding.pages.app.\(before.first ?? "")").first, let to = elements(r, "onboarding.pages.row.1").first {
+            let stays = r.onboardingWindow?.frame.origin
             let a = CGPoint(x: from.frame.midX, y: from.frame.midY), b = CGPoint(x: to.frame.midX, y: to.frame.midY)
             try r.input.move(to: a)
             try r.input.mouseDown(at: a)
@@ -868,6 +871,7 @@ private let organize = Case("O5", "onboarding", "Organize makes pages only after
             r.observe("drag to a page")
             try r.input.mouseUp()
             try pause(0.4)
+            r.check("AX: dragging an app leaves the window where it was", r.onboardingWindow?.frame.origin == stays, "\(stays.map(point) ?? []) to \(r.onboardingWindow.map { point($0.frame.origin) } ?? [])")
             r.check("AX: the drag moved the app off this page", shownApps(r) == Array(before.dropFirst()), "\(shownApps(r).count) of \(before.count) left")
             r.observe("moved, with Undo")
             try press(r, "Undo")
