@@ -254,14 +254,15 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         r.check("AX: the empty name field's placeholder is Page name", r.dry ? nil : field.map { $0.value.isEmpty && $0.placeholder == "Page name" }, field?.summary ?? "no name field")
         r.observe("first page waiting")
         try nameThePage(r)
-        let apps = Array(dockApps(r).prefix(3))
         var bundles: [String] = []
-        for app in apps {
-            guard let frame = AX.frame(app) else { continue }
+        for i in 0..<min(3, dockApps(r).count) {
+            guard let frame = AX.frame(dockApps(r)[i]) else { continue }
             try r.click(CGPoint(x: frame.midX, y: frame.midY), on: .window)
-            bundles.append(String(((AX.get(app, kAXIdentifierAttribute) as String?) ?? "").dropFirst("onboarding.dock.".count)))
             try pause(0.3)
-            r.check("AX: the picked Dock app reads selected", r.dry ? nil : (AX.get(app, kAXSelectedAttribute) as Bool?) == true, AX.label(app))
+            // A pick can replace every element here (run 51421575948), so read it again.
+            let app = dockApps(r)[i]
+            bundles.append(String(((AX.get(app, kAXIdentifierAttribute) as String?) ?? "").dropFirst("onboarding.dock.".count)))
+            r.check("AX: the picked Dock app reads selected", (AX.get(app, kAXSelectedAttribute) as Bool?) == true, AX.label(app))
         }
         if bundles.isEmpty { r.note("This Mac's Dock offered no apps, so First page took a name only.") }
         if bundles.count == 3 {
