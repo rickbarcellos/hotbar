@@ -96,7 +96,7 @@ private let followsPage = Case("H8", "dock-icon", "The Dock icon takes a page's 
     r.isStandIn ? "the stand-in has no colors" : Shots.allowed ? nil : "screen capture is not granted to this process, and H8 reads the icon from pixels"
 }) { r in
     let pages = Fixture.colored(Fixture.pages(5), ["tide", "fern", "ember", nil, "original"])
-    try r.restoringFixture {
+    try r.keptInDock { try r.restoringFixture {
         try r.relaunch("H8") { try Fixture.write(pages, to: $0, settings: ["icon": "frost", "companionPages": [textEditID: pages[2].id]]) }
         try r.expectDockIcon("tide", since: r.launchMark, "at launch")
         try r.pictureDockIcon("tide")
@@ -149,16 +149,17 @@ private let followsPage = Case("H8", "dock-icon", "The Dock icon takes a page's 
         try r.expectHide("same_trigger", since: m)
         try r.pictureDockIcon("original")
 
+        try r.pageShortcut(2)
+        try r.expectDockIcon("fern", since: m, "before quitting")
         guard !r.dry else { return }
         let pid = r.targetPID
         NSRunningApplication(processIdentifier: pid)?.terminate()
         r.check("outside: Hotbar quits when asked", try waitUntil(5) { !World.alive(pid) }, "pid \(pid)")
         try pause(2)
-        let left = World.dockItem(r.s.appURL)
-        r.check("pixels: once Hotbar quits, the Dock shows the app's own icon", left == nil || r.dockIconColor == "original",
-                left == nil ? "the Dock keeps no Hotbar icon" : "the Dock draws \(r.dockIconColor ?? "no color of Hotbar's")")
-        if left != nil { try r.pictureDockIcon("after-quitting") }
-    }
+        r.check("pixels: once Hotbar quits, its icon in the Dock is the app's own again", r.dockIconColor == "original",
+                World.dockItem(r.s.appURL) == nil ? "the Dock has no Hotbar icon" : "the Dock draws \(r.dockIconColor ?? "no color of Hotbar's")")
+        try r.pictureDockIcon("after-quitting")
+    } }
 }
 
 let dockIconCases: [Case] = [followsPage]
