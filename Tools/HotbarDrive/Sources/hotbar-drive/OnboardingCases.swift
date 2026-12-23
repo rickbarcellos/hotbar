@@ -155,20 +155,22 @@ private func proceed(_ r: Run, to step: String, title: String) throws {
     try expectStep(r, step, title: title, since: m)
 }
 
-/// First page opens with the cursor in the name. Typing needs no click, and a double click on the word selects it.
+/// First page opens with the cursor in the name, so typing needs no click. A double click then selects that word, and
+/// typing replaces it.
 private func nameThePage(_ r: Run) throws {
     r.check("AX: the page's name is ready to type", r.dry ? nil : World.focused()["role"] as? String == kAXTextFieldRole, "\(World.focused())")
-    try r.type("Work")
-    try pause(0.2)
-    let typed = control(r, "Page name", roles: [kAXTextFieldRole])
-    r.check("AX: the name field reads Work", r.dry ? nil : typed?.value == "Work", typed?.summary ?? "no name field")
-    guard let typed else { return }
-    try r.click(CGPoint(x: typed.frame.minX + 24, y: typed.frame.midY), on: .window, count: 2)
+    try typeName(r, "Draft", "typed without a click")
+    guard let field = control(r, "Page name", roles: [kAXTextFieldRole]) else { return }
+    try r.click(CGPoint(x: field.frame.minX + 24, y: field.frame.midY), on: .window, count: 2)
     try pause(0.3)
-    let app = AXUIElementCreateApplication(r.targetPID)
-    let selected = (AX.get(app, kAXFocusedUIElementAttribute) as AXUIElement?).flatMap { AX.get($0, kAXSelectedTextAttribute) as String? }
-    r.check("AX: a double click in the name field selects Work", selected == "Work", "selected \(selected ?? "nothing")")
-    if typed.value != "Work" { try r.type("Work") }
+    try typeName(r, "Work", "typed over the word a double click selected")
+}
+
+private func typeName(_ r: Run, _ name: String, _ how: String) throws {
+    try r.type(name)
+    try pause(0.2)
+    let field = control(r, "Page name", roles: [kAXTextFieldRole])
+    r.check("AX: the name field reads \(name), \(how)", r.dry ? nil : field?.value == name, field?.summary ?? "no name field")
 }
 
 /// The Dock apps First page offers, by AX identifier.
