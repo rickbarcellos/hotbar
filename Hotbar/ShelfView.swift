@@ -50,6 +50,8 @@ final class ShelfView: NSView, NSDraggingSource {
         case page(Int, PageChange)
         case menuOpened
         case menuClosed
+        /// The page menu's Copy Picture.
+        case copyPicture(Page)
         /// A right-click on the plain page under the header: the icon under it, or nil for empty space (Paper 20p, 20q).
         case contextMenu(Int?, NSEvent)
         case drag(DragEvent)
@@ -57,7 +59,8 @@ final class ShelfView: NSView, NSDraggingSource {
         case fileDragEnded(Int)
         /// A drop to apply; reason is the remove line's reason.
         case edit([Edit], reason: String?)
-        case notice(NoticeAction)
+        /// The notice strip's button, or nil for its ×.
+        case notice(NoticeButton?)
         /// A drag of the header let go, with free placement.
         case moved
         /// The search field opened or its text changed.
@@ -98,13 +101,20 @@ final class ShelfView: NSView, NSDraggingSource {
         case ended(String)
     }
 
-    enum NoticeAction {
-        case showFile, close
+    enum NoticeButton {
+        case showFile, savePicture
+
+        var title: String {
+            switch self {
+            case .showFile: hotbarText("Show File")
+            case .savePicture: hotbarText("Save…")
+            }
+        }
     }
 
     struct Notice {
         let text: String
-        let showsFile: Bool
+        let button: NoticeButton?
     }
 
     static let radius: CGFloat = 24
@@ -179,6 +189,7 @@ final class ShelfView: NSView, NSDraggingSource {
     private let tint = NoActionLayer()
     private let border = NoActionLayer()
     private let pageMenu = NSMenu()
+    private let copyPicture = NSMenuItem(title: "", action: #selector(copyPagePicture), keyEquivalent: "")
     let label = NoActionLayer()
     private let labelText = NoActionTextLayer()
     /// Where an app dragged in from outside will land (Paper 66I-1): a dashed 64 pt tile in the page's accent.
@@ -302,7 +313,7 @@ final class ShelfView: NSView, NSDraggingSource {
 
     /// Checks the committed page in the page menu. Only items that change are touched.
     func syncMenu() {
-        for item in pageMenu.items {
+        for item in pageMenu.items.prefix(pages.count) {
             let state: NSControl.StateValue = item.tag == strip.page ? .on : .off
             if item.state != state { item.state = state }
         }
@@ -677,6 +688,9 @@ final class ShelfView: NSView, NSDraggingSource {
 
     /// The system menu under the title (Paper 5MX-1, 6K9-1), with the chevron pointing up while it's open.
     func popUpPageMenu() {
+        let page = pages[strip.page]
+        copyPicture.title = hotbarText("Copy Picture of “%@”", page.title)
+        copyPicture.isEnabled = page.items.contains { missing[$0.path] == nil }
         strip.setMenuOpen(true)
         onEvent?(.menuOpened)
         pageMenu.popUp(positioning: nil, at: NSPoint(x: 13, y: layout.size.height - 48), in: self)
@@ -687,6 +701,10 @@ final class ShelfView: NSView, NSDraggingSource {
     @objc private func pickPage(_ item: NSMenuItem) {
         guard item.tag != strip.page else { return }
         switchPage(to: item.tag, .menu)
+    }
+
+    @objc private func copyPagePicture() {
+        onEvent?(.copyPicture(pages[strip.page]))
     }
 
     private func buildMenu() {
@@ -703,6 +721,9 @@ final class ShelfView: NSView, NSDraggingSource {
             item.state = index == strip.page ? .on : .off
             pageMenu.addItem(item)
         }
+        pageMenu.addItem(.separator())
+        copyPicture.target = self
+        pageMenu.addItem(copyPicture)
     }
 
     // MARK: Notice
@@ -740,7 +761,7 @@ final class ShelfView: NSView, NSDraggingSource {
         layoutChrome()
     }
 
-    /// One line above the header with Show File and ×. The shelf grows 56 pt upward for it and shrinks back without it.
+    /// One line above the header with a button and ×. The shelf grows 56 pt upward for it and shrinks back without it.
     func setNotice(_ notice: Notice?) {
         self.notice = notice
         noticeView?.removeFromSuperview()
@@ -765,13 +786,13 @@ final class ShelfView: NSView, NSDraggingSource {
         close.action = #selector(closeNotice)
         view.addSubview(close)
         var textRight = close.frame.minX - 8
-        if notice.showsFile {
-            let show = Self.pillButton(hotbarText("Show File"))
-            show.frame.origin = NSPoint(x: close.frame.minX - 8 - show.frame.width, y: (height - show.frame.height) / 2)
-            show.target = self
-            show.action = #selector(showNoticeFile)
-            view.addSubview(show)
-            textRight = show.frame.minX - 12
+        if let button = notice.button {
+            let pill = Self.pillButton(button.title)
+            pill.frame.origin = NSPoint(x: close.frame.minX - 8 - pill.frame.width, y: (height - pill.frame.height) / 2)
+            pill.target = self
+            pill.action = #selector(pressNoticeButton)
+            view.addSubview(pill)
+            textRight = pill.frame.minX - 12
         }
         let text = NSTextField(labelWithString: notice.text)
         text.font = Self.labelFont
@@ -793,11 +814,11 @@ final class ShelfView: NSView, NSDraggingSource {
     }
 
     @objc private func closeNotice() {
-        onEvent?(.notice(.close))
+        onEvent?(.notice(nil))
     }
 
-    @objc private func showNoticeFile() {
-        onEvent?(.notice(.showFile))
+    @objc private func pressNoticeButton() {
+        onEvent?(.notice(notice?.button))
     }
 
     /// A 24 pt rounded button with 12 pt sides, white at 12% (Paper 16's secondary button), or Paper 15's 22 pt Add button

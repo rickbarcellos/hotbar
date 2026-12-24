@@ -34,6 +34,8 @@ final class StateLog {
         case popoverOpened = "popover_opened"
         case popoverClosed = "popover_closed"
         case noticeClosed = "notice_closed"
+        /// Save… wrote the page's picture to path.
+        case pictureSaved = "picture_saved"
         case search
         case searchClosed = "search_closed"
         case filter
