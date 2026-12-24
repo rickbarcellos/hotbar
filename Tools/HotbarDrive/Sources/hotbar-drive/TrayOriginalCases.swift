@@ -334,12 +334,12 @@ private let disks = Case("T10", "file-tray", "A 1 GB file, and a disk image as s
     }
 }
 
-private func questions() -> [Win] { World.windows().filter { ["UserNotificationCenter", "SecurityAgent", "CoreServicesUIAgent"].contains($0.owner) } }
+func questions() -> [Win] { World.windows().filter { ["UserNotificationCenter", "SecurityAgent", "CoreServicesUIAgent"].contains($0.owner) } }
 
-private func asks(_ line: String) -> Bool { line.contains("PROMPTING") }
+func asks(_ line: String) -> Bool { line.contains("PROMPTING") }
 
 /// What the privacy system wrote about an app since a moment, and how much it wrote about everything.
-private func privacyLog(_ bundleID: String, _ pid: Int32, since: Date) -> (lines: [String], all: Int) {
+func privacyLog(_ bundleID: String, _ pid: Int32, since: Date) -> (lines: [String], all: Int) {
     let format = DateFormatter()
     format.dateFormat = "yyyy-MM-dd HH:mm:ss"
     let out = shell("/usr/bin/log", ["show", "--start", format.string(from: since), "--info", "--debug", "--style", "compact", "--predicate", "subsystem == \"com.apple.TCC\""]).out
