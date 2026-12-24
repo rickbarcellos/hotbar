@@ -16,11 +16,14 @@ private func heights(_ r: Run, _ pages: [Fixture.Page]) -> [Double] {
     return pages.map { w?.control($0.title, roles: [kAXButtonRole])?.frame.midY ?? .nan }
 }
 
+/// A height for a check's detail. A row can be missing for a moment while the list changes, and Int(.nan) would crash.
+private func shown(_ y: Double) -> String { y.isNaN ? "missing" : "\(Int(y))" }
+
 /// The pages sit one under another in this order, each in its own row.
 private func inPlace(_ r: Run, _ pages: [Fixture.Page]) -> (ok: Bool?, detail: String) {
     guard !r.dry else { return (nil, "") }
     let y = heights(r, pages)
-    return (zip(y, y.dropFirst()).allSatisfy { abs($1 - $0 - rowHeight) < 1.5 }, zip(pages, y).map { "\($0.title) \(Int($1))" }.joined(separator: ", "))
+    return (zip(y, y.dropFirst()).allSatisfy { abs($1 - $0 - rowHeight) < 1.5 }, zip(pages, y).map { "\($0.title) \(shown($1))" }.joined(separator: ", "))
 }
 
 /// In place and at rest: two readings in a row agree, since a spring also passes through its place on the way.
@@ -97,7 +100,7 @@ private let livelyDrag = Case("K9", "settings", "A dragged page lands where it's
         let held = r.dry ? [] : heights(r, pages)
         r.check("AX: \(fifth.title) is under the pointer and the pages it passed are a row lower", r.dry ? nil :
                     abs(held[4] - Input.pointer().y) < 8 && [1, 2, 3].allSatisfy { abs(held[$0] - before[$0] - rowHeight) < 1.5 } && [0, 5].allSatisfy { abs(held[$0] - before[$0]) < 1.5 },
-                "before \(before.map { Int($0) }), held \(held.map { Int($0) }), pointer \(point(Input.pointer()))")
+                "before \(before.map(shown)), held \(held.map(shown)), pointer \(point(Input.pointer()))")
         r.check("app log: nothing is saved while it's held", r.dry ? nil : !r.events(since: m).contains { $0.reason == "page_moved" }, saw(r, m))
         r.observe("held")
         try r.input.mouseUp()
@@ -184,7 +187,7 @@ private let plainDrag = Case("K11", "settings", "With Reduce Motion a dragged pa
         let held = r.dry ? [] : heights(r, pages)
         r.check("AX: \(fifth.title) is under the pointer and the pages it passed are a row lower at once", r.dry ? nil :
                     abs(held[4] - Input.pointer().y) < 1.5 && [1, 2, 3].allSatisfy { abs(held[$0] - before[$0] - rowHeight) < 0.6 } && [0, 5].allSatisfy { abs(held[$0] - before[$0]) < 0.6 },
-                "before \(before.map { Int($0) }), held \(held.map { Int($0) }), pointer \(point(Input.pointer()))")
+                "before \(before.map(shown)), held \(held.map(shown)), pointer \(point(Input.pointer()))")
         let pills = r.dry ? [] : [fifth, sixth].compactMap { pill(r.settingsWindow, $0)?.frame.midX }
         r.check("AX: \(fifth.title)'s shortcut stays in its column beside a scroll bar", r.dry ? nil : pills.count == 2 && abs(pills[0] - pills[1]) < 1, "\(pills)")
         r.observe("held")
