@@ -179,6 +179,17 @@ private func dockApps(_ r: Run) -> [AXUIElement] {
     return AX.all(w.ax, depth: 20) { ((AX.get($0, kAXIdentifierAttribute) as String?) ?? "").hasPrefix("onboarding.dock.") }
 }
 
+/// First page opens on a choice of three. Make my own leads to the page's name and apps.
+private func makeMyOwn(_ r: Run) throws {
+    expectPrimary(r, "Continue", enabled: false)
+    try press(r, "Make my own")
+    try pause(0.3)
+    try press(r, "Continue")
+    try pause(0.4)
+    r.check("AX: Make my own shows First page", r.dry ? nil : r.onboardingWindow?.has("First page") == true, "texts \(r.onboardingWindow?.texts.prefix(30) ?? [])")
+    r.check("AX: the page's name is ready to type", r.dry ? nil : World.focused()["role"] as? String == kAXTextFieldRole, "\(World.focused())")
+}
+
 /// Paper 3c: the well's third app dragged onto the first cell lands there, and the (now) second dragged up out of the
 /// well comes off the page. Cells sit 66 pt apart in rows of six, the + tile right after the apps.
 private func reorderAndDragOut(_ r: Run, _ bundles: [String]) throws {
@@ -249,8 +260,9 @@ private let walkthrough = Case("O1", "onboarding", "First run on a fresh library
         try tryShortcut(r)
         try numberKeysOff(r)
         var m = r.mark()
-        try proceed(r, to: "firstPage", title: "First page")
+        try proceed(r, to: "firstPage", title: "Pages")
         try expectAnswer(r, "number_keys=off", since: m)
+        try makeMyOwn(r)
         expectPrimary(r, "Continue", enabled: false)
         let field = control(r, "Page name", roles: [kAXTextFieldRole])
         r.check("AX: the empty name field's placeholder is Page name", r.dry ? nil : field.map { $0.value.isEmpty && $0.placeholder == "Page name" }, field?.summary ?? "no name field")
@@ -385,12 +397,18 @@ private let skips = Case("O2", "onboarding", "Skipping leaves no shortcut and an
         try getStarted(r)
         var m = r.mark()
         try press(r, "Skip")
-        try expectStep(r, "firstPage", title: "First page", since: m)
+        try expectStep(r, "firstPage", title: "Pages", since: m)
         try expectAnswer(r, "shortcut=none", since: m)
         try expectSaved(r, since: m)
         r.check("outside: the library has no toggle", r.dry ? nil : toggle(r) == nil, "toggleShortcut \(toggle(r).map { "\($0)" } ?? "none")")
+        try makeMyOwn(r)
         if let name = control(r, "Page name") { try r.click(name, "Page name", in: r.onboardingWindow, on: .window) }
         try r.type("Gone")
+        try pause(0.2)
+        r.check("AX: the name field reads Gone", r.dry ? nil : control(r, "Page name", roles: [kAXTextFieldRole])?.value == "Gone", "\(control(r, "Page name", roles: [kAXTextFieldRole])?.summary ?? "no name field")")
+        r.check("AX: Make my own has no Skip", r.dry ? nil : control(r, "Skip") == nil, "")
+        try press(r, "Back")
+        try pause(0.3)
         m = r.mark()
         try press(r, "Skip")
         try expectStep(r, "icon", title: "Icon", since: m)
@@ -430,7 +448,8 @@ private let resume = Case("O3", "onboarding", "Quitting partway and relaunching 
         try getStarted(r)
         try useRecommended(r)
         try numberKeysOff(r)
-        try proceed(r, to: "firstPage", title: "First page")
+        try proceed(r, to: "firstPage", title: "Pages")
+        try makeMyOwn(r)
         if let name = control(r, "Page name") { try r.click(name, "Page name", in: r.onboardingWindow, on: .window) }
         try r.type("Mid")
         var m = r.mark()
@@ -537,7 +556,7 @@ private func setUpToDone(_ r: Run, _ id: String) throws -> (file: URL, shelf: St
     try getStarted(r)
     var m = r.mark()
     try press(r, "Skip")
-    try expectStep(r, "firstPage", title: "First page", since: m)
+    try expectStep(r, "firstPage", title: "Pages", since: m)
     try expectAnswer(r, "shortcut=none", since: m)
     m = r.mark()
     try press(r, "Skip")
@@ -752,4 +771,271 @@ private let updated = Case("U8", "updates", "Updated from 1.0.1, a window tells 
     }
 }
 
-let onboardingCases: [Case] = [walkthrough, skips, resume, recorder, askTurnOn, askLater, updatedAndAsks, updated]
+// MARK: Organize for me (First page)
+
+private let privacyLine = "Hotbar looks at your apps and how often you open them. That stays on your Mac. No tracking."
+private let dockLine = "Not much history yet, so this starts from your Dock."
+
+/// The onboarding window's elements whose AX identifier starts with prefix, in AX order.
+private func elements(_ r: Run, _ prefix: String, title: String = windowTitle) -> [(id: String, el: AXUIElement, frame: CGRect)] {
+    guard !r.dry, let w = r.hotbarWindows.first(where: { $0.title == title }) else { return [] }
+    return AX.all(w.ax, depth: 24) { ((AX.get($0, kAXIdentifierAttribute) as String?) ?? "").hasPrefix(prefix) }.compactMap { el in
+        guard let id: String = AX.get(el, kAXIdentifierAttribute), let frame = AX.frame(el) else { return nil }
+        return (id, el, frame)
+    }
+}
+
+private func clickElement(_ r: Run, _ id: String, title: String = windowTitle) throws {
+    guard !r.dry else { return r.record("would-click-element", ["id": id]) }
+    guard let hit = elements(r, id, title: title).first(where: { $0.id == id }) else { return r.check("AX: \(id) is there", false, "not in the window") }
+    try r.click(CGPoint(x: hit.frame.midX, y: hit.frame.midY), on: .window)
+}
+
+/// The shown page's apps, by bundle ID, in grid order.
+private func shownApps(_ r: Run, title: String = windowTitle) -> [String] {
+    elements(r, "onboarding.pages.app.", title: title).sorted { ($0.frame.minY.rounded(), $0.frame.minX) < ($1.frame.minY.rounded(), $1.frame.minX) }
+        .map { String($0.id.dropFirst("onboarding.pages.app.".count)) }
+}
+
+/// Continue from the offer: the read starts only then, and the pages follow. Returns made's reason and page count.
+private func makePages(_ r: Run, _ version: String) throws -> (basis: String, pages: Int) {
+    let m = r.mark()
+    try press(r, "Continue")
+    let read = try r.next("onboarding_organize", since: m, timeout: 3) { $0.reason == "read" }
+    r.check("app log: reading starts with Continue", read != nil, read?.summary ?? saw(r, m))
+    let made = try r.next("onboarding_organize", since: m, timeout: 15) { $0.reason?.hasPrefix("made:\(version):") == true }
+    r.check("app log: the pages are made", made != nil, made?.summary ?? saw(r, m))
+    if let read, let made { r.note("\(version): read and sorted in \((made.tNs - read.tNs) / 1_000_000) ms") }
+    try pause(0.5)
+    let rows = elements(r, "onboarding.pages.row.")
+    r.check("AX: Your pages lists what was made", r.dry ? nil : r.onboardingWindow?.has("Your pages") == true && rows.count == made?.index, "\(rows.count) rows, texts \(r.onboardingWindow?.texts.prefix(20) ?? [])")
+    return (made?.reason?.split(separator: ":").last.map(String.init) ?? "", made?.index ?? 0)
+}
+
+/// Every page's apps, by bundle ID, shown in turn. None holds more than 24.
+private func checkPages(_ r: Run, _ what: String) throws -> [[String]] {
+    var pages: [[String]] = []
+    var listed: [Int] = []
+    for row in elements(r, "onboarding.pages.row.").sorted(by: { $0.id.localizedStandardCompare($1.id) == .orderedAscending }) {
+        try clickElement(r, row.id)
+        let count = Int(((AX.get(row.el, kAXValueAttribute) as String?) ?? "").prefix { $0.isNumber }) ?? -1
+        var shown: [String] = []
+        _ = try waitUntil(1.5) { shown = shownApps(r); return shown.count == count }
+        pages.append(shown)
+        listed.append(count)
+    }
+    r.check("AX: \(what): every page shows as many apps as the list says", r.dry ? nil : pages.map(\.count) == listed, "shown \(pages.map(\.count)), listed \(listed)")
+    let all = pages.flatMap { $0 }
+    r.check("AX: \(what): 24 apps or fewer on every page", r.dry ? nil : !pages.isEmpty && pages.allSatisfy { $0.count <= 24 },
+            "counts \(pages.map(\.count))")
+    r.note("\(what): \(all.count) apps, by page \(pages.map(\.count))")
+    return pages
+}
+
+/// Nothing asked for a permission: no prompt on screen, and no TCC question logged for Hotbar since start.
+private func expectNoPermissionQuestion(_ r: Run, since start: Date) {
+    guard !r.dry else { return r.check("outside: no permission question", nil) }
+    let askers: Set<String> = ["UserNotificationCenter", "universalAccessAuthWarn", "SecurityAgent", "CoreServicesUIAgent"]
+    let prompts = World.windows(pid: nil).filter { askers.contains($0.owner) }
+    r.check("outside: no permission window on screen", prompts.isEmpty, "\(prompts.map(\.owner))")
+    let seconds = Int(Date().timeIntervalSince(start)) + 5
+    let log = Process()
+    let pipe = Pipe()
+    log.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+    log.arguments = ["show", "--last", "\(seconds)s", "--style", "compact", "--predicate",
+                     "subsystem == \"com.apple.TCC\" AND eventMessage CONTAINS \"PROMPTING\" AND eventMessage CONTAINS \"\(r.s.bundleID)\""]
+    log.standardOutput = pipe
+    log.standardError = FileHandle.nullDevice
+    guard (try? log.run()) != nil else { return r.note("log show didn't run, so only the screen was checked for a permission question.") }
+    let lines = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").filter { $0.contains(r.s.bundleID) }
+    log.waitUntilExit()
+    r.check("outside: macOS logged no permission question for Hotbar", lines.isEmpty, "\(lines.prefix(3))")
+}
+
+private func toFirstPage(_ r: Run, _ id: String) throws -> URL {
+    let file = try firstRun(r, id)
+    try getStarted(r)
+    try useRecommended(r)
+    try numberKeysOff(r)
+    try proceed(r, to: "firstPage", title: "Pages")
+    return file
+}
+
+// O5: nothing is read until Continue; Most used and All apps make pages with no permission question; the pages change and
+// undo; Continue writes exactly what's shown; Back keeps the edits; Skip then leaves one empty page.
+private let organize = Case("O5", "onboarding", "Organize makes pages only after a choice, lets people fix them, and writes what's shown", blocked: standIn) { r in
+    try r.restoringFixture(freshDefaults: true) {
+        let start = Date(), launched = r.mark()
+        _ = try toFirstPage(r, "O5")
+        r.check("AX: the privacy line, word for word", r.dry ? nil : r.onboardingWindow?.has(privacyLine) == true, "texts \(r.onboardingWindow?.texts ?? [])")
+        r.check("AX: Most used is recommended, beside All apps and Make my own, with Skip",
+                r.dry ? nil : ["Most used, recommended", "All apps", "Make my own", "Skip"].allSatisfy { control(r, $0, roles: [kAXButtonRole]) != nil },
+                "texts \(r.onboardingWindow?.texts ?? [])")
+        expectPrimary(r, "Continue", enabled: false)
+        r.observe("offer")
+        try press(r, "Most used, recommended")
+        try pause(0.5)
+        expectPrimary(r, "Continue", enabled: true)
+        r.check("app log: nothing was read, even with Most used picked", r.dry ? nil : !r.events(since: launched).contains { $0.event == "onboarding_organize" }, saw(r, launched))
+        r.observe("offer picked")
+
+        let most = try makePages(r, "mostUsed")
+        r.check("AX: with little history it says it starts from the Dock, and otherwise counts the apps",
+                r.dry ? nil : r.onboardingWindow?.has(dockLine) == (most.basis == "dock"), "basis \(most.basis), texts \(r.onboardingWindow?.texts.prefix(12) ?? [])")
+        r.note("Most used was made from \(most.basis)")
+        _ = try checkPages(r, "most used")
+        try clickElement(r, "onboarding.pages.row.0")
+        r.observe("most used")
+
+        try press(r, "Back")
+        try pause(0.4)
+        r.check("AX: Back returns to the choice", r.dry ? nil : control(r, "All apps", roles: [kAXButtonRole]) != nil, "")
+        try press(r, "All apps")
+        try pause(0.3)
+        let all = try makePages(r, "allApps")
+        expectNoPermissionQuestion(r, since: start)
+        var pages = try checkPages(r, "all apps")
+        r.check("AX: All apps makes more than one page", r.dry ? nil : all.pages > 1, "\(all.pages) pages")
+        try clickElement(r, "onboarding.pages.row.0")
+        try pause(0.2)
+        r.observe("all apps")
+        guard r.dry || pages.count > 1 && pages[0].count > 2 else { return }
+
+        // Drag to another page, then take it back.
+        let before = r.dry ? [] : pages[0]
+        if let from = elements(r, "onboarding.pages.app.\(before.first ?? "")").first, let to = elements(r, "onboarding.pages.row.1").first {
+            let start = r.onboardingWindow?.frame.origin
+            let a = CGPoint(x: from.frame.midX, y: from.frame.midY), b = CGPoint(x: to.frame.midX, y: to.frame.midY)
+            try r.input.move(to: a)
+            try r.input.mouseDown(at: a)
+            try r.input.drag(to: CGPoint(x: a.x - 12, y: a.y + 6), duration: 0.1)
+            try r.input.drag(to: b, duration: 0.4)
+            try r.input.hold(0.3)
+            r.observe("drag to a page")
+            try r.input.mouseUp()
+            try pause(0.4)
+            expectWindow(r, "dragging an app leaves the window where it was", from: start, by: 0)
+            r.check("AX: the drag moved the app off this page", shownApps(r) == Array(before.dropFirst()), "\(shownApps(r).count) of \(before.count) left")
+            r.observe("moved, with Undo")
+            try press(r, "Undo")
+            try pause(0.4)
+            r.check("AX: Undo puts it back where it was", shownApps(r) == before, "")
+        }
+
+        // The app's menu.
+        try clickElement(r, "onboarding.pages.app.\(before.dropFirst().first ?? "")")
+        try pause(0.4)
+        let menu = r.pageMenuItems()
+        r.check("AX: an app's menu moves or removes it", r.dry ? nil : menu.contains { $0.title == "Remove" } && menu.count > 2, "\(menu.map(\.title))")
+        r.observe("app menu")
+        if let remove = menu.first(where: { $0.title == "Remove" })?.frame { try r.input.click(at: CGPoint(x: remove.midX, y: remove.midY)) }
+        try pause(0.4)
+        r.check("AX: Remove takes it off", r.dry ? nil : shownApps(r) == before.filter { $0 != before[1] }, "\(shownApps(r).count) left")
+
+        // It's now on no page, so + offers it.
+        if r.dry || !elements(r, "onboarding.pages.add").isEmpty {
+            try clickElement(r, "onboarding.pages.add")
+            try pause(0.5)
+            r.observe("add apps")
+            let offered = r.dry ? [] : AX.all(AXUIElementCreateApplication(r.targetPID), depth: 24) { ((AX.get($0, kAXIdentifierAttribute) as String?) ?? "").hasPrefix("onboarding.pages.offer.") }
+            r.check("AX: + offers only apps on no page", r.dry ? nil : offered.count == 1, "\(offered.count) offered")
+            if let frame = offered.first.flatMap(AX.frame) { try r.input.click(at: CGPoint(x: frame.midX, y: frame.midY)) }
+            try pause(0.3)
+            try r.input.press("esc")
+            try pause(0.3)
+            r.check("AX: the app is back, at the end", r.dry ? nil : shownApps(r).last == before[1], "")
+        }
+
+        // Rename, a new page, and removing it.
+        try clickElement(r, "onboarding.pages.name")
+        try r.panelKey("cmd+a")
+        try r.type("Draft")
+        try pause(0.2)
+        // A double click selects the word, so typing replaces it only if the click reaches the field.
+        if let field = elements(r, "onboarding.pages.name").first { try r.click(CGPoint(x: field.frame.minX + 12, y: field.frame.midY), on: .window, count: 2) }
+        try pause(0.3)
+        try r.type("Daily")
+        try r.panelKey("return")
+        try pause(0.3)
+        r.check("AX: the page is renamed in the list", r.dry ? nil : r.onboardingWindow?.controls.contains { $0.label.hasPrefix("Daily") } == true, "texts \(r.onboardingWindow?.texts.prefix(20) ?? [])")
+        try clickElement(r, "onboarding.pages.new")
+        try pause(0.3)
+        try r.type("Travel")
+        try r.panelKey("return")
+        try pause(0.3)
+        r.check("AX: a new page is ready to name", r.dry ? nil : r.onboardingWindow?.controls.contains { $0.label.hasPrefix("Travel") } == true, "texts \(r.onboardingWindow?.texts.prefix(20) ?? [])")
+        r.observe("new page")
+        try clickElement(r, "onboarding.pages.remove")
+        try pause(0.3)
+        r.check("AX: Remove page takes it away", r.dry ? nil : elements(r, "onboarding.pages.row.").count == all.pages, "")
+
+        pages = try checkPages(r, "edited")
+        var m = r.mark()
+        try proceed(r, to: "icon", title: "Icon")
+        try expectAnswer(r, "pages=\(all.pages)", since: m)
+        try expectSaved(r, since: m)
+        let written = (libraryJSON(r)["pages"] as? [[String: Any]]) ?? []
+        let ids = written.map { ($0["items"] as? [[String: Any]])?.compactMap { $0["bundleID"] as? String } ?? [] }
+        r.check("outside: the library holds exactly the pages shown", r.dry ? nil : ids == pages && written.first?["title"] as? String == "Daily",
+                "pages \(ids.map(\.count)), shown \(pages.map(\.count))")
+        let paths = written.flatMap { ($0["items"] as? [[String: Any]])?.compactMap { $0["path"] as? String } ?? [] }
+        r.check("outside: no app is on two pages", r.dry ? nil : Set(paths).count == paths.count, "\(paths.count) apps, \(Set(paths).count) different")
+        m = r.mark()
+        try press(r, "Back")
+        try expectStep(r, "firstPage", title: "Your pages", since: m)
+        r.check("AX: Back keeps every edit", r.dry ? nil : r.onboardingWindow?.controls.contains { $0.label.hasPrefix("Daily") } == true, "")
+        try press(r, "Back")
+        try pause(0.3)
+        m = r.mark()
+        try press(r, "Skip")
+        try expectStep(r, "icon", title: "Icon", since: m)
+        try expectAnswer(r, "first_page=skipped", since: m)
+        try expectSaved(r, since: m)
+        let left = (libraryJSON(r)["pages"] as? [[String: Any]]) ?? []
+        r.check("outside: Skip leaves one empty Untitled page", r.dry ? nil : left.count == 1 && left[0]["title"] as? String == "Untitled" && ((left[0]["items"] as? [Any])?.isEmpty ?? true),
+                "\(left.count) pages")
+        expectNoPermissionQuestion(r, since: start)
+    }
+}
+
+// O6: the same screens in Brazilian Portuguese, for their words and their pictures.
+private let organizePT = Case("O6", "onboarding", "Organize in Brazilian Portuguese", blocked: standIn) { r in
+    let title = "Boas-vindas ao Hotbar"
+    @MainActor func window() -> HotbarWindow? { r.dry ? nil : r.hotbarWindows.first { $0.title == title } }
+    @MainActor func pick(_ name: String) throws {
+        let w = window()
+        try r.click(w?.control(name, roles: [kAXButtonRole]), name, in: w, on: .window)
+        try pause(0.4)
+    }
+    @MainActor func shows(_ texts: [String], _ what: String) {
+        let w = window()
+        r.check("AX: \(what)", r.dry ? nil : texts.allSatisfy { w?.has($0) == true }, "texts \(w?.texts.prefix(30) ?? [])")
+        r.observe(what)
+    }
+    try r.restoringFixture(freshDefaults: true) {
+        _ = try r.relaunch("O6", freshDefaults: true, languages: ["pt-BR", "en-US"]) { _ in }
+        try front(r, { $0.hotbarWindows.first { $0.title == title } })
+        try pick("Começar")
+        try pick("Pular")
+        shows(["Páginas", "Mais usados, sugerido", "Todos os apps", "Montar do zero",
+               "O Hotbar vê seus apps e com que frequência você os abre. Isso fica no seu Mac. Sem rastreamento."], "pt offer")
+        for (name, what) in [("Mais usados, sugerido", "pt most used"), ("Todos os apps", "pt all apps")] {
+            try pick(name)
+            let m = r.mark()
+            try pick("Continuar")
+            _ = try r.next("onboarding_organize", since: m, timeout: 15) { $0.reason?.hasPrefix("made:") == true }
+            try pause(0.6)
+            shows(["Suas páginas"], what)
+            if what == "pt most used" { try pick("Voltar") }
+        }
+        if let app = elements(r, "onboarding.pages.app.", title: title).first {
+            try r.click(CGPoint(x: app.frame.midX, y: app.frame.midY), on: .window)
+            try pause(0.4)
+            r.check("AX: the app's menu is in Portuguese", r.pageMenuItems().contains { $0.title == "Remover" }, "\(r.pageMenuItems().map(\.title))")
+            r.observe("pt app menu")
+            try r.input.press("esc")
+        }
+    }
+}
+
+let onboardingCases: [Case] = [walkthrough, skips, resume, recorder, organize, organizePT, askTurnOn, askLater, updatedAndAsks, updated]

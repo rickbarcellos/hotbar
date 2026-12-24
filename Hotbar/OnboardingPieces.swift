@@ -310,6 +310,16 @@ final class FanView: NSView {
     }
 }
 
+/// The desktop behind a picture tile.
+struct PictureWallpaper: View {
+    var body: some View {
+        LinearGradient(colors: [Color(red: 0x6F / 255, green: 0x97 / 255, blue: 0xB3 / 255),
+                                Color(red: 0x23 / 255, green: 0x41 / 255, blue: 0x5A / 255),
+                                Color(red: 0x0C / 255, green: 0x18 / 255, blue: 0x24 / 255)],
+                       startPoint: UnitPoint(x: 0.25, y: 0.07), endPoint: UnitPoint(x: 0.75, y: 0.93))
+    }
+}
+
 /// One of Placement's five picture tiles (Paper aN8G): a wallpaper with the menu bar, the Dock and Hotbar's icon on it
 /// where a Dock placement aligns to, and the shelf where the option puts it. On a side Dock the picture's Dock turns.
 struct PlacementPicture: View {
@@ -320,10 +330,7 @@ struct PlacementPicture: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [Color(red: 0x6F / 255, green: 0x97 / 255, blue: 0xB3 / 255),
-                                    Color(red: 0x23 / 255, green: 0x41 / 255, blue: 0x5A / 255),
-                                    Color(red: 0x0C / 255, green: 0x18 / 255, blue: 0x24 / 255)],
-                           startPoint: UnitPoint(x: 0.25, y: 0.07), endPoint: UnitPoint(x: 0.75, y: 0.93))
+            PictureWallpaper()
             Rectangle().fill(Color.black.opacity(0.35)).frame(width: Self.size.width, height: 4)
             dock
             if case .dock = placement { icon }

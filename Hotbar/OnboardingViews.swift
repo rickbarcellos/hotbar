@@ -12,9 +12,10 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 44)
             content
-                .padding(.top, model.step == .welcome ? 48 : 20)
+                .padding(.top, model.step == .welcome ? 48 : showsPages ? 8 : 20)
                 .padding(.horizontal, 48)
-                .padding(.bottom, model.step == .welcome ? 40 : 24)
+                .padding(.bottom, model.step == .welcome ? 40 : showsPages ? 4 : 24)
+                .zIndex(1)
             footer
         }
         .frame(width: 600)
@@ -31,6 +32,9 @@ struct OnboardingView: View {
         .foregroundStyle(OnboardingStyle.label)
     }
 
+    /// The pages made fill the window, so that screen sits tighter than the rest.
+    private var showsPages: Bool { model.step == .firstPage && model.draft.firstPageScreen == .pages }
+
     private var wash: Colorway? {
         switch model.step {
         case .welcome: .original
@@ -43,7 +47,12 @@ struct OnboardingView: View {
         switch model.step {
         case .welcome: WelcomeStep(model: model)
         case .shortcut: ShortcutStep(model: model)
-        case .firstPage: FirstPageStep(model: model)
+        case .firstPage:
+            switch model.draft.firstPageScreen {
+            case .offer: OfferStep(model: model)
+            case .pages: OrganizedStep(model: model)
+            case .own: FirstPageStep(model: model)
+            }
         case .icon: IconStep(model: model)
         case .look: LookStep(model: model)
         case .placement: PlacementStep(model: model)
@@ -57,7 +66,7 @@ struct OnboardingView: View {
             StepDots(step: model.step)
             Spacer()
             HStack(spacing: 8) {
-                if model.step.skippable {
+                if model.canSkip {
                     Button("Skip") { model.skip() }
                         .buttonStyle(PillButtonStyle(kind: .plain))
                         .accessibilityIdentifier("onboarding.skip")
@@ -69,14 +78,14 @@ struct OnboardingView: View {
                 }
                 Button(primaryTitle) { model.proceed() }
                     .buttonStyle(PillButtonStyle(kind: .primary))
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(model.isNaming ? nil : .defaultAction)
                     .disabled(!model.canContinue)
                     .accessibilityIdentifier("onboarding.primary")
             }
         }
         .padding(.leading, 28)
         .padding(.trailing, 24)
-        .frame(height: 80)
+        .frame(height: showsPages ? 68 : 80)
     }
 
     private var primaryTitle: String {
@@ -101,7 +110,10 @@ struct StepHeader: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("onboarding.title")
             if let detail {
-                Text(detail).font(.system(size: 13)).foregroundStyle(OnboardingStyle.grey300)
+                Text(detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(OnboardingStyle.grey300)
+                    .accessibilityIdentifier("onboarding.detail")
             }
         }
     }
@@ -262,6 +274,44 @@ struct ShortcutStep: View {
 
 // MARK: 3 First page
 
+/// Three ways to get pages.
+struct OfferStep: View {
+    let model: OnboardingModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StepHeader(title: hotbarText("Pages"), detail: hotbarText("Hotbar can set them up for you."))
+            PagesOffer(pick: model.draft.pick, choose: model.choose)
+                .padding(.top, 28)
+        }
+    }
+}
+
+/// The pages Organize made, to fix before accepting.
+struct OrganizedStep: View {
+    let model: OnboardingModel
+
+    var body: some View {
+        if let organized = model.draft.organized {
+            VStack(spacing: 16) {
+                StepHeader(title: hotbarText("Your pages"), detail: detail(organized))
+                ArrangementEditor(
+                    arrangement: Binding(get: { model.draft.organized?.arrangement ?? organized.arrangement },
+                                         set: { model.draft.organized?.arrangement = $0 }),
+                    apps: model.apps)
+            }
+        }
+    }
+
+    private func detail(_ organized: Onboarding.Draft.Organized) -> String {
+        let pages = organized.arrangement.pages
+        let apps = pages.map(\.items.count).reduce(0, +)
+        if organized.basis == .dock, apps > 0 { return hotbarText("Not much history yet, so this starts from your Dock.") }
+        return hotbarText("%@ on %@.", appCount(apps), pages.count == 1 ? hotbarText("1 page") : hotbarText("%@ pages", String(pages.count)))
+    }
+}
+
+/// Their own first page, named and filled by hand.
 struct FirstPageStep: View {
     let model: OnboardingModel
     @FocusState private var naming: Bool
@@ -506,7 +556,7 @@ struct AppIcon: View {
         return image
     }
 
-    static func name(_ path: String) -> String {
+    nonisolated static func name(_ path: String) -> String {
         FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
     }
 }

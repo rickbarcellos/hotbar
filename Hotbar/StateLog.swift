@@ -57,6 +57,9 @@ final class StateLog {
         case onboardingTrial = "onboarding_trial"
         /// First page's well: reason moved (index is where the app landed) or removed (dragged out).
         case onboardingWell = "onboarding_well"
+        /// First page's pages: reason read when it starts reading this Mac's apps, then made:<version>:<basis> with index
+        /// the number of pages. Never a name.
+        case onboardingOrganize = "onboarding_organize"
         case onboardingClosed = "onboarding_closed"
         /// The update window: reason setup (the question after Done), launch (the question for a copy set up but never
         /// answered), updated (the news of an update) or updated_question (both).

@@ -31,6 +31,11 @@ public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// What First page shows: the three ways to get pages, the pages made for them, or the page they make.
+public enum FirstPageScreen: String, Codable, Sendable {
+    case offer, pages, own
+}
+
 /// Where the user is in onboarding, saved in UserDefaults after every move, so quitting partway resumes there.
 public enum OnboardingRecord: Hashable, Sendable {
     case at(OnboardingStep)
@@ -63,6 +68,7 @@ public enum Onboarding {
     /// (6c aUSY).
     public static let recommendedNumberKeys = false
     public static let recommendedStayOpen = StayOpen.standard
+    public static let recommendedPick = PagesPick.mostUsed
     /// The first page's title when it's skipped or before it's named: Settings' name for a new page.
     public static let untitled = hotbarText("Untitled")
     /// How long Try it waits after the shortcut's modifiers go down before saying the press didn't come through.
@@ -85,12 +91,27 @@ public enum Onboarding {
         Library(emptyPage: untitled)
     }
 
-    /// Whether Continue is on: the shortcut needs one, the first page a name, and the picks a pick.
+    /// The First page screen that Continue on the offer leads to.
+    public static func screen(for pick: PagesPick) -> FirstPageScreen {
+        pick.version == nil ? .own : .pages
+    }
+
+    /// Whether Skip shows: on a step that has it and, on First page, only on the offer.
+    public static func canSkip(_ step: OnboardingStep, draft: Draft) -> Bool {
+        step.skippable && (step != .firstPage || draft.firstPageScreen == .offer)
+    }
+
+    /// Whether Continue is on: the shortcut needs one, the offer and the picks a pick, and a page of their own a name.
     public static func canContinue(_ step: OnboardingStep, library: Library, draft: Draft) -> Bool {
         switch step {
         case .welcome, .login, .done: true
         case .shortcut: library.toggleShortcut != nil && draft.numberKeys != nil
-        case .firstPage: !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .firstPage:
+            switch draft.firstPageScreen {
+            case .offer: draft.pick != nil
+            case .pages: true
+            case .own: !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
         case .icon: draft.icon != nil
         case .look: draft.opacity != nil
         case .placement: draft.placement != nil && draft.stayOpen != nil
@@ -107,9 +128,29 @@ public enum Onboarding {
         public var placement: Placement?
         public var numberKeys: Bool?
         public var stayOpen: StayOpen?
+        public var pick: PagesPick?
+        /// The First page screen that was left; nil in a draft from before there were three.
+        public var screen: FirstPageScreen?
+        public var organized: Organized?
+        /// The pages First page has written, which its next answer replaces; nil before its first.
+        public var written: [PageID]?
+
+        /// The pages Organize made, with every edit since.
+        public struct Organized: Hashable, Codable, Sendable {
+            public let version: Organize.Version
+            public let basis: Organize.Basis
+            public var arrangement: PageArrangement
+
+            public init(version: Organize.Version, basis: Organize.Basis, arrangement: PageArrangement) {
+                self.version = version
+                self.basis = basis
+                self.arrangement = arrangement
+            }
+        }
 
         public init(title: String = "", apps: [AppRef] = [], icon: Colorway? = nil, opacity: Double? = nil, placement: Placement? = nil,
-                    numberKeys: Bool? = nil, stayOpen: StayOpen? = nil) {
+                    numberKeys: Bool? = nil, stayOpen: StayOpen? = nil, pick: PagesPick? = nil, screen: FirstPageScreen? = nil,
+                    organized: Organized? = nil, written: [PageID]? = nil) {
             self.title = title
             self.apps = apps
             self.icon = icon
@@ -117,6 +158,19 @@ public enum Onboarding {
             self.placement = placement
             self.numberKeys = numberKeys
             self.stayOpen = stayOpen
+            self.pick = pick
+            self.screen = screen
+            self.organized = organized
+            self.written = written
+        }
+
+        /// The First page screen to show. A page already started before there were three goes on where it was.
+        public var firstPageScreen: FirstPageScreen {
+            switch screen {
+            case .pages where organized == nil: .offer
+            case let screen?: screen
+            case nil: title.isEmpty && apps.isEmpty ? .offer : .own
+            }
         }
 
         /// The saved draft, or an empty one when there's none or it can't be read.
@@ -180,6 +234,8 @@ public enum Onboarding {
         /// Skip on Shortcuts: no toggle and number keys off.
         case skipShortcuts
         case firstPage(title: String, apps: [AppRef])
+        /// The pages Organize made, as arranged.
+        case pages([Page])
         case skipFirstPage
         case icon(Colorway)
         case opacity(Double)
@@ -188,10 +244,10 @@ public enum Onboarding {
         case stayOpen(StayOpen)
     }
 
-    /// The edits an answer makes, which `Library.apply` takes as one all-or-nothing batch. The first page keeps its id
-    /// and shortcut; its apps become the picked ones, in pick order, at most 24 and each path once.
-    public static func edits(for answer: Answer, in library: Library) -> [Edit] {
-        let page = library.pages[0]
+    /// The edits an answer makes, which `Library.apply` takes as one all-or-nothing batch. First page's answers replace
+    /// the pages it owns, given what it has `written`, and leave every other page alone. The first keeps its id and
+    /// shortcut; its apps become the picked ones, in pick order, at most 24 and each path once.
+    public static func edits(for answer: Answer, in library: Library, written: [PageID]? = nil) -> [Edit] {
         switch answer {
         case let .shortcut(shortcut):
             return [.setToggleShortcut(shortcut)]
@@ -201,9 +257,11 @@ public enum Onboarding {
             return [.setToggleShortcut(nil), .setSettings(settings)]
         case let .firstPage(title, apps):
             let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return pageEdits(page, title: trimmed.isEmpty ? untitled : trimmed, apps: apps)
+            return firstPageEdits([Page(title: trimmed.isEmpty ? untitled : trimmed, items: apps)], in: library, written: written)
+        case let .pages(pages):
+            return firstPageEdits(pages, in: library, written: written)
         case .skipFirstPage:
-            return pageEdits(page, title: untitled, apps: [])
+            return firstPageEdits([Page(title: untitled)], in: library, written: written)
         case let .icon(colorway):
             var settings = library.settings
             settings.icon = colorway
@@ -227,9 +285,62 @@ public enum Onboarding {
         }
     }
 
-    private static func pageEdits(_ page: Page, title: String, apps: [AppRef]) -> [Edit] {
-        var seen: Set<String> = []
-        let wanted = apps.filter { seen.insert($0.path).inserted }.prefix(Page.capacity)
+    /// The pages in the library that First page may replace: those it wrote, or the first before it has written any.
+    private static func owned(in library: Library, written: [PageID]?) -> [PageID] {
+        let ids = library.pages.map(\.id)
+        return written.map { written in ids.filter(written.contains) } ?? [ids[0]]
+    }
+
+    /// The pages someone made elsewhere, in Settings, which First page leaves alone.
+    public static func otherPages(in library: Library, written: [PageID]?) -> [Page] {
+        let owned = owned(in: library, written: written)
+        return library.pages.filter { !owned.contains($0.id) }
+    }
+
+    /// The pages First page owns once `edits` are applied, for `Draft.written`.
+    public static func written(by edits: [Edit], in library: Library, before written: [PageID]?) -> [PageID] {
+        edits.reduce(into: owned(in: library, written: written)) { ids, edit in
+            switch edit {
+            case let .addPage(page, _): ids.append(page.id)
+            case let .removePage(id): ids.removeAll { $0 == id }
+            default: break
+            }
+        }
+    }
+
+    /// Makes the pages First page owns exactly `pages`, together and in order, where the first of them was. That one
+    /// lends its id to the first of `pages`, so there's always a page left when the others go.
+    private static func firstPageEdits(_ pages: [Page], in library: Library, written: [PageID]?) -> [Edit] {
+        let owned = owned(in: library, written: written)
+        var wanted = pages.map { page in
+            var seen: Set<String> = []
+            let apps = page.items.filter { seen.insert($0.path).inserted }
+            return Page(id: page.id, title: page.title, items: Array(apps.prefix(Page.capacity)))
+        }
+        if let first = owned.first, let page = wanted.first, !wanted.contains(where: { $0.id == first }) {
+            wanted[0] = Page(id: first, title: page.title, items: page.items)
+        }
+        let removed = owned.filter { id in !wanted.contains { $0.id == id } }
+        var edits = removed.map(Edit.removePage)
+        var ids = library.pages.map(\.id).filter { !removed.contains($0) }
+        let start = owned.first.flatMap(ids.firstIndex) ?? 0
+        for (index, page) in wanted.enumerated() {
+            let target = start + index
+            guard let current = library.page(page.id), let at = ids.firstIndex(of: page.id) else {
+                ids.insert(page.id, at: target)
+                edits.append(.addPage(page, at: target))
+                continue
+            }
+            if at != target {
+                ids.insert(ids.remove(at: at), at: target)
+                edits.append(.movePage(page.id, to: target))
+            }
+            edits += pageEdits(current, title: page.title, apps: page.items)
+        }
+        return edits
+    }
+
+    private static func pageEdits(_ page: Page, title: String, apps wanted: [AppRef]) -> [Edit] {
         var edits: [Edit] = page.title == title ? [] : [.renamePage(page.id, title: title)]
         var items = page.items
         for app in items where !wanted.contains(app) {
