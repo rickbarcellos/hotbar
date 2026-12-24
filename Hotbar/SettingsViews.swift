@@ -287,6 +287,7 @@ struct PagesTab: View {
     @State private var deleting: Page?
     @State private var draft = ""
     @State private var pairing = false
+    @State private var organizing = false
     @State private var list: PageListDrag
     /// Narrower than the list while a Mac that always shows scroll bars shows one.
     @State private var rowWidth = PageListMotion.width
@@ -311,6 +312,9 @@ struct PagesTab: View {
         .sheet(isPresented: $pairing) {
             CompanionChooser(model: model, page: selection)
         }
+        .sheet(isPresented: $organizing) {
+            OrganizeSheet(model: model, added: showOrganized)
+        }
     }
 
     private var pageList: some View {
@@ -330,6 +334,25 @@ struct PagesTab: View {
                 .disabled(removable == nil)
                 .accessibilityLabel("Remove page")
                 Spacer()
+                if model.undoOrganize != nil {
+                    Text(organizedCount).font(.system(size: 12))
+                    Button { model.takeBackOrganized() } label: {
+                        Text("Undo").font(.system(size: 12, weight: .semibold)).foregroundStyle(OnboardingStyle.accentText)
+                            .padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("settings.organize.undo")
+                }
+                Button(action: organize) {
+                    Text("Organize…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(OnboardingStyle.label)
+                        .padding(.horizontal, 10)
+                        .frame(height: 22)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(SettingsStyle.control))
+                        .contentShape(Rectangle())
+                }
+                .disabled(!model.writable)
+                .accessibilityIdentifier("settings.organize")
             }
             .buttonStyle(.plain)
             .foregroundStyle(SettingsStyle.grey300)
@@ -429,6 +452,17 @@ struct PagesTab: View {
         }
         .padding(.horizontal, 22)
         .frame(height: PageListMotion.rowHeight)
+        .background(selection != page.id && isNew(page.id) ? Color.accentColor.opacity(0.14) : .clear)
+    }
+
+    /// Organize just added it, and Undo can still take it back.
+    private func isNew(_ page: PageID) -> Bool {
+        model.undoOrganize != nil && model.organized.contains { $0.id == page }
+    }
+
+    private var organizedCount: String {
+        let count = model.organized.count
+        return count == 1 ? hotbarText("Added 1 page") : hotbarText("Added %@ pages", String(count))
     }
 
     private func position(_ index: Int) -> String {
@@ -445,6 +479,19 @@ struct PagesTab: View {
         let id = model.addPage()
         selection = id
         if let page = model.library.page(id) { beginEditing(page) }
+    }
+
+    private func organize() {
+        commitTitle()
+        model.recorder.stop()
+        model.forgetOrganized()
+        organizing = true
+    }
+
+    /// Scrolls to the last new page and has VoiceOver say how many there are.
+    private func showOrganized() {
+        DispatchQueue.main.async { list.reveal(model.library.pages.count - 1) }
+        AccessibilityNotification.Announcement(organizedCount).post()
     }
 
     /// An empty page goes at once; a page with apps asks first (Paper 20b).

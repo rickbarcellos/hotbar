@@ -194,4 +194,36 @@ struct OrganizeTests {
             #expect(placed.count == (version == .allApps ? 150 : 24))
         }
     }
+
+    // MARK: Added from Settings
+
+    @Test func anAppIsPlacedByPathOrBundleID() {
+        let own = [Page(title: "Mine", items: [AppRef(bundleID: "com.example.safari", path: "/Applications/Safari.app")])]
+        #expect(Organize.isPlaced(AppRef(bundleID: "com.example.safari", path: "/System/Safari.app"), on: own))
+        #expect(Organize.isPlaced(AppRef(bundleID: "com.example.other", path: "/Applications/Safari.app"), on: own))
+        #expect(!Organize.isPlaced(ref("Mail"), on: own))
+    }
+
+    @Test func undoRemovesOnlyThePagesAdded() throws {
+        let own = [Page(title: "Mine", items: [ref("Mail")]), Page(title: "Yours")]
+        let added = [Page(title: "Work", items: [ref("Notes")]), Page(title: "Code")]
+        var library = try Library(pages: own + added)
+        for edit in try #require(Organize.undo(adding: added, in: library)) { try library.apply(edit) }
+        #expect(library.pages == own)
+    }
+
+    @Test func undoIsGoneOnceAnAddedPageChanges() throws {
+        let own = [Page(title: "Mine")], added = [Page(title: "Work", items: [ref("Notes")])]
+        var library = try Library(pages: own + added)
+        try library.apply(.movePage(added[0].id, to: 0))
+        #expect(Organize.undo(adding: added, in: library) != nil)
+        try library.apply(.renamePage(added[0].id, title: "Office"))
+        #expect(Organize.undo(adding: added, in: library) == nil)
+    }
+
+    @Test func undoNeverLeavesNoPages() throws {
+        let added = [Page(title: "Work")]
+        #expect(Organize.undo(adding: added, in: try Library(pages: added)) == nil)
+        #expect(Organize.undo(adding: [], in: try Library(pages: added)) == nil)
+    }
 }
