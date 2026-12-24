@@ -40,7 +40,7 @@ Each feature file has an H1, one paragraph of user-visible behaviour, then four 
 - [Stage Manager](./stage-manager.md): the stage stays and focus returns (F1–F3).
 - [Two displays](./displays.md): right screen and per-display anchors (G1–G5).
 - [Page and icons](./icons.md): the page from library.json in a real 6 × 4 grid, and the name label after a short rest (H1).
-- [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, per-page shortcuts, keyboard selection across pages, and the Dock icon in the page's color (H2–H8).
+- [Pages](./pages.md): swipe and wheel flips, page dots, the title's page menu, per-page shortcuts, keyboard selection across pages, the Dock icon in the page's color, and a picture of the page to paste or save (H2–H9).
 - [Filling pages](./filling.md): drag in from Finder, reorder, drag across pages and out, refused drops, missing apps, library recovery, and the right-click menus with Add App… (J1–J8).
 - [Settings](./settings.md): the gear and ⌘, open Settings, Opacity and Placement apply, the recorder takes a new Show shelf shortcut, clears a page's and replaces another page's, a page with apps is deleted after a confirmation, a paired app opens its page with Show shelf, color, delete and reorder changes reach the Dock icon, a page moves by drag, keys and VoiceOver, and Organize… adds pages made from the apps on the Mac (K1–K13).
 - [Updates](./updates.md): opt-in checks and explicit installation in the public release and the loopback rehearsal copies (U1–U4, manual), the one-time question after setup or at the next launch (U5, U6) and the news of an update (U7, U8), on e2e.yml's `updater` build.

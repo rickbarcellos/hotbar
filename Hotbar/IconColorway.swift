@@ -3,7 +3,7 @@ import HotbarCore
 
 /// Icon 16 in each colourway (Paper 4NR-0, colours from 08 Colourways): four rounded cards fanned from one corner, the
 /// top card first in `cards`, on a squircle tile. Each card's edge is the tile colour, so the cards read apart.
-enum IconColorway {
+nonisolated enum IconColorway {
     struct Palette {
         /// Top to bottom: --hb-cw-<name>-1 to -4.
         let cards: [NSColor]
@@ -67,7 +67,7 @@ enum IconColorway {
     }
 
     /// Sets the Dock icon. Original is the bundle's own icon.
-    static func applyToDock(_ colorway: Colorway) {
+    @MainActor static func applyToDock(_ colorway: Colorway) {
         NSApp.applicationIconImage = colorway == .original ? nil : dockImage(colorway)
     }
 
@@ -76,7 +76,7 @@ enum IconColorway {
 
     /// Draws in a flipped context, in the board's 100-unit space: each card is 62 × 32 at (20, 50) with a 9 radius,
     /// turned about (20, 82) by 0°, −10°, −20° and −30° from the bottom card up.
-    private static func draw(_ colorway: Colorway, in rect: NSRect) {
+    static func draw(_ colorway: Colorway, in rect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let palette = palette(colorway)
         let radius = rect.width * cornerRatio

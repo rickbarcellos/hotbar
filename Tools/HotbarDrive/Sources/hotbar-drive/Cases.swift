@@ -291,7 +291,7 @@ private func expectCellZero(_ r: Run, _ page: Fixture.Page, _ e: StateEvent?) th
 }
 
 /// Opens the page menu with a click on the title and checks it from both sides.
-private func openPageMenu(_ r: Run, _ e: StateEvent?) throws {
+func openPageMenu(_ r: Run, _ e: StateEvent?) throws {
     guard let e else {
         if r.dry { r.record("would-click-title", [:]); return }
         throw DriveError.setup("no shelf frame to find the title in")
@@ -312,9 +312,11 @@ private func openPageMenu(_ r: Run, _ e: StateEvent?) throws {
     r.observe("page menu")
 }
 
-private func checkPageMenu(_ r: Run, _ pages: [Fixture.Page], current: Int) -> [PageMenuItem] {
-    let items = r.dry ? [] : r.pageMenuItems()
+func checkPageMenu(_ r: Run, _ pages: [Fixture.Page], current: Int) -> [PageMenuItem] {
+    let all = r.dry ? [] : r.pageMenuItems(), items = Array(all.prefix(pages.count)), rest = all.dropFirst(pages.count).filter { !$0.title.isEmpty }
     r.check("AX: the menu lists the pages in order", items.map(\.title) == pages.map(\.title), "\(items.map(\.title))")
+    r.check("AX: under them, only Copy Picture of \u{201C}\(pages[current].title)\u{201D}, with no \u{2713}", rest.map(\.title) == [copyPictureTitle(pages[current])] && rest.allSatisfy(\.mark.isEmpty),
+            rest.map { "\($0.title): \($0.mark.debugDescription)" }.joined(separator: ", "))
     r.check("AX: \u{2713} on \(pages[current].title) only", items.count == pages.count && items.indices.allSatisfy { (items[$0].mark == "\u{2713}") == ($0 == current) },
             items.map { "\($0.title): \($0.mark.debugDescription)" }.joined(separator: ", "))
     r.check("AX: key equivalents \u{2325}\u{2318}1 to \u{2325}\u{2318}\(pages.count)", items.count == pages.count && items.indices.allSatisfy { items[$0].key == "\($0 + 1)" && items[$0].modifiers == 2 },
@@ -322,7 +324,7 @@ private func checkPageMenu(_ r: Run, _ pages: [Fixture.Page], current: Int) -> [
     return items
 }
 
-private func expectMenuClosed(_ r: Run, since m: Int) throws {
+func expectMenuClosed(_ r: Run, since m: Int) throws {
     let closed = try r.next("menu_closed", since: m)
     r.check("app log: menu_closed", closed != nil, closed?.summary ?? "no menu_closed within 1.5 s; saw \(r.events(since: m).map(\.summary))")
     r.check("outside: the menu window is gone", r.dry ? nil : try waitUntil(1) { r.pageMenuWindow() == nil }, "target windows \(World.windows(pid: r.targetPID).map(\.json))")
@@ -1559,4 +1561,4 @@ private let checklistCases: [Case] = [
     },
 ]
 
-let cases = checklistCases + dockIconCases + m5Cases + pageListCases + addingCases + trayCases + onboardingCases + captureCases + localizationCases
+let cases = checklistCases + pictureCases + dockIconCases + m5Cases + pageListCases + addingCases + trayCases + onboardingCases + captureCases + localizationCases

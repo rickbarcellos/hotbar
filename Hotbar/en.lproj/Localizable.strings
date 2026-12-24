@@ -67,7 +67,9 @@
 "Code" = "Code";
 "Companion pages" = "Companion pages";
 "Continue" = "Continue";
+"Copy Picture of “%@”" = "Copy Picture of “%@”";
 "Copy" = "Copy";
+"Couldn't copy" = "Couldn't copy";
 "Couldn't read your library. Restored the backup." = "Couldn't read your library. Restored the backup.";
 "Couldn't read your library. Started a new one." = "Couldn't read your library. Started a new one.";
 "Couldn’t send." = "Couldn’t send.";
@@ -206,6 +208,7 @@
 "Paused" = "Paused";
 "Photography" = "Photography";
 "Pick colors for the Dock icon." = "Pick colors for the Dock icon.";
+"Picture copied" = "Picture copied";
 "Placement" = "Placement";
 "Pointer leaves" = "Pointer leaves";
 "Press 1–9 to launch the first nine apps on the open shelf." = "Press 1–9 to launch the first nine apps on the open shelf.";
@@ -236,6 +239,7 @@
 "Return" = "Return";
 "Right" = "Right";
 "Running" = "Running";
+"Save…" = "Save…";
 "Screen center" = "Screen center";
 "Screenshots" = "Screenshots";
 "Search apps" = "Search apps";
