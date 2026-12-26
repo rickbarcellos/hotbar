@@ -322,7 +322,7 @@ final class OnboardingModel {
             let result = Organize.pages(version, from: usage, besides: Onboarding.otherPages(in: library, written: draft.written))
             guard let arrangement = try? PageArrangement(pages: result.pages) else { return }
             draft.organized = Onboarding.Draft.Organized(version: version, basis: result.basis, arrangement: arrangement)
-            shelf.stateLog?.record(.onboardingOrganize, reason: "made:\(version.rawValue):\(result.basis.rawValue)", index: result.pages.count)
+            shelf.stateLog?.record(.organize, reason: "made:\(version.rawValue):\(result.basis.rawValue)", index: result.pages.count)
             show(.pages)
         }
         isOrganizing = true
@@ -331,7 +331,7 @@ final class OnboardingModel {
     /// Reads this Mac's apps off the main actor. Leaving the screen or changing the pick first drops what it finds.
     private func read(then use: @escaping (AppUsage) -> Void) {
         stopReading()
-        shelf.stateLog?.record(.onboardingOrganize, reason: "read")
+        shelf.stateLog?.record(.organize, reason: "read")
         reading = Task { [weak self] in
             let usage = await AppUsageReader.read()
             guard let self, !Task.isCancelled else { return }

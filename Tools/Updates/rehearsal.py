@@ -104,7 +104,7 @@ def update_table(language, mode):
 
 def check_localizations(resources, mode=REHEARSAL):
     for language in ["en.lproj", "pt-BR.lproj"]:
-        for table, count in [("Localizable.strings", 296), ("Updates.strings", 21)]:
+        for table, count in [("Localizable.strings", 306), ("Updates.strings", 21)]:
             path = resources / language / table
             source = update_table(language, mode) if table == "Updates.strings" else strings(ROOT / "Hotbar" / language / table)
             actual = strings(path)

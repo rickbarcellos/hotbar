@@ -294,20 +294,13 @@ struct OrganizedStep: View {
     var body: some View {
         if let organized = model.draft.organized {
             VStack(spacing: 16) {
-                StepHeader(title: hotbarText("Your pages"), detail: detail(organized))
+                StepHeader(title: hotbarText("Your pages"), detail: organized.basis.detail(organized.arrangement.pages))
                 ArrangementEditor(
                     arrangement: Binding(get: { model.draft.organized?.arrangement ?? organized.arrangement },
                                          set: { model.draft.organized?.arrangement = $0 }),
                     apps: model.apps)
             }
         }
-    }
-
-    private func detail(_ organized: Onboarding.Draft.Organized) -> String {
-        let pages = organized.arrangement.pages
-        let apps = pages.map(\.items.count).reduce(0, +)
-        if organized.basis == .dock, apps > 0 { return hotbarText("Not much history yet, so this starts from your Dock.") }
-        return hotbarText("%@ on %@.", appCount(apps), pages.count == 1 ? hotbarText("1 page") : hotbarText("%@ pages", String(pages.count)))
     }
 }
 

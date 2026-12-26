@@ -131,10 +131,8 @@ public enum Organize {
         case .allApps: .everything
         case .mostUsed: usage.installed.count { $0.daysOpened >= regular } >= enoughHistory ? .usage : .dock
         }
-        let ownApps = own.flatMap(\.items)
-        var paths = Set(ownApps.map(\.path))
-        let bundleIDs = Set(ownApps.map(\.bundleID))
-        let isNew = { (app: AppRef) in !bundleIDs.contains(app.bundleID) && paths.insert(app.path).inserted }
+        var paths: Set<String> = []
+        let isNew = { (app: AppRef) in !isPlaced(app, on: own) && paths.insert(app.path).inserted }
         let groups: [(theme: PageTheme, apps: [AppRef])]
         if basis == .dock {
             groups = [(.everyday, Array(usage.dock.filter(isNew).prefix(Page.capacity)))]
@@ -150,6 +148,18 @@ public enum Organize {
             }
         }
         return Result(basis: basis, pages: pages.isEmpty ? [Page(title: unused(PageTheme.everyday.title, in: &titles))] : pages)
+    }
+
+    /// Whether the app is on one of the pages, by path or bundle ID, since one app can have two paths.
+    public static func isPlaced(_ app: AppRef, on pages: [Page]) -> Bool {
+        pages.contains { $0.items.contains { $0.path == app.path || $0.bundleID == app.bundleID } }
+    }
+
+    /// What takes back pages that were just added, and only those. Nil once one of them has changed, since undoing would
+    /// lose that, or when no other page would be left.
+    public static func undo(adding pages: [Page], in library: Library) -> [Edit]? {
+        guard !pages.isEmpty, library.pages.count > pages.count, pages.allSatisfy({ library.page($0.id) == $0 }) else { return nil }
+        return pages.map { .removePage($0.id) }
     }
 
     /// Best first: the days it was opened, 5 more in the Dock and 3 more when it's running. Ties go to the latest opening,
