@@ -22,6 +22,7 @@ function initFileTray(tray: HTMLElement) {
   const artwork = tray.querySelector<HTMLButtonElement>('#artwork')!;
   const deliverables = tray.querySelector<HTMLButtonElement>('#deliverables')!;
   const file = tray.querySelector<HTMLButtonElement>('#file')!;
+  const shelf = tray.querySelector<HTMLElement>('.mini-shelf')!;
   const well = tray.querySelector<HTMLButtonElement>('#well')!;
   const contents = tray.querySelector<HTMLElement>('#contents')!;
   const card = tray.querySelector<HTMLElement>('#card')!;
@@ -31,7 +32,7 @@ function initFileTray(tray: HTMLElement) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
   const steps = {
-    ready: ['Park one local file. Switch folders and drag out a copy.', 'Park Cover.png', 'parked'],
+    ready: ['Park one file or a whole pile. Switch folders and drag out copies.', 'Park Cover.png', 'parked'],
     parked: ['Hotbar holds the file while you open another folder.', 'Open Deliverables', 'destination'],
     destination: ['Just the file stays in view. Drag it into Deliverables.', 'Copy here', 'copied'],
     hidden: ['The card is hidden. Hotbar still holds the file.', 'Show card', 'destination'],
@@ -99,7 +100,7 @@ function initFileTray(tray: HTMLElement) {
     file.disabled = step !== 'ready';
     file.setAttribute('aria-label', file.disabled ? 'Cover.png' : 'Park Cover.png in the tray');
     file.querySelector('img')!.style.visibility = step === 'copied' ? 'hidden' : '';
-    tray.querySelector<HTMLElement>('.mini-shelf')!.hidden = step !== 'ready' && step !== 'parked';
+    shelf.hidden = step !== 'ready' && step !== 'parked';
     well.hidden = step !== 'ready';
     tray.querySelector<HTMLElement>('#row')!.hidden = step !== 'parked';
     card.hidden = step !== 'destination';
@@ -153,7 +154,7 @@ function initFileTray(tray: HTMLElement) {
       sample.style.transform = `translate(${origin.x}px, ${origin.y}px) scale(${scale})`;
       drag = {
         kind: 'file', id, start, origin, scale, moved: false,
-        target: step === 'ready' ? well : contents, next: step === 'ready' ? 'parked' : 'copied',
+        target: step === 'ready' ? shelf : contents, next: step === 'ready' ? 'parked' : 'copied',
       };
     }
     scene.setPointerCapture(id);
