@@ -27,6 +27,8 @@ Hotbar for Mac keeps your apps on a shelf behind one Dock icon. Click the icon o
 ## What's in Hotbar
 
 - **Pages.** Drag apps from Finder onto the shelf. Each page holds up to 24 apps.
+- **Organize.** Hotbar can suggest pages from the apps you use most, or sort all your apps into pages. It's in setup and in **Settings › Pages › Organize…**. It works on your Mac and nothing is sent to us.
+- **Copy Picture.** Click a page's name and choose **Copy Picture**, then paste the picture into a post or message. **Save…** saves it as a file.
 - **Shortcuts.** One optional shortcut opens the shelf, and each page can have its own.
 - **Companion pages.** Pair an app with a page in **Settings › Pages**. When that app is in front, the shelf shortcut opens its page. Finder can have one too.
 - **Search.** Start typing on the open shelf to search every page. Press ⌘F to show only running apps.

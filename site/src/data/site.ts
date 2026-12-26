@@ -107,6 +107,16 @@ const allFaq: Faq[] = [
     a: 'With Hotbar, you can put up to 24 apps on each page behind one Dock icon.',
   },
   {
+    q: 'Can it make pages for me?',
+    schemaQ: 'Can Hotbar make pages for me?',
+    a: 'Yes. In setup, or later in Settings › Pages › Organize…, Hotbar can suggest pages from the apps you use most, or sort all your apps into pages. It works on your Mac and nothing is sent to us.',
+  },
+  {
+    q: 'Can I share a picture of a page?',
+    schemaQ: 'Can I share a picture of a Hotbar page?',
+    a: 'Yes. Click the page’s name, choose Copy Picture and paste the picture into a post or message. Save… saves it as a file.',
+  },
+  {
     q: 'How do I install it?',
     schemaQ: 'How do I install Hotbar?',
     ...(BREW_COMMAND
