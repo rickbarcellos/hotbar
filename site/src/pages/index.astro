@@ -11,6 +11,14 @@ import Footer from '../components/Footer.astro';
 import { faq } from '../data/site';
 import { LAUNCHED, DESCRIPTION, DOWNLOAD_URL, REPO_URL, SITE_URL, X_URL } from '../config';
 
+const site = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: 'Hotbar',
+  alternateName: ['Hotbar for Mac', 'gethotbar.app'],
+  url: `${SITE_URL}/`,
+};
+
 const app = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -31,6 +39,7 @@ const app = {
     'Pages of up to 24 apps, flipped by scrolling',
     'Suggested pages from the apps you use most, or all your apps sorted into pages',
     'Copy a picture of a page to paste into a post or message, or save it as a file',
+    'A File Tray that holds files while you switch folders, then lets you drag out copies',
     'A global shortcut, plus one per page',
     'Eight colorways; each page can have its own',
     'Background opacity from see-through to solid',
@@ -53,9 +62,9 @@ const faqPage = {
 ---
 <Layout
   title="Hotbar for Mac: every app, one flip away"
-  description="Hotbar for Mac is a free, open-source app that keeps your apps on a shelf behind one Dock icon. Scroll to flip between pages."
+  description="Hotbar for Mac is a free, open-source app launcher that keeps your apps on a shelf behind one Dock icon. Scroll to flip between pages."
   image={{ path: '/og/home.png', alt: 'The Hotbar shelf open on its Everyday page, with the line Every app, one flip away.' }}
-  schema={[app, faqPage]}
+  schema={[site, app, faqPage]}
 >
   <Nav />
   <main>

@@ -5,8 +5,8 @@ import Footer from '../components/Footer.astro';
 import { CHECKED, columns, hotbar, options } from '../data/compare';
 import { SITE_URL } from '../config';
 
-const title = 'Compare Mac app launchers · Hotbar for Mac';
-const description = 'How Hotbar differs from the Dock, Spotlight, CoolDock, LaunchOS and Raycast, with sources, and when one of them suits you better.';
+const title = 'Mac app launchers compared: Hotbar, Dock, Spotlight, Raycast';
+const description = 'How Hotbar, a free Mac app launcher, differs from the Dock, Spotlight, CoolDock, LaunchOS and Raycast, with sources, and when one of them suits you better.';
 const checked = new Date(CHECKED).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' });
 const page = {
   '@context': 'https://schema.org',
@@ -21,8 +21,8 @@ const page = {
 <Layout title={title} description={description} image={{ path: '/og/compare.png', alt: 'Compare, Hotbar for Mac' }} schema={[page]}>
   <Nav />
   <main class="compare">
-    <h1 class="display">Compare</h1>
-    <p class="lead">We make Hotbar for Mac, so read this page with that in mind. It covers five other ways to open apps, and when to pick one of them instead.</p>
+    <h1 class="display">Mac app launchers compared</h1>
+    <p class="lead">We make <a href="/">Hotbar for Mac</a>, so read this page with that in mind. Hotbar is a free app launcher that keeps your apps on a shelf behind one Dock icon. Here’s how it differs from Apple’s Dock, Spotlight, CoolDock, LaunchOS and Raycast, and when to pick one of them instead.</p>
     <p class="note">Last checked <time datetime={CHECKED}>{checked}</time></p>
 
     <h2>When to skip Hotbar</h2>
@@ -52,7 +52,7 @@ const page = {
     <div class="options">
       {options.map((o) => (
         <section id={o.id} class="option" aria-labelledby={`${o.id}-title`}>
-          <h3 id={`${o.id}-title`}>{o.name}</h3>
+          <h3 id={`${o.id}-title`}>Hotbar vs. {o.name}</h3>
           <div>
             <p class="body"><strong>{o.choose.lead}</strong> {o.choose.rest}</p>
             <p class="body"><strong>{o.hotbar.lead}</strong> {o.hotbar.rest}</p>

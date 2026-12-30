@@ -35,6 +35,14 @@ describe('compare page', () => {
     expect(body).toMatch(/Skip it if your Mac has an Intel processor or runs macOS 15 or earlier/);
   });
 
+  it('names the topic in its title and heading, and says what Hotbar is', () => {
+    expect(page.html).toMatch(/<title>[^<]*Mac app launchers[^<]*Hotbar[^<]*<\/title>/);
+    expect(text(page.html.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? '')).toContain('Mac app launchers');
+    const lead = page.html.match(/<p class="lead"[\s\S]*?<\/p>/)?.[0] ?? '';
+    expect(text(lead)).toContain('Hotbar is a free app launcher');
+    expect(lead).toMatch(/<a href="\/"[^>]*>Hotbar for Mac<\/a>/);
+  });
+
   it.each(Object.entries(OFFICIAL))('sources every claim about %s from its own site', (id, allowed) => {
     const section = page.html.match(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`))?.[0] ?? '';
     expect(hosts(section).length).toBeGreaterThan(0);
