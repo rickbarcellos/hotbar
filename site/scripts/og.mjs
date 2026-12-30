@@ -45,20 +45,23 @@ await card('home', `(${frame})(); (() => {
   el.append(stage, lockup, h, sub);
 })()`);
 
-await card('privacy', `(${frame})(); (() => {
+const titleCard = (name, title, line) => card(name, `(${frame})(); (() => {
   const el = document.body.lastElementChild;
   const wash = document.querySelector('.stage[data-flip]').cloneNode(false);
   wash.style.cssText = 'position:absolute;left:0;right:0;bottom:0;height:64px;width:1200px;border-radius:0;border:0;padding:0';
   const lockup = document.querySelector('header .lockup').cloneNode(true);
   lockup.style.cssText = 'position:absolute;left:51.4px;top:64px;zoom:1.4';
   const h = document.createElement('p');
-  h.textContent = 'Privacy';
+  h.textContent = '${title}';
   h.style.cssText = 'position:absolute;left:72px;top:230px;font-size:128px;font-weight:650;letter-spacing:-0.05em;line-height:128px;color:#161616';
   const sub = document.createElement('p');
-  sub.textContent = 'No tracking, analytics or identifiers.';
+  sub.textContent = '${line}';
   sub.style.cssText = 'position:absolute;left:72px;top:384px;font-size:30px;color:#4a4a4f;letter-spacing:-0.01em';
   el.append(wash, lockup, h, sub);
 })()`);
+
+await titleCard('privacy', 'Privacy', 'No tracking, analytics or identifiers.');
+await titleCard('compare', 'Compare', 'Hotbar next to the Dock, Spotlight and others.');
 
 const svg = fs.readFileSync('public/favicon.svg', 'utf8');
 async function icon(file, size, square = false) {
@@ -74,4 +77,4 @@ await icon('public/apple-touch-icon.png', 180, true);
 
 await browser.close();
 server.close();
-console.log('Wrote public/og/home.png, public/og/privacy.png, public/icon-512.png, public/favicon-32.png, public/apple-touch-icon.png');
+console.log('Wrote public/og/home.png, public/og/privacy.png, public/og/compare.png, public/icon-512.png, public/favicon-32.png, public/apple-touch-icon.png');

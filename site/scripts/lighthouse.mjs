@@ -10,7 +10,7 @@ import { serve } from './serve.mjs';
 const dir = path.resolve(process.argv[2] ?? 'lighthouse-out');
 fs.mkdirSync(dir, { recursive: true });
 const builds = { 'pre-launch': 'dist/client', launch: 'dist-launch/client' };
-const pages = ['/', '/privacy'];
+const pages = ['/', '/compare', '/privacy'];
 const categories = ['performance', 'accessibility', 'best-practices', 'seo'];
 const chrome = await chromeLauncher.launch({ chromeFlags: ['--headless=new', '--no-first-run', '--no-default-browser-check'] });
 const rows = [];

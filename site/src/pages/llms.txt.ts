@@ -24,6 +24,7 @@ export const GET: APIRoute = () => {
     '',
     '## Pages',
     `- [Home](${SITE_URL}/): what Hotbar does, features, colorways, FAQ`,
+    `- [Compare](${SITE_URL}/compare): Hotbar next to the Dock, Spotlight, CoolDock, LaunchOS and Raycast, with sources and when to pick each`,
     `- [Privacy](${SITE_URL}/privacy): what the app and this site send, and when`,
     '',
   ].join('\n');
