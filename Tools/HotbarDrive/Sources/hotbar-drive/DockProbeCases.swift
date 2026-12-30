@@ -48,8 +48,9 @@ private let longHold = Case("T19", "file-tray", "Probe: a long hold over TextEdi
             for name in ["TextEdit", "Hotbar"] {
                 let isTextEdit = name == "TextEdit"
                 let app = isTextEdit ? Lifecycle.textEdit : r.s.appURL
-                func arrived() -> Bool { isTextEdit ? textEditDocument(r) != nil : trayTexts(r, rowSize).contains("Tray sample.txt") }
-                func reset() throws {
+                // Closures, not local functions: those come out nonisolated and can't call the driver.
+                let arrived: () -> Bool = { isTextEdit ? textEditDocument(r) != nil : trayTexts(r, rowSize).contains("Tray sample.txt") }
+                let reset: () throws -> Void = {
                     if isTextEdit {
                         if let doc = textEditDocument(r), let close: AXUIElement = AX.get(doc, kAXCloseButtonAttribute) { _ = AX.press(close) }
                     } else if tray(r, rowSize) != nil {
@@ -59,14 +60,14 @@ private let longHold = Case("T19", "file-tray", "Probe: a long hold over TextEdi
                     }
                     try pause(0.8)
                 }
-                func escape() throws {
+                let escape: () throws -> Void = {
                     guard !dockView().isEmpty else { return }
                     try r.input.press("esc")
                     try pause(1)
                     r.note("\(name): after Esc the view is \(dockView().isEmpty ? "closed" : "still up")")
                     r.observe("\(name) after Esc")
                 }
-                func report(_ kind: String, _ d: Dropped) {
+                let report: (String, Dropped) -> Void = { kind, d in
                     r.note("\(name), \(kind), \(String(format: "%.2f", d.held)) s on the icon: view while held \(d.viewWhileHeld), view after release \(d.viewAfter), drop arrived \(d.arrived)")
                 }
                 let long = try drop(r, file, on: app, rest: 3, "\(name) long", arrived: arrived)
