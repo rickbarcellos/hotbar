@@ -28,6 +28,7 @@ One file shows its icon and name. Several show as a pile with a count. The chevr
 - `T15` opens the list, drags one name to Finder, and takes two out with ×. The rest must stay, and the list closes at the last one.
 - `T16` picks **Open File Tray** in the Dock menu, clicks around in Finder, fills the card from Finder and the Dock icon with the shelf closed, hides it, brings it back, and drags the pile from it. Then an app and a file dropped together go on the page and in the tray.
 - `T17` drags from an app that makes its files at the drop, as Mail does. Three go in at once and out to Finder. One it can't make must say **Unavailable**. Two under one name, then another drop, must leave Hotbar running. What macOS does with the repeated name is a note.
+- `T18` lets a file go on the Dock icon within a second of getting there, about 0.3 s and 0.8 s after, with the shelf closed and open. The tray must hold it and the original must stay the same file. The case notes each measured time.
 - After every copy, T9 to T12 and T14 to T16 read any alert Finder has up. One fails the case.
 - T9 to T12 make files outside hotbar-drive's own folder or mount disks, so they run only on the hosted Mac.
 - A1, A3, A4, A5 and K7 exercise ordinary shelf and Companion behavior. They do not prove Finder transfers.
@@ -53,13 +54,14 @@ Use a disposable hosted Mac and generated fixtures only. Run the baseline cases 
 - **Finder, disks and privacy.** Run `run T9 T10 T11 T12`, on the hosted Mac only: they write outside hotbar-drive's folder or mount disks.
 - **Messages.** Run `run T4` and read its note.
 - **Other apps.** Run `run T5 T6`. `hotbar-drive drop-stand-in` runs as its own process and writes each drop to `stand-ins/<case>-drops.jsonl`. An `entered` line lists the types the drag carried. Chrome's page reports through its window title.
-- **The Dock icon.** Run `run T7 T8`. The drop must log `show` with trigger `dock`. T7 also asks LaunchServices which apps open the file, and Hotbar must not be one.
+- **The Dock icon.** Run `run T18 T7 T8`. The drop must log `show` with trigger `dock`. T7 also asks LaunchServices which apps open the file, and Hotbar must not be one.
 
 For a manual transfer check, require evidence of Finder focus and the same window, a real first-click folder change, and independent checks of both files. Stop on a question from macOS or a destination mismatch.
 
 ## Gotchas
 
-- On macOS 27.3, a file held over any Dock icon for more than about 1.3 seconds opens macOS's window view and the drop is lost, for every app, TextEdit included. The original stays where it was, a quick drop arrives, and Esc closes the view. T7's long hold passes on the hosted Mac (macOS 27.0.1) and fails on such a Mac, so compare with a drop on an Apple app before calling it a Hotbar bug.
+- On macOS 26.7.3 and 27.3, holding a file over a Dock icon opens macOS's window view, and letting go there drops nothing. This is macOS, not Hotbar: on 26.7.3 TextEdit's view opened and lost the drop after a 3 s hold, as Hotbar's did (Hotbar's reads “No Available Windows”), and on 27.3 TextEdit lost it too, after about 1.3 s. Esc closes the view and a quick drop arrives. macOS 27.0.1 on the hosted Mac opened no view at 3 s, so T7 passes there. On 26, T7 and T16 fail at their long hold, and a view left up blocks the cases after it, so run them last.
+- On the hosted Mac (macOS 27.0.1) the Dock can lose a quick drop, rarely, and not only Hotbar's. With the pointer still on the icon, TextEdit's lost 1 of 90 and Hotbar's none of 135 (run 52751029187). With the pointer moving a little until release, all 150 arrived (52742293697). `T18` has lost one of Hotbar's with the shelf open (52739639311), and Hotbar logged nothing, so the file never reached it. Rerun a lone `T18` miss of that kind before reading it as a regression.
 - Finder's Replace can fail with “an item with the name “” already exists” on a file deleted and recreated just before the drag, in plain Finder drags too, which is why T9 uses each folder once. T9 failed once on Replace at d78e257 and passed on main, so rerun a lone Replace failure before reading it as a regression.
 - No shortcut is registered in mouse-only mode. A Dock preopen works with **Click Hotbar**, but an outside press can close an auto-dismissing shelf before pickup.
 - Check English and Brazilian Portuguese, especially **Arraste para copiar**, **Ocultar**, and **Limpar**. Check long names, both Finder appearances and the solid card under Reduce Transparency.

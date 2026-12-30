@@ -472,6 +472,57 @@ func letGoOnDock(_ r: Run) throws {
     try r.input.mouseUp()
 }
 
+/// Lets go of a Finder drag on Hotbar's Dock icon `rest` seconds after the pointer gets onto it, and returns the time
+/// measured from the arrival. letGoOnDock settles twice and takes a screenshot over the icon, which takes seconds on a
+/// hosted Mac.
+private func quickDropOnDock(_ r: Run, _ file: FinderCopy, rest: Double) throws -> Double {
+    try r.startFinderDrag(file)
+    guard !r.dry else { return rest }
+    return try glideOntoDockIcon(r, r.s.appURL, rest: rest)
+}
+
+/// Takes the held drag onto a Dock icon in one movement, with no stop on the way, and lets go.
+private func glideOntoDockIcon(_ r: Run, _ app: URL, rest: Double) throws -> Double {
+    guard let icon = World.dockItem(app)?.frame else { throw DriveError.setup("no Dock item for \(app.lastPathComponent)") }
+    try r.input.drag(to: CGPoint(x: icon.midX, y: icon.minY - 12), duration: 0.3)
+    let arrived = nowNs()
+    try r.input.drag(to: CGPoint(x: icon.midX, y: icon.midY), duration: 0.03)
+    try r.input.hold(max(0, rest - Double(nowNs() - arrived) / 1e9))
+    try r.input.mouseUp()
+    let held = Double(nowNs() - arrived) / 1e9
+    r.record("dock-drop", ["rest": rest, "held": held, "icon": rect(icon)])
+    return held
+}
+
+private let quickDockDrop = Case("T18", "file-tray", "A file let go on the Dock icon within a second of getting there goes in the tray, with the shelf closed or open, and the original stays", blocked: needsHotbar) { r in
+    try onSmallShelf(r, stayOpen: "standard") {
+        try withClearSample(r) { file, _ in
+            let before = r.dry ? [] : survey(file.app, identity: true)
+            for open in [false, true] {
+                for rest in [0.3, 0.8] {
+                    let what = "let go \(rest) s after arriving with the shelf \(open ? "open" : "closed"),"
+                    var e: StateEvent?
+                    if open { e = try show(r) }
+                    let m = r.mark()
+                    let held = try quickDropOnDock(r, file, rest: rest)
+                    let measured = String(format: "%.2f", held)
+                    r.note("\(what) the pointer was on the icon for \(measured) s")
+                    r.check("harness: \(what) the button came up within a second", r.dry ? nil : held < 1, "\(measured) s")
+                    if open {
+                        try expectOpen(r, e, "a quick drop on the Dock icon", since: m)
+                    } else {
+                        try r.expectShow("dock", since: m)
+                    }
+                    try expectHeld(r, rowSize, what)
+                    expectUntouched(r, what, file, before)
+                    r.observe("quick drop \(open ? "open" : "closed") \(measured)")
+                    if r.dry || tray(r, rowSize) != nil { try clearTray(r) } else { try hideWithShortcut(r) }
+                }
+            }
+        }
+    }
+}
+
 private let dockDrop = Case("T7", "file-tray", "A file dropped on the Dock icon goes in the tray with the shelf closed, open or not running; a second one joins it, files let go there from the tray stay, a folder and two files at once go in, and an app stays out", blocked: needsHotbar) { r in
     try onSmallShelf(r, stayOpen: "standard") {
         try withClearSample(r) { file, folder in
@@ -590,7 +641,7 @@ private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon 
         try withClearSample(r) { file, _ in
             try withStandIn(r) { standIn in
                 var m = r.mark()
-                try dropOnDock(r, file)
+                _ = try quickDropOnDock(r, file, rest: 0.3)
                 try r.expectShow("dock", since: m)
                 try expectHeld(r, rowSize, "dropped on the Dock icon,")
                 let sw = try r.switchDesktop()
@@ -626,4 +677,4 @@ private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon 
     }
 }
 
-let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay] + trayOriginalCases + trayPileCases
+let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay] + trayOriginalCases + trayPileCases + [quickDockDrop]
