@@ -504,13 +504,7 @@ private let quickDockDrop = Case("T18", "file-tray", "A file let go on the Dock 
                     var e: StateEvent?
                     if open { e = try show(r) }
                     let m = r.mark()
-                    var held = try quickDropOnDock(r, file, rest: rest)
-                    // The Dock can lose a drop on any app's icon. Hotbar is activated by every drop that reaches it, so
-                    // only one it never heard of is made again.
-                    if !r.dry, try !waitUntil(3, { r.events(since: m).contains { $0.event == "app_activated" } }) {
-                        r.note("\(what) Hotbar heard nothing of the drop, so it was made once more")
-                        held = try quickDropOnDock(r, file, rest: rest)
-                    }
+                    let held = try quickDropOnDock(r, file, rest: rest)
                     let measured = String(format: "%.2f", held)
                     r.note("\(what) the pointer was on the icon for \(measured) s")
                     r.check("harness: \(what) the button came up within a second", r.dry ? nil : held < 1, "\(measured) s")
