@@ -306,7 +306,7 @@ func withTextEditBelow(_ r: Run, _ body: () throws -> Void) throws {
     try body()
 }
 
-private func withClearSample(_ r: Run, _ body: (_ file: FinderCopy, _ folder: FinderCopy) throws -> Void) throws {
+func withClearSample(_ r: Run, _ body: (_ file: FinderCopy, _ folder: FinderCopy) throws -> Void) throws {
     try withTextEditBelow(r) { try withSample(r, body) }
 }
 
@@ -677,4 +677,4 @@ private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon 
     }
 }
 
-let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay] + trayOriginalCases + trayPileCases + [quickDockDrop]
+let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay] + trayOriginalCases + trayPileCases + [quickDockDrop] + dockProbeCases
