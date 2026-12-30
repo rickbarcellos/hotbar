@@ -63,6 +63,7 @@ private func attempt(_ r: Run, _ row: ProbeRow, rest: Double, _ item: FinderCopy
     }
     let lumaHeld = dockLuma(icon)
     let release = Input.pointer()
+    let shelfOpen = r.last?.panelVisible == true
     let under = World.windows().filter { $0.bounds.contains(release) && $0.alpha > 0.01 }.map(\.json)
     try r.input.mouseUp()
     let time = Double(nowNs() - arrivedOnIcon) / 1e9
@@ -70,7 +71,7 @@ private func attempt(_ r: Run, _ row: ProbeRow, rest: Double, _ item: FinderCopy
     let arrived = try waitUntil(3) {
         row.hotbar ? inTray(r, name) : textEditTitles(r).contains { $0.hasPrefix("Plain sample") }
     }
-    r.record("attempt", ["label": label, "row": row.name, "rest": rest, "held": time, "arrived": arrived,
+    r.record("attempt", ["label": label, "row": row.name, "rest": rest, "held": time, "arrived": arrived, "shelf_open": shelfOpen,
                          "luma_resting": resting ?? -1, "luma_held": lumaHeld ?? -1, "icon": rect(icon), "release": point(release)])
     if !arrived {
         r.record("miss", ["label": label, "row": row.name, "rest": rest, "windows_at_release": under,
