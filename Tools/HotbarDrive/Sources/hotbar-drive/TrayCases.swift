@@ -472,18 +472,21 @@ func letGoOnDock(_ r: Run) throws {
     try r.input.mouseUp()
 }
 
-/// Lets go of a Finder drag on an app's Dock icon `rest` seconds after the pointer gets onto it, and returns the time
+/// Lets go of a Finder drag on Hotbar's Dock icon `rest` seconds after the pointer gets onto it, and returns the time
 /// measured from the arrival. letGoOnDock settles twice and takes a screenshot over the icon, which takes seconds on a
 /// hosted Mac.
 func quickDropOnDock(_ r: Run, _ file: FinderCopy, rest: Double) throws -> Double {
     try r.startFinderDrag(file)
     guard !r.dry else { return rest }
-    guard let icon = World.dockItem(r.s.appURL)?.frame else { throw DriveError.setup("no Dock item for Hotbar") }
-    try r.input.drag(to: CGPoint(x: icon.midX, y: icon.minY - 60), duration: 0.3)
-    try r.input.hold(0.2)
+    return try glideOntoDockIcon(r, r.s.appURL, rest: rest)
+}
+
+/// Takes the held drag onto a Dock icon in one movement, with no stop on the way, and lets go.
+func glideOntoDockIcon(_ r: Run, _ app: URL, rest: Double) throws -> Double {
+    guard let icon = World.dockItem(app)?.frame else { throw DriveError.setup("no Dock item for \(app.lastPathComponent)") }
+    try r.input.drag(to: CGPoint(x: icon.midX, y: icon.minY - 12), duration: 0.3)
     let arrived = nowNs()
-    try r.input.drag(to: CGPoint(x: icon.midX - 4, y: icon.midY), duration: 0.01)
-    try r.input.drag(to: CGPoint(x: icon.midX, y: icon.midY), duration: 0.01)
+    try r.input.drag(to: CGPoint(x: icon.midX, y: icon.midY), duration: 0.03)
     try r.input.hold(max(0, rest - Double(nowNs() - arrived) / 1e9))
     try r.input.mouseUp()
     let held = Double(nowNs() - arrived) / 1e9
