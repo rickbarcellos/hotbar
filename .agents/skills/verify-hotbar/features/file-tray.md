@@ -28,6 +28,7 @@ One file shows its icon and name. Several show as a pile with a count. The chevr
 - `T15` opens the list, drags one name to Finder, and takes two out with ×. The rest must stay, and the list closes at the last one.
 - `T16` picks **Open File Tray** in the Dock menu, clicks around in Finder, fills the card from Finder and the Dock icon with the shelf closed, hides it, brings it back, and drags the pile from it. Then an app and a file dropped together go on the page and in the tray.
 - `T17` drags from an app that makes its files at the drop, as Mail does. Three go in at once and out to Finder. One it can't make must say **Unavailable**. Two under one name, then another drop, must leave Hotbar running. What macOS does with the repeated name is a note.
+- `T18` lets a file go on the Dock icon within a second of getting there, about 0.3 s and 0.8 s after, with the shelf closed and open. The tray must hold it and the original must stay the same file. The case notes each measured time.
 - After every copy, T9 to T12 and T14 to T16 read any alert Finder has up. One fails the case.
 - T9 to T12 make files outside hotbar-drive's own folder or mount disks, so they run only on the hosted Mac.
 - A1, A3, A4, A5 and K7 exercise ordinary shelf and Companion behavior. They do not prove Finder transfers.
@@ -53,7 +54,7 @@ Use a disposable hosted Mac and generated fixtures only. Run the baseline cases 
 - **Finder, disks and privacy.** Run `run T9 T10 T11 T12`, on the hosted Mac only: they write outside hotbar-drive's folder or mount disks.
 - **Messages.** Run `run T4` and read its note.
 - **Other apps.** Run `run T5 T6`. `hotbar-drive drop-stand-in` runs as its own process and writes each drop to `stand-ins/<case>-drops.jsonl`. An `entered` line lists the types the drag carried. Chrome's page reports through its window title.
-- **The Dock icon.** Run `run T7 T8`. The drop must log `show` with trigger `dock`. T7 also asks LaunchServices which apps open the file, and Hotbar must not be one.
+- **The Dock icon.** Run `run T18 T7 T8`. The drop must log `show` with trigger `dock`. T7 also asks LaunchServices which apps open the file, and Hotbar must not be one.
 
 For a manual transfer check, require evidence of Finder focus and the same window, a real first-click folder change, and independent checks of both files. Stop on a question from macOS or a destination mismatch.
 
