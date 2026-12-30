@@ -641,7 +641,7 @@ private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon 
         try withClearSample(r) { file, _ in
             try withStandIn(r) { standIn in
                 var m = r.mark()
-                try dropOnDock(r, file)
+                _ = try quickDropOnDock(r, file, rest: 0.3)
                 try r.expectShow("dock", since: m)
                 try expectHeld(r, rowSize, "dropped on the Dock icon,")
                 let sw = try r.switchDesktop()
