@@ -37,6 +37,7 @@ For U4 repeat the manual offer in each language with a generated file. Check the
 
 ## Gotchas
 
+- In the `updater` build the switch's daily check never starts, and with the switch on Settings reads “Update failed. Try again.” (the updater has none of its Info.plist keys). That is this build, not a bug.
 - In the `updater` build, a launch on an existing library with an empty preferences domain reads as set up and never answered, and with no build on record, so it shows the news and asks (U7's window): `hd launch` and every relaunch with fresh defaults (O1 to O4's restore, M1, M2) open it, and O1's check that the shelf takes key at Done fails behind it. Run only U5 to U8 there.
 
 Builds 3 and 4 have no updater, so 1.0 (build 21) replaces them only by a manual installation. Install the first rehearsal build by hand. Never distribute either loopback copy, and keep the signed ZIP distinct from the initial installation. Finish transfers and empty the tray before restarting. A hidden card is not saved across launches. The [HTTPS build contract](../../../../Tools/Updates/Release.md) is separate. Its checks do not authorize public requests or a release; only [Publish.md](../../../../Tools/Updates/Publish.md) publishes one.
