@@ -54,13 +54,8 @@ private func attempt(_ r: Run, _ row: ProbeRow, rest: Double, _ item: FinderCopy
     try r.input.drag(to: CGPoint(x: icon.midX, y: icon.minY - 12), duration: 0.3)
     let arrivedOnIcon = nowNs()
     try r.input.drag(to: centre, duration: 0.03)
-    var side: CGFloat = 3
-    // A hand doesn't stop dead: the pointer keeps moving a little until the button comes up.
-    while Double(nowNs() - arrivedOnIcon) / 1e9 < rest - 0.03 {
-        try r.input.drag(to: CGPoint(x: centre.x + side, y: centre.y), duration: 0.01)
-        side = -side
-        try r.input.hold(0.02)
-    }
+    // T18's motion: the pointer stops dead on the icon, as a mouse left still does, until the button comes up.
+    try r.input.hold(max(0, rest - Double(nowNs() - arrivedOnIcon) / 1e9))
     let lumaHeld = dockLuma(icon)
     let release = Input.pointer()
     let shelfOpen = r.last?.panelVisible == true
@@ -97,7 +92,7 @@ private func attempt(_ r: Run, _ row: ProbeRow, rest: Double, _ item: FinderCopy
     return arrived
 }
 
-private let repeated = Case("T19", "file-tray", "Probe: quick drops on Hotbar's and TextEdit's Dock icons, repeated", blocked: needsHotbar) { r in
+private let repeated = Case("T19", "file-tray", "Probe: quick drops with the pointer still on the icon, on Hotbar's and TextEdit's Dock icons, repeated", blocked: needsHotbar) { r in
     guard !r.dry else { return }
     try onSmallShelf(r, stayOpen: "standard") {
         try withClearSample(r) { file, _ in
@@ -106,7 +101,7 @@ private let repeated = Case("T19", "file-tray", "Probe: quick drops on Hotbar's 
             try pause(1)
             var tried: [String: Int] = [:], got: [String: Int] = [:], errors = 0
             let start = Date()
-            for round in 1...10 {
+            for round in 1...15 {
                 if Date().timeIntervalSince(start) > 30 * 60 {
                     r.note("stopped before round \(round) for time")
                     break
