@@ -306,7 +306,7 @@ func withTextEditBelow(_ r: Run, _ body: () throws -> Void) throws {
     try body()
 }
 
-private func withClearSample(_ r: Run, _ body: (_ file: FinderCopy, _ folder: FinderCopy) throws -> Void) throws {
+func withClearSample(_ r: Run, _ body: (_ file: FinderCopy, _ folder: FinderCopy) throws -> Void) throws {
     try withTextEditBelow(r) { try withSample(r, body) }
 }
 
@@ -475,7 +475,7 @@ func letGoOnDock(_ r: Run) throws {
 /// Lets go of a Finder drag on an app's Dock icon `rest` seconds after the pointer gets onto it, and returns the time
 /// measured from the arrival. letGoOnDock settles twice and takes a screenshot over the icon, which takes seconds on a
 /// hosted Mac.
-private func quickDropOnDock(_ r: Run, _ file: FinderCopy, rest: Double) throws -> Double {
+func quickDropOnDock(_ r: Run, _ file: FinderCopy, rest: Double) throws -> Double {
     try r.startFinderDrag(file)
     guard !r.dry else { return rest }
     guard let icon = World.dockItem(r.s.appURL)?.frame else { throw DriveError.setup("no Dock item for Hotbar") }
@@ -637,7 +637,7 @@ private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon 
         try withClearSample(r) { file, _ in
             try withStandIn(r) { standIn in
                 var m = r.mark()
-                try dropOnDock(r, file)
+                _ = try quickDropOnDock(r, file, rest: 0.3)
                 try r.expectShow("dock", since: m)
                 try expectHeld(r, rowSize, "dropped on the Dock icon,")
                 let sw = try r.switchDesktop()
@@ -673,4 +673,4 @@ private let onTheWay = Case("T8", "file-tray", "A file dropped on the Dock icon 
     }
 }
 
-let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay] + trayOriginalCases + trayPileCases + [quickDockDrop]
+let trayCases: [Case] = [clickAway, pointerLeaves, everyDesktop, messagesFolder, otherApps, chromePage, dockDrop, onTheWay] + trayOriginalCases + trayPileCases + [quickDockDrop] + dockProbeCases
