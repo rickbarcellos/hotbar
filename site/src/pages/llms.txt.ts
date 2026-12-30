@@ -14,6 +14,7 @@ export const GET: APIRoute = () => {
     'Key facts:',
     '- Native macOS app (Swift, AppKit, Core Animation). No web views.',
     '- One Dock icon opens a dark shelf of app icons. Pages hold up to 24 apps; scroll or swipe on the shelf to flip pages. Each page has a title, an optional shortcut and its own colorway.',
+    '- File Tray: holds one file or a whole pile while you switch folders, then you drag out copies. The originals stay where they were.',
     '- Eight colorways: Original, Ivory, Ink, Graphite, Frost, Tide, Fern, Ember.',
     '- Privacy: no tracking, no analytics, no identifiers, no crash uploads. The app goes online in two cases only: update checks the user asks for or turns on, and feedback the user writes in the in-app form and sends.',
     install,
