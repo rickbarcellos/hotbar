@@ -1,0 +1,114 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import { CHECKED, columns, hotbar, options } from '../data/compare';
+import { SITE_URL } from '../config';
+
+const title = 'Compare Mac app launchers · Hotbar for Mac';
+const description = 'How Hotbar differs from the Dock, Spotlight, CoolDock, LaunchOS and Raycast, with sources, and when one of them suits you better.';
+const checked = new Date(CHECKED).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+const page = {
+  '@context': 'https://schema.org',
+  '@type': 'WebPage',
+  name: title,
+  description,
+  url: `${SITE_URL}/compare`,
+  dateModified: CHECKED,
+  about: { '@type': 'SoftwareApplication', name: 'Hotbar', url: `${SITE_URL}/` },
+};
+---
+<Layout title={title} description={description} image={{ path: '/og/compare.png', alt: 'Compare, Hotbar for Mac' }} schema={[page]}>
+  <Nav />
+  <main class="compare">
+    <h1 class="display">Compare</h1>
+    <p class="lead">We make Hotbar for Mac, so read this page with that in mind. It covers five other ways to open apps, and when to pick one of them instead.</p>
+    <p class="note">Last checked <time datetime={CHECKED}>{checked}</time></p>
+
+    <h2>When to skip Hotbar</h2>
+    <p class="body">Skip it if your Mac has an Intel processor or runs macOS 15 or earlier. Hotbar needs Apple silicon and macOS 26 or later. <a href="https://support.apple.com/en-us/116943">Apple shows how to check your Mac</a>.</p>
+    <p class="body">Skip it too if you want live widgets, app folders or a replacement for the Dock.</p>
+
+    <h2 id="table-title">Side by side</h2>
+    <table role="table" aria-labelledby="table-title">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">App</th>
+          {columns.map((c) => <th role="columnheader" scope="col">{c.label}</th>)}
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {[hotbar, ...options].map((row) => (
+          <tr role="row">
+            <th role="rowheader" scope="row">{'id' in row ? <a href={`#${row.id}`}>{row.name}</a> : row.name}</th>
+            {columns.map((c) => <td role="cell"><span class="label" aria-hidden="true">{c.label}</span><span>{row[c.key]}</span></td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="note">CoolDock’s lifetime license and LaunchOS Pro were on sale on {checked}. The table shows their regular prices.</p>
+
+    <h2>Which to choose</h2>
+    <div class="options">
+      {options.map((o) => (
+        <section id={o.id} class="option" aria-labelledby={`${o.id}-title`}>
+          <h3 id={`${o.id}-title`}>{o.name}</h3>
+          <div>
+            <p class="body"><strong>{o.choose.lead}</strong> {o.choose.rest}</p>
+            <p class="body"><strong>{o.hotbar.lead}</strong> {o.hotbar.rest}</p>
+            <p class="note">Sources: {o.sources.map((s, i) => <>{i > 0 && ', '}<a href={s.href}>{s.label}</a></>)}</p>
+          </div>
+        </section>
+      ))}
+    </div>
+
+    <h2>How we checked</h2>
+    <p class="body">On {checked}, we read each product’s own site and Apple’s support pages. Everything here about another product comes from the sources listed under it. Prices and features change, so check there before you buy. If we got something wrong, write to <a href="mailto:hello@gethotbar.app">hello@gethotbar.app</a>.</p>
+  </main>
+  <Footer credit="Launchpad is a trademark of Apple Inc., registered in the U.S. and other countries and regions. Other product names belong to their owners." />
+</Layout>
+
+<style>
+  .compare { max-width: 1120px; margin: 0 auto; padding: 96px var(--gutter) 40px; box-sizing: content-box; }
+  .lead, .body { max-width: 720px; }
+  .lead { margin-top: 20px; }
+  h2 { margin-top: 56px; color: var(--hb-ink); font-size: 24px; font-weight: 650; letter-spacing: -0.025em; line-height: 30px; }
+  .body { margin-top: 14px; color: var(--text-body); font-size: 17px; line-height: 26px; }
+  .note { margin-top: 14px; color: var(--text-muted); font-size: 15px; line-height: 22px; }
+  strong { color: var(--hb-ink); font-weight: 600; }
+  a { color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+  table { width: 100%; margin-top: 20px; border-collapse: collapse; border-top: 1px solid #0000001a; text-align: left; }
+  tr { border-bottom: 1px solid #0000001a; }
+  th, td { padding: 18px 24px 18px 0; vertical-align: top; font-size: 15px; line-height: 22px; }
+  th:last-child, td:last-child { padding-right: 0; }
+  thead th { padding-block: 14px; color: var(--text-muted); font-weight: 500; }
+  tbody th { width: 168px; color: var(--hb-ink); font-weight: 600; }
+  td { width: 21%; color: var(--text-body); }
+  .label { display: none; }
+
+  .options { margin-top: 20px; border-top: 1px solid #0000001a; }
+  .option { display: flex; gap: 40px; padding: 28px 0; border-bottom: 1px solid #0000001a; scroll-margin-top: 16px; }
+  .option h3 { width: 300px; flex-shrink: 0; color: var(--hb-ink); font-size: 19px; font-weight: 600; letter-spacing: -0.015em; line-height: 26px; }
+  .option .body:first-child { margin-top: 0; }
+
+  @media (max-width: 959px) {
+    table, tbody, tr, tbody th { display: block; width: auto; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    tr { padding: 20px 0; }
+    tbody th { padding: 0; font-size: 19px; letter-spacing: -0.015em; line-height: 26px; }
+    td { display: grid; grid-template-columns: 176px 1fr; gap: 16px; width: auto; padding: 8px 0 0; font-size: 16px; line-height: 24px; }
+    .label { display: block; color: var(--text-muted); }
+    .option { flex-direction: column; gap: 10px; }
+    .option h3 { width: auto; }
+  }
+
+  @media (max-width: 719px) {
+    .compare { padding: 48px 20px 16px; }
+    .lead { margin-top: 16px; }
+    h2 { margin-top: 40px; font-size: 21px; line-height: 26px; }
+    .body { font-size: 16px; line-height: 24px; }
+    td { grid-template-columns: 104px 1fr; gap: 12px; }
+    .option { padding: 22px 0; }
+  }
+</style>

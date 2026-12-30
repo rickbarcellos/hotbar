@@ -18,6 +18,7 @@ const { credit } = Astro.props;
         </a>
       )}
       {LAUNCHED && <a href={`${REPO_URL}/blob/main/LICENSE`}><span class="desktop-only">MIT License</span><span class="mobile-only">MIT</span></a>}
+      <a href="/compare">Compare</a>
       <a href="/privacy">Privacy</a>
       {LAUNCHED && <a href={`${REPO_URL}/releases`}>Changelog</a>}
       <a href={X_URL} class="x" aria-label="Hotbar on X">
@@ -27,7 +28,7 @@ const { credit } = Astro.props;
   </div>
   <div class="bottom">
     <p>No tracking in the app. This site uses cookieless analytics.</p>
-    <p>© 2026 Hotbar</p>
+    <p>© 2026 Hotbar · <a href="/llms.txt">llms.txt</a></p>
     {credit && <p class="credit">{credit}</p>}
   </div>
 </footer>
@@ -47,6 +48,7 @@ const { credit } = Astro.props;
   .bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; padding-top: 24px; border-top: 1px solid #0000001a; }
   .pre .bottom { padding-top: 20px; }
   .bottom p { color: var(--text-muted); font-size: 13px; line-height: 18px; }
+  .bottom a:hover { color: var(--hb-ink); }
   .credit { width: 100%; }
 
   @media (max-width: 719px) {
