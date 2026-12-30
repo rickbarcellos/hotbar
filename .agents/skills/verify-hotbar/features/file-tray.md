@@ -2,7 +2,7 @@
 
 Drag files or folders from Finder and open the shelf with its shortcut. Let go anywhere on the shelf or in the tray beside it. Both light up in the page's color while files are over either. Or drop them on Hotbar's Dock icon, which opens the shelf with the files in the tray, or adds them to the card when that's on screen. A file that's already in isn't added twice.
 
-One file shows its icon and name. Several show as a pile with a count. The chevron, or a click on the pile, opens the list of names over or under it. An automatic dismissal, or opening an app from the shelf, leaves a movable card with the same files. Drag the pile to another folder or app to copy every file, or a name from the list to copy one. Hotbar hands over the originals' addresses, copy only, and Finder or the app does the rest. What was dropped leaves the tray, the rest stays, and the originals stay in place. **Open File Tray** in the Dock icon's menu shows an empty card that stays until it's filled or hidden.
+One file shows its icon and name. Several show as a pile with a count. The chevron, or a click on the pile, opens the list of names over or under it. An automatic dismissal, or opening an app from the shelf, leaves a movable card with the same files. Drag the pile to another folder or app to copy every file, or a name from the list to copy one. Hotbar hands over the originals' addresses, copy only, and Finder or the app does the rest. What was dropped leaves the tray, the rest stays, and the originals stay in place. **Open File Tray** in the Dock icon's menu shows an empty card that stays until it's filled or hidden. While a card is on screen, that menu item reads **Hide File Tray**.
 
 ## Sub-features
 
@@ -50,6 +50,7 @@ Use a disposable hosted Mac and generated fixtures only. Run the baseline cases 
 - **Several files.** Run `run T14 T15 T16 T17`. They select in Finder with Command-clicks and read the tray's texts and buttons through Accessibility.
 - **Anywhere on the shelf.** Run `run T13`. It reads the shelf's edge from a screenshot, so it needs Screen Recording. J1 and J2 must still pass: an app goes on the page, never in the tray.
 - **Desktops.** Run `run T3`. The tray's window must be in CGWindowList, which lists only what is on screen here, with no Space switch.
+- **Finder, disks and privacy.** Run `run T9 T10 T11 T12`, on the hosted Mac only: they write outside hotbar-drive's folder or mount disks.
 - **Messages.** Run `run T4` and read its note.
 - **Other apps.** Run `run T5 T6`. `hotbar-drive drop-stand-in` runs as its own process and writes each drop to `stand-ins/<case>-drops.jsonl`. An `entered` line lists the types the drag carried. Chrome's page reports through its window title.
 - **The Dock icon.** Run `run T7 T8`. The drop must log `show` with trigger `dock`. T7 also asks LaunchServices which apps open the file, and Hotbar must not be one.
@@ -58,6 +59,8 @@ For a manual transfer check, require evidence of Finder focus and the same windo
 
 ## Gotchas
 
+- On macOS 27.3, a file held over any Dock icon for more than about 1.3 seconds opens macOS's window view and the drop is lost, for every app, TextEdit included. The original stays where it was, a quick drop arrives, and Esc closes the view. T7's long hold passes on the hosted Mac (macOS 27.0.1) and fails on such a Mac, so compare with a drop on an Apple app before calling it a Hotbar bug.
+- Finder's Replace can fail with “an item with the name “” already exists” on a file deleted and recreated just before the drag, in plain Finder drags too, which is why T9 uses each folder once. T9 failed once on Replace at d78e257 and passed on main, so rerun a lone Replace failure before reading it as a regression.
 - No shortcut is registered in mouse-only mode. A Dock preopen works with **Click Hotbar**, but an outside press can close an auto-dismissing shelf before pickup.
 - Check English and Brazilian Portuguese, especially **Arraste para copiar**, **Ocultar**, and **Limpar**. Check long names, both Finder appearances and the solid card under Reduce Transparency.
 - Drop near each end of the tray and in the middle. The file and name should stay put as the shelf disappears. The hint and **Clear** sit on the side away from the drop. Try grabbing the file again as the grip appears. The grip moves the card. The name and icon drag a copy. Reduce Motion should leave the grip still.
