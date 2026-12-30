@@ -498,7 +498,8 @@ private let quickDockDrop = Case("T18", "file-tray", "A file let go on the Dock 
             for open in [false, true] {
                 for rest in [0.3, 0.8] {
                     let what = "let go \(rest) s after arriving with the shelf \(open ? "open" : "closed"),"
-                    let e = open ? try show(r) : nil
+                    var e: StateEvent?
+                    if open { e = try show(r) }
                     let m = r.mark()
                     let held = try quickDropOnDock(r, file, rest: rest)
                     let measured = String(format: "%.2f", held)
